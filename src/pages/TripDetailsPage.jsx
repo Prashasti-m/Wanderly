@@ -1,0 +1,207 @@
+import React, { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Calendar,
+  MapPin,
+  LayoutGrid,
+  Sliders,
+  Sparkles,
+  ThumbsUp,
+  Map as MapIcon,
+  Receipt,
+  CheckSquare,
+  Trash2,
+} from 'lucide-react';
+import AppLayout from '../layouts/AppLayout';
+import SmartImage from '../components/SmartImage';
+import { MemberAvatarGroup } from '../components/MemberAvatar';
+import EmptyState from '../components/EmptyState';
+import Button from '../components/Button';
+import Modal from '../components/Modal';
+import TripOverviewTab from '../features/trips/TripOverviewTab';
+import TripPreferencesTab from '../features/preferences/TripPreferencesTab';
+import TripItineraryTab from '../features/itinerary/TripItineraryTab';
+import TripVotingTab from '../features/voting/TripVotingTab';
+import TripMapTab from '../features/maps/TripMapTab';
+import TripExpensesTab from '../features/expenses/TripExpensesTab';
+import TripPackingTab from '../features/packing/TripPackingTab';
+import { useTrips } from '../context/TripContext';
+import { useToast } from '../context/ToastContext';
+import { formatCurrency, formatDateRange } from '../utils/formatters';
+
+const TABS = [
+  { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'preferences', label: 'Preferences', icon: Sliders },
+  { id: 'itinerary', label: 'AI Itinerary', icon: Sparkles },
+  { id: 'voting', label: 'Group Voting', icon: ThumbsUp },
+  { id: 'map', label: 'Map', icon: MapIcon },
+  { id: 'expenses', label: 'Expenses', icon: Receipt },
+  { id: 'packing', label: 'Packing List', icon: CheckSquare },
+];
+
+export default function TripDetailsPage() {
+  const { tripId } = useParams();
+  const navigate = useNavigate();
+  const { getTripById, deleteTrip } = useTrips();
+  const { showToast } = useToast();
+  const [activeTab, setActiveTab] = useState('overview');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const trip = getTripById(tripId);
+
+  if (!trip) {
+    return (
+      <AppLayout title="Trip Not Found">
+        <EmptyState
+          title="We couldn't find that trip"
+          description="It may have been removed or the link might be outdated."
+          actionLabel="Back to Dashboard"
+          onAction={() => navigate('/dashboard')}
+        />
+      </AppLayout>
+    );
+  }
+
+  const handleDeleteTrip = () => {
+    deleteTrip(trip.id);
+    showToast(`Deleted "${trip.name}"`, 'info');
+    setConfirmDeleteOpen(false);
+    navigate('/dashboard');
+  };
+
+  return (
+    <AppLayout
+      title={trip.name}
+      subtitle={trip.destination}
+      headerActions={
+        <Link
+          to="/dashboard"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Dashboard
+        </Link>
+      }
+    >
+      <div className="space-y-6">
+        {/* Trip Banner */}
+        <div className="relative overflow-hidden rounded-3xl bg-[#172B4D] text-white shadow-card">
+          <div className="absolute inset-0">
+            <SmartImage
+              src={trip.coverImage}
+              alt={trip.destination}
+              className="h-full w-full object-cover opacity-50"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/95 via-[#172B4D]/60 to-[#172B4D]/35" />
+          </div>
+
+          <div className="relative z-10 p-6 sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#FFAA5C] px-3 py-1 text-xs font-bold text-[#172B4D]">
+                  {trip.status}
+                </span>
+                <span className="rounded-full bg-white/15 backdrop-blur-sm px-3 py-1 text-xs font-semibold text-white">
+                  {trip.vibe}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-rose-600 hover:text-white transition-colors backdrop-blur-sm"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Trip
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{trip.name}</h2>
+                <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-white/90">
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4 text-[#FFAA5C]" />
+                    {trip.destination}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="h-4 w-4 text-[#65B9D2]" />
+                    {formatDateRange(trip.startDate, trip.endDate)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-white/10 px-4 py-3 backdrop-blur-md border border-white/15">
+                <MemberAvatarGroup members={trip.members || []} max={5} size="sm" />
+                <div className="border-l border-white/20 pl-4">
+                  <p className="text-[11px] uppercase tracking-wider text-white/70">
+                    Budget / Person
+                  </p>
+                  <p className="font-display text-base font-bold text-[#FFAA5C]">
+                    {formatCurrency(trip.budgetPerPerson)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Tab Navigation */}
+        <div className="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 bg-[#F8FAFC]/95 backdrop-blur-sm py-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-soft">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition-all ${
+                    isActive
+                      ? 'bg-[#087E83] text-white shadow-sm'
+                      : 'text-[#42526E] hover:bg-[#F8FAFC] hover:text-[#087E83]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Active Tab Workspace */}
+        <div>
+          {activeTab === 'overview' && (
+            <TripOverviewTab trip={trip} onSwitchTab={setActiveTab} />
+          )}
+          {activeTab === 'preferences' && <TripPreferencesTab trip={trip} />}
+          {activeTab === 'itinerary' && <TripItineraryTab trip={trip} />}
+          {activeTab === 'voting' && <TripVotingTab trip={trip} />}
+          {activeTab === 'map' && <TripMapTab trip={trip} />}
+          {activeTab === 'expenses' && <TripExpensesTab trip={trip} />}
+          {activeTab === 'packing' && <TripPackingTab trip={trip} />}
+        </div>
+      </div>
+
+      {/* Confirm Delete Modal */}
+      <Modal
+        isOpen={confirmDeleteOpen}
+        onClose={() => setConfirmDeleteOpen(false)}
+        title="Delete This Trip?"
+        subtitle="This removes the trip and its sample expenses from local storage."
+        size="sm"
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={() => setConfirmDeleteOpen(false)}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={handleDeleteTrip}>
+            Delete Trip
+          </Button>
+        </div>
+      </Modal>
+    </AppLayout>
+  );
+}

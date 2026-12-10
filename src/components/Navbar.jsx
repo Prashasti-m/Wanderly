@@ -1,0 +1,204 @@
+import React, { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Menu, X, Compass, LogOut, LayoutDashboard } from 'lucide-react';
+import WanderlyLogo from '../assets/WanderlyLogo';
+import Button from './Button';
+import MemberAvatar from './MemberAvatar';
+import { useAuth } from '../context/AuthContext';
+
+export default function Navbar() {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const { user, isAuthenticated, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const handleAnchorNav = (sectionId) => {
+    setMobileOpen(false);
+    if (location.pathname === '/') {
+      const el = document.getElementById(sectionId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+    }
+    navigate(`/#${sectionId}`);
+  };
+
+  const navItems = [
+    { label: 'Home', type: 'route', to: '/' },
+    { label: 'Explore', type: 'route', to: '/explore' },
+    { label: 'How It Works', type: 'anchor', id: 'how-it-works' },
+    { label: 'About', type: 'anchor', id: 'about' },
+  ];
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        <Link to="/" onClick={() => setMobileOpen(false)} aria-label="Wanderly Home">
+          <WanderlyLogo />
+        </Link>
+
+        {/* Desktop Nav */}
+        <nav className="hidden md:flex items-center gap-8" aria-label="Main navigation">
+          {navItems.map((item) =>
+            item.type === 'route' ? (
+              <Link
+                key={item.label}
+                to={item.to}
+                className={`text-sm font-medium transition-colors hover:text-[#087E83] ${
+                  location.pathname === item.to ? 'text-[#087E83] font-semibold' : 'text-[#42526E]'
+                }`}
+              >
+                {item.label}
+              </Link>
+            ) : (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => handleAnchorNav(item.id)}
+                className="text-sm font-medium text-[#42526E] transition-colors hover:text-[#087E83]"
+              >
+                {item.label}
+              </button>
+            )
+          )}
+        </nav>
+
+        {/* Desktop Auth Actions */}
+        <div className="hidden md:flex items-center gap-3">
+          {isAuthenticated ? (
+            <>
+              <Link to="/dashboard">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  iconLeft={<LayoutDashboard className="h-4 w-4" />}
+                >
+                  Dashboard
+                </Button>
+              </Link>
+              <Link
+                to="/trips/new"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#087E83] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#066367] transition-colors"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                Plan Trip
+              </Link>
+              <div className="ml-1 flex items-center gap-2 border-l border-slate-200 pl-3">
+                <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    navigate('/');
+                  }}
+                  title="Log out"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 transition-colors"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Link to="/login">
+                <Button variant="ghost" size="sm">
+                  Login
+                </Button>
+              </Link>
+              <Link to="/signup">
+                <Button variant="primary" size="sm">
+                  Sign Up
+                </Button>
+              </Link>
+            </>
+          )}
+        </div>
+
+        {/* Mobile Toggle */}
+        <button
+          type="button"
+          onClick={() => setMobileOpen((prev) => !prev)}
+          className="md:hidden rounded-xl p-2 text-[#172B4D] hover:bg-slate-100"
+          aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+        >
+          {mobileOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+        </button>
+      </div>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="md:hidden border-t border-slate-100 bg-white px-4 pb-5 pt-3 shadow-lg">
+          <div className="flex flex-col gap-1">
+            {navItems.map((item) =>
+              item.type === 'route' ? (
+                <Link
+                  key={item.label}
+                  to={item.to}
+                  onClick={() => setMobileOpen(false)}
+                  className={`rounded-xl px-3 py-2.5 text-sm font-medium ${
+                    location.pathname === item.to
+                      ? 'bg-[#087E83]/10 text-[#087E83] font-semibold'
+                      : 'text-[#42526E] hover:bg-slate-50'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => handleAnchorNav(item.id)}
+                  className="rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#42526E] hover:bg-slate-50"
+                >
+                  {item.label}
+                </button>
+              )
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4">
+            {isAuthenticated ? (
+              <>
+                <Link to="/dashboard" onClick={() => setMobileOpen(false)}>
+                  <Button variant="secondary" className="w-full">
+                    Go to Dashboard
+                  </Button>
+                </Link>
+                <Link to="/trips/new" onClick={() => setMobileOpen(false)}>
+                  <Button variant="primary" className="w-full">
+                    Plan a New Trip
+                  </Button>
+                </Link>
+                <Button
+                  variant="ghost"
+                  className="w-full text-rose-600"
+                  onClick={() => {
+                    logout();
+                    setMobileOpen(false);
+                    navigate('/');
+                  }}
+                >
+                  Log Out
+                </Button>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <Link to="/login" onClick={() => setMobileOpen(false)}>
+                  <Button variant="outline" className="w-full">
+                    Login
+                  </Button>
+                </Link>
+                <Link to="/signup" onClick={() => setMobileOpen(false)}>
+                  <Button variant="primary" className="w-full">
+                    Sign Up
+                  </Button>
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
