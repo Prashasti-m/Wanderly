@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Mail, Lock, ArrowRight } from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
@@ -9,22 +9,37 @@ import { validateLogin } from '../utils/validators';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, loginWithDemo } = useAuth();
   const { showToast } = useToast();
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError('');
     const validationErrors = validateLogin(form);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
     }
-    const user = login(form);
-    showToast(`Welcome back, ${user.name}!`);
-    navigate('/dashboard');
+
+    setIsSubmitting(true);
+    try {
+      const user = await login(form);
+      showToast(`Welcome back, ${user.name}!`);
+      const destination = location.state?.from?.pathname || '/dashboard';
+      navigate(destination, { replace: true });
+    } catch (error) {
+      const message = error.message || 'Unable to log in. Please try again.';
+      setSubmitError(message);
+      showToast(message, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleGoogleMock = () => {
@@ -44,7 +59,8 @@ export default function LoginPage() {
       <button
         type="button"
         onClick={handleGoogleMock}
-        className="flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-slate-50"
+        disabled={isSubmitting}
+        className="flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-slate-50 disabled:opacity-50"
       >
         <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -74,6 +90,15 @@ export default function LoginPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {submitError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+          >
+            {submitError}
+          </div>
+        )}
+
         <div>
           <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
             Email Address
@@ -86,6 +111,7 @@ export default function LoginPage() {
               onChange={(e) => {
                 setForm({ ...form, email: e.target.value });
                 setErrors({ ...errors, email: '' });
+                setSubmitError('');
               }}
               placeholder="alex@wanderly.app"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
@@ -104,6 +130,7 @@ export default function LoginPage() {
               onChange={(e) => {
                 setForm({ ...form, password: e.target.value });
                 setErrors({ ...errors, password: '' });
+                setSubmitError('');
               }}
               placeholder="••••••••"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
@@ -116,9 +143,10 @@ export default function LoginPage() {
           type="submit"
           className="w-full"
           size="lg"
+          disabled={isSubmitting}
           iconRight={<ArrowRight className="h-4 w-4" />}
         >
-          Log In
+          {isSubmitting ? 'Logging in...' : 'Log In'}
         </Button>
       </form>
 
@@ -126,7 +154,8 @@ export default function LoginPage() {
         <button
           type="button"
           onClick={handleGoogleMock}
-          className="text-xs font-semibold text-[#087E83] hover:underline"
+          disabled={isSubmitting}
+          className="text-xs font-semibold text-[#087E83] hover:underline disabled:opacity-50"
         >
           Quick Demo: Sign in as Alex Morgan
         </button>

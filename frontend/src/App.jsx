@@ -10,6 +10,7 @@ import SignUpPage from './pages/SignUpPage';
 import DashboardPage from './pages/DashboardPage';
 import CreateTripPage from './pages/CreateTripPage';
 import TripDetailsPage from './pages/TripDetailsPage';
+import ProtectedRoute from './components/ProtectedRoute';
 
 export default function App() {
   return (
@@ -22,9 +23,30 @@ export default function App() {
               <Route path="/explore" element={<ExplorePage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignUpPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/trips/new" element={<CreateTripPage />} />
-              <Route path="/trips/:tripId" element={<TripDetailsPage />} />
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <DashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/trips/new"
+                element={
+                  <ProtectedRoute>
+                    <CreateTripPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/trips/:tripId"
+                element={
+                  <ProtectedRoute>
+                    <TripDetailsPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </TripProvider>

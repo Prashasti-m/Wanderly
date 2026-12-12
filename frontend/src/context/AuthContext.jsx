@@ -1,19 +1,53 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => authService.getCurrentUser());
+  const [isLoading, setIsLoading] = useState(() => Boolean(authService.getToken()));
 
-  const login = (credentials) => {
-    const loggedUser = authService.login(credentials);
+  useEffect(() => {
+    let isMounted = true;
+    const token = authService.getToken();
+
+    if (!token) {
+      setIsLoading(false);
+      return undefined;
+    }
+
+    authService
+      .getMe()
+      .then((verifiedUser) => {
+        if (isMounted) {
+          setUser(verifiedUser);
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          authService.logout();
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const login = async (credentials) => {
+    const loggedUser = await authService.login(credentials);
     setUser(loggedUser);
     return loggedUser;
   };
 
-  const signUp = (payload) => {
-    const newUser = authService.signUp(payload);
+  const signUp = async (payload) => {
+    const newUser = await authService.signUp(payload);
     setUser(newUser);
     return newUser;
   };
@@ -21,6 +55,7 @@ export function AuthProvider({ children }) {
   const loginWithDemo = () => {
     const demoUser = authService.loginWithDemo();
     setUser(demoUser);
+    setIsLoading(false);
     return demoUser;
   };
 
@@ -34,6 +69,7 @@ export function AuthProvider({ children }) {
       value={{
         user,
         isAuthenticated: Boolean(user),
+        isLoading,
         login,
         signUp,
         loginWithDemo,

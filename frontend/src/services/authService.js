@@ -1,18 +1,32 @@
 import { DEFAULT_USER } from '../data/mockData';
+import { request } from './apiClient';
 
 const USER_STORAGE_KEY = 'wanderly_user';
-const REGISTERED_USERS_KEY = 'wanderly_registered_users';
+const TOKEN_STORAGE_KEY = 'wanderly_token';
 
-function readRegisteredUsers() {
-  try {
-    const raw = localStorage.getItem(REGISTERED_USERS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
+function persistSession(token, user) {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  }
+  if (user) {
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
   }
 }
 
+function clearSession() {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(USER_STORAGE_KEY);
+}
+
 export const authService = {
+  getToken() {
+    try {
+      return localStorage.getItem(TOKEN_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  },
+
   getCurrentUser() {
     try {
       const raw = localStorage.getItem(USER_STORAGE_KEY);
@@ -22,40 +36,40 @@ export const authService = {
     }
   },
 
-  login({ email }) {
-    const users = readRegisteredUsers();
-    const existing = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-    const user = existing || {
-      ...DEFAULT_USER,
-      id: `user-${email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '') || 'guest'}`,
-      name: email.toLowerCase() === DEFAULT_USER.email ? DEFAULT_USER.name : email.split('@')[0],
-      email,
-    };
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-    return user;
+  async login({ email, password }) {
+    const data = await request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    persistSession(data.token, data.user);
+    return data.user;
   },
 
-  signUp({ name, email }) {
-    const user = {
-      id: `user-${Date.now()}`,
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      avatarColor: '#087E83',
-      homeCity: 'New York, NY',
-    };
-    const users = readRegisteredUsers();
-    const updated = [user, ...users.filter((u) => u.email !== user.email)];
-    localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(updated));
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-    return user;
+  async signUp({ name, email, password }) {
+    const data = await request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    });
+    persistSession(data.token, data.user);
+    return data.user;
+  },
+
+  async getMe() {
+    const data = await request('/auth/me');
+    if (data?.user) {
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+      return data.user;
+    }
+    return null;
   },
 
   loginWithDemo() {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(DEFAULT_USER));
     return DEFAULT_USER;
   },
 
   logout() {
-    localStorage.removeItem(USER_STORAGE_KEY);
+    clearSession();
   },
 };

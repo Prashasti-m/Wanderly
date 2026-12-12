@@ -19,17 +19,30 @@ export default function SignUpPage() {
     confirmPassword: '',
   });
   const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError('');
     const validationErrors = validateSignUp(form);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
     }
-    const user = signUp(form);
-    showToast(`Account created! Welcome to Wanderly, ${user.name}.`);
-    navigate('/dashboard');
+
+    setIsSubmitting(true);
+    try {
+      const user = await signUp(form);
+      showToast(`Account created! Welcome to Wanderly, ${user.name}.`);
+      navigate('/dashboard');
+    } catch (error) {
+      const message = error.message || 'Unable to create account. Please try again.';
+      setSubmitError(message);
+      showToast(message, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleGoogleMock = () => {
@@ -49,7 +62,8 @@ export default function SignUpPage() {
       <button
         type="button"
         onClick={handleGoogleMock}
-        className="flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-slate-50"
+        disabled={isSubmitting}
+        className="flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-slate-50 disabled:opacity-50"
       >
         <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -79,6 +93,15 @@ export default function SignUpPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+        {submitError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+          >
+            {submitError}
+          </div>
+        )}
+
         <div>
           <label className="block text-xs font-semibold text-[#172B4D] mb-1">Full Name</label>
           <div className="relative">
@@ -89,6 +112,7 @@ export default function SignUpPage() {
               onChange={(e) => {
                 setForm({ ...form, name: e.target.value });
                 setErrors({ ...errors, name: '' });
+                setSubmitError('');
               }}
               placeholder="Alex Morgan"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
@@ -109,6 +133,7 @@ export default function SignUpPage() {
               onChange={(e) => {
                 setForm({ ...form, email: e.target.value });
                 setErrors({ ...errors, email: '' });
+                setSubmitError('');
               }}
               placeholder="you@example.com"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
@@ -127,6 +152,7 @@ export default function SignUpPage() {
               onChange={(e) => {
                 setForm({ ...form, password: e.target.value });
                 setErrors({ ...errors, password: '' });
+                setSubmitError('');
               }}
               placeholder="At least 6 characters"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
@@ -147,6 +173,7 @@ export default function SignUpPage() {
               onChange={(e) => {
                 setForm({ ...form, confirmPassword: e.target.value });
                 setErrors({ ...errors, confirmPassword: '' });
+                setSubmitError('');
               }}
               placeholder="Re-enter your password"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
@@ -161,9 +188,10 @@ export default function SignUpPage() {
           type="submit"
           className="w-full mt-2"
           size="lg"
+          disabled={isSubmitting}
           iconRight={<ArrowRight className="h-4 w-4" />}
         >
-          Create Account
+          {isSubmitting ? 'Creating account...' : 'Create Account'}
         </Button>
       </form>
     </AuthFormShell>
