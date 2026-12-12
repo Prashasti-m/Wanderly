@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
@@ -6,12 +7,17 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => authService.getCurrentUser());
   const [isLoading, setIsLoading] = useState(() => Boolean(authService.getToken()));
+  const [pendingRedirect, setPendingRedirect] = useState(null);
+  const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     let isMounted = true;
     const token = authService.getToken();
 
     if (!token) {
+      authService.logout();
+      setUser(null);
       setIsLoading(false);
       return undefined;
     }
@@ -40,28 +46,40 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (pendingRedirect && location.pathname === pendingRedirect) {
+      setPendingRedirect(null);
+    }
+  }, [location.pathname, pendingRedirect]);
+
   const login = async (credentials) => {
+    setPendingRedirect(null);
     const loggedUser = await authService.login(credentials);
     setUser(loggedUser);
     return loggedUser;
   };
 
   const signUp = async (payload) => {
+    setPendingRedirect(null);
     const newUser = await authService.signUp(payload);
     setUser(newUser);
     return newUser;
   };
 
-  const loginWithDemo = () => {
-    const demoUser = authService.loginWithDemo();
-    setUser(demoUser);
-    setIsLoading(false);
-    return demoUser;
+  const loginWithGoogle = async (credential) => {
+    setPendingRedirect(null);
+    const googleUser = await authService.loginWithGoogle(credential);
+    setUser(googleUser);
+    return googleUser;
   };
 
-  const logout = () => {
+  const logout = (redirectTo = '/') => {
     authService.logout();
+    setPendingRedirect(redirectTo || null);
     setUser(null);
+    if (redirectTo) {
+      navigate(redirectTo, { replace: true });
+    }
   };
 
   return (
@@ -70,9 +88,10 @@ export function AuthProvider({ children }) {
         user,
         isAuthenticated: Boolean(user),
         isLoading,
+        pendingRedirect,
         login,
         signUp,
-        loginWithDemo,
+        loginWithGoogle,
         logout,
       }}
     >

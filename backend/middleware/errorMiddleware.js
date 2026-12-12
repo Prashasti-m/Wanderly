@@ -11,7 +11,8 @@ function notFound(req, res, next) {
  * Central Express error handler.
  */
 function errorHandler(err, req, res, _next) {
-  const statusCode = res.statusCode && res.statusCode !== 200 ? res.statusCode : 500;
+  const statusCode =
+    err.statusCode || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
   res.status(statusCode).json({
     status: 'error',
     message: err.message || 'Internal Server Error',

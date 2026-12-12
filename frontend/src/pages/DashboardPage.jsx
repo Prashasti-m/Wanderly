@@ -82,7 +82,7 @@ export default function DashboardPage() {
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-[#FFAA5C] backdrop-blur-sm">
                 <Compass className="h-3.5 w-3.5" />
-                Welcome back{user ? `, ${user.name.split(' ')[0]}` : ''}!
+                Welcome back{user?.name ? `, ${user.name}` : ''}!
               </span>
               <h2 className="mt-3 font-display text-2xl font-extrabold sm:text-3xl">
                 Ready to plan your next group journey?

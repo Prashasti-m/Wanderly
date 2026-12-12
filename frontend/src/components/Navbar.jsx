@@ -86,12 +86,12 @@ export default function Navbar() {
               </Link>
               <div className="ml-1 flex items-center gap-2 border-l border-slate-200 pl-3">
                 <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
+                <span className="max-w-[140px] truncate text-xs font-semibold text-[#172B4D]">
+                  {user.name}
+                </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    logout();
-                    navigate('/');
-                  }}
+                  onClick={() => logout('/')}
                   title="Log out"
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 transition-colors"
                 >
@@ -158,8 +158,15 @@ export default function Navbar() {
           </div>
 
           <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4">
-            {isAuthenticated ? (
+            {isAuthenticated && user ? (
               <>
+                <div className="flex items-center gap-2.5 rounded-xl bg-[#F8FAFC] px-3 py-2">
+                  <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-[#172B4D]">{user.name}</p>
+                    <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+                  </div>
+                </div>
                 <Link to="/dashboard" onClick={() => setMobileOpen(false)}>
                   <Button variant="secondary" className="w-full">
                     Go to Dashboard
@@ -174,9 +181,8 @@ export default function Navbar() {
                   variant="ghost"
                   className="w-full text-rose-600"
                   onClick={() => {
-                    logout();
                     setMobileOpen(false);
-                    navigate('/');
+                    logout('/');
                   }}
                 >
                   Log Out

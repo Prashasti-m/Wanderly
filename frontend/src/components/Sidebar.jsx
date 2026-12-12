@@ -28,8 +28,13 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
 
   const recentTrips = trips.slice(0, 3);
 
+  const handleLogout = () => {
+    onCloseMobile?.();
+    logout('/');
+  };
+
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-white border-r border-slate-200/80 px-4 py-5">
+    <div className="flex h-full flex-col justify-between overflow-y-auto bg-white border-r border-slate-200/80 px-4 py-5">
       <div>
         <div className="flex items-center justify-between px-2">
           <Link to="/" onClick={onCloseMobile}>
@@ -124,11 +129,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
             </div>
             <button
               type="button"
-              onClick={() => {
-                logout();
-                onCloseMobile?.();
-                navigate('/');
-              }}
+              onClick={handleLogout}
               title="Log out"
               className="rounded-xl p-2 text-slate-400 hover:bg-white hover:text-rose-600 transition-colors"
             >

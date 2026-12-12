@@ -144,9 +144,9 @@ export const tripService = {
   createTripPayload(formData, currentUser) {
     const preset = findDestinationPreset(formData.destination);
     const organizer = {
-      id: currentUser?.id || 'user-alex',
-      name: currentUser?.name || 'Alex Morgan',
-      email: currentUser?.email || 'alex@wanderly.app',
+      id: currentUser?.id || '',
+      name: currentUser?.name || '',
+      email: currentUser?.email || '',
       role: 'Organizer',
       avatarColor: currentUser?.avatarColor || '#087E83',
       budget: Number(formData.budgetPerPerson) || 1200,

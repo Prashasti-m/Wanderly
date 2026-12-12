@@ -18,8 +18,20 @@ const userSchema = new mongoose.Schema(
     },
     passwordHash: {
       type: String,
-      required: [true, 'Password hash is required.'],
+      required: function () {
+        return this.authProvider !== 'google';
+      },
       select: false,
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'google'],
+      default: 'local',
+    },
+    googleId: {
+      type: String,
+      sparse: true,
+      index: true,
     },
     avatarColor: {
       type: String,

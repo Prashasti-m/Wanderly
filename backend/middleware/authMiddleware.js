@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 
 /**
- * Verifies a Bearer JWT and attaches the authenticated user to req.user.
+ * Verifies a Bearer HS256 JWT and attaches the authenticated user to req.user.
  */
 async function protect(req, res, next) {
   try {
@@ -26,7 +26,7 @@ async function protect(req, res, next) {
       return res.status(503).json({ message: 'Database is unavailable. Please try again.' });
     }
 
-    const decoded = jwt.verify(token, jwtSecret);
+    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
     const user = await User.findById(decoded.sub);
     if (!user) {
       return res.status(401).json({ message: 'Invalid or expired authentication token.' });

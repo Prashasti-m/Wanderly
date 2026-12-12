@@ -57,6 +57,9 @@ export default function AppLayout({ children, title, subtitle, headerActions }) 
               {user && (
                 <div className="hidden md:flex items-center gap-2 pl-2 border-l border-slate-200">
                   <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
+                  <span className="max-w-[160px] truncate text-xs font-semibold text-[#172B4D]">
+                    {user.name}
+                  </span>
                 </div>
               )}
             </div>

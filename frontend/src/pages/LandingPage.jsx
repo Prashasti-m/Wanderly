@@ -148,7 +148,7 @@ export default function LandingPage() {
                     <span className="text-[#087E83]">3 transfers settled</span>
                   </div>
                   <div className="mt-2.5 flex items-center justify-between text-xs text-[#172B4D]">
-                    <span>Liam → Alex (Machiya Stay)</span>
+                    <span>Liam → Jordan (Machiya Stay)</span>
                     <span className="font-bold text-[#087E83]">$185</span>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-xs text-[#172B4D]">

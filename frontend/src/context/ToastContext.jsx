@@ -10,6 +10,10 @@ export function ToastProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const clearToasts = useCallback((type) => {
+    setToasts((prev) => (type ? prev.filter((t) => t.type !== type) : []));
+  }, []);
+
   const showToast = useCallback(
     (message, type = 'success') => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -26,7 +30,7 @@ export function ToastProvider({ children }) {
   };
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={{ showToast, clearToasts }}>
       {children}
       <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
         {toasts.map((toast) => (

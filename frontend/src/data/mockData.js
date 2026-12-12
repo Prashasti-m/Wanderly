@@ -149,14 +149,6 @@ export const POPULAR_DESTINATIONS = [
   },
 ];
 
-export const DEFAULT_USER = {
-  id: 'user-alex',
-  name: 'Alex Morgan',
-  email: 'alex@wanderly.app',
-  avatarColor: '#087E83',
-  homeCity: 'San Francisco, CA',
-};
-
 export const INITIAL_TRIPS = [
   {
     id: 'trip-kyoto-2027',
@@ -173,7 +165,7 @@ export const INITIAL_TRIPS = [
     weatherSummary: 'Mild Spring · 14°C – 21°C · Light showers possible',
     centerCoords: [35.0116, 135.7681],
     members: [
-      { id: 'user-alex', name: 'Alex Morgan', email: 'alex@wanderly.app', role: 'Organizer', avatarColor: '#087E83', budget: 1650, vibe: 'Food and Culture', interests: ['Street Food', 'Photography', 'Scenic Trains'] },
+      { id: 'mem-jordan', name: 'Jordan Ellis', email: 'jordan@example.com', role: 'Organizer', avatarColor: '#087E83', budget: 1650, vibe: 'Food and Culture', interests: ['Street Food', 'Photography', 'Scenic Trains'] },
       { id: 'mem-maya', name: 'Maya Lin', email: 'maya@example.com', role: 'Member', avatarColor: '#F08E35', budget: 1800, vibe: 'Food and Culture', interests: ['Museums & Art', 'Street Food', 'Local Markets'] },
       { id: 'mem-liam', name: 'Liam Patel', email: 'liam@example.com', role: 'Member', avatarColor: '#49A2BD', budget: 1500, vibe: 'Adventure', interests: ['Hiking & Trails', 'Photography', 'Nightlife'] },
       { id: 'mem-chloe', name: 'Chloe Kim', email: 'chloe@example.com', role: 'Member', avatarColor: '#6D597A', budget: 1650, vibe: 'Relaxation', interests: ['Wellness & Spa', 'Architecture', 'Local Markets'] },
@@ -359,8 +351,8 @@ export const INITIAL_TRIPS = [
         title: 'Gion Machiya Townhouse (5 Nights)',
         category: 'Accommodation',
         amount: 1480,
-        paidById: 'user-alex',
-        splitAmongIds: ['user-alex', 'mem-maya', 'mem-liam', 'mem-chloe'],
+        paidById: 'mem-jordan',
+        splitAmongIds: ['mem-jordan', 'mem-maya', 'mem-liam', 'mem-chloe'],
         date: '2027-02-18',
       },
       {
@@ -369,7 +361,7 @@ export const INITIAL_TRIPS = [
         category: 'Transport',
         amount: 240,
         paidById: 'mem-maya',
-        splitAmongIds: ['user-alex', 'mem-maya', 'mem-liam', 'mem-chloe'],
+        splitAmongIds: ['mem-jordan', 'mem-maya', 'mem-liam', 'mem-chloe'],
         date: '2027-02-22',
       },
       {
@@ -378,7 +370,7 @@ export const INITIAL_TRIPS = [
         category: 'Food & Dining',
         amount: 160,
         paidById: 'mem-liam',
-        splitAmongIds: ['user-alex', 'mem-maya', 'mem-liam', 'mem-chloe'],
+        splitAmongIds: ['mem-jordan', 'mem-maya', 'mem-liam', 'mem-chloe'],
         date: '2027-03-01',
       },
       {
@@ -387,7 +379,7 @@ export const INITIAL_TRIPS = [
         category: 'Activities',
         amount: 220,
         paidById: 'mem-chloe',
-        splitAmongIds: ['user-alex', 'mem-maya', 'mem-chloe'],
+        splitAmongIds: ['mem-jordan', 'mem-maya', 'mem-chloe'],
         date: '2027-03-05',
       },
     ],
@@ -419,7 +411,7 @@ export const INITIAL_TRIPS = [
     weatherSummary: 'Crisp Alpine Summer · 9°C – 22°C · Sunny afternoons',
     centerCoords: [51.1784, -115.5708],
     members: [
-      { id: 'user-alex', name: 'Alex Morgan', email: 'alex@wanderly.app', role: 'Organizer', avatarColor: '#087E83', budget: 1350, vibe: 'Nature', interests: ['Hiking & Trails', 'Photography'] },
+      { id: 'mem-jordan', name: 'Jordan Ellis', email: 'jordan@example.com', role: 'Organizer', avatarColor: '#087E83', budget: 1350, vibe: 'Nature', interests: ['Hiking & Trails', 'Photography'] },
       { id: 'mem-sam', name: 'Sam Rivera', email: 'sam@example.com', role: 'Member', avatarColor: '#F08E35', budget: 1400, vibe: 'Adventure', interests: ['Hiking & Trails', 'Scenic Trains'] },
       { id: 'mem-elena', name: 'Elena Brooks', email: 'elena@example.com', role: 'Member', avatarColor: '#49A2BD', budget: 1300, vibe: 'Relaxation', interests: ['Photography', 'Wellness & Spa'] },
     ],
@@ -498,8 +490,8 @@ export const INITIAL_TRIPS = [
         title: 'Timber Chalet Cabin (4 Nights)',
         category: 'Accommodation',
         amount: 1320,
-        paidById: 'user-alex',
-        splitAmongIds: ['user-alex', 'mem-sam', 'mem-elena'],
+        paidById: 'mem-jordan',
+        splitAmongIds: ['mem-jordan', 'mem-sam', 'mem-elena'],
         date: '2027-04-02',
       },
       {
@@ -508,7 +500,7 @@ export const INITIAL_TRIPS = [
         category: 'Transport',
         amount: 390,
         paidById: 'mem-sam',
-        splitAmongIds: ['user-alex', 'mem-sam', 'mem-elena'],
+        splitAmongIds: ['mem-jordan', 'mem-sam', 'mem-elena'],
         date: '2027-04-05',
       },
     ],
@@ -535,7 +527,7 @@ export const INITIAL_TRIPS = [
     weatherSummary: 'Warm Coastal Sun · 20°C – 26°C · Clear skies',
     centerCoords: [38.7223, -9.1393],
     members: [
-      { id: 'user-alex', name: 'Alex Morgan', email: 'alex@wanderly.app', role: 'Organizer', avatarColor: '#087E83', budget: 1200, vibe: 'Food and Culture', interests: ['Street Food', 'Architecture'] },
+      { id: 'mem-jordan', name: 'Jordan Ellis', email: 'jordan@example.com', role: 'Organizer', avatarColor: '#087E83', budget: 1200, vibe: 'Food and Culture', interests: ['Street Food', 'Architecture'] },
       { id: 'mem-maya', name: 'Maya Lin', email: 'maya@example.com', role: 'Member', avatarColor: '#F08E35', budget: 1250, vibe: 'Food and Culture', interests: ['Museums & Art', 'Local Markets'] },
       { id: 'mem-sam', name: 'Sam Rivera', email: 'sam@example.com', role: 'Member', avatarColor: '#49A2BD', budget: 1150, vibe: 'Relaxation', interests: ['Beaches & Coast', 'Nightlife'] },
     ],
@@ -591,8 +583,8 @@ export const INITIAL_TRIPS = [
         title: 'Chiado Loft Apartment',
         category: 'Accommodation',
         amount: 1140,
-        paidById: 'user-alex',
-        splitAmongIds: ['user-alex', 'mem-maya', 'mem-sam'],
+        paidById: 'mem-jordan',
+        splitAmongIds: ['mem-jordan', 'mem-maya', 'mem-sam'],
         date: '2026-09-12',
       },
       {
@@ -601,7 +593,7 @@ export const INITIAL_TRIPS = [
         category: 'Food & Dining',
         amount: 165,
         paidById: 'mem-maya',
-        splitAmongIds: ['user-alex', 'mem-maya', 'mem-sam'],
+        splitAmongIds: ['mem-jordan', 'mem-maya', 'mem-sam'],
         date: '2026-09-13',
       },
     ],

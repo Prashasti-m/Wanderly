@@ -1,4 +1,3 @@
-import { DEFAULT_USER } from '../data/mockData';
 import { request } from './apiClient';
 
 const USER_STORAGE_KEY = 'wanderly_user';
@@ -29,6 +28,8 @@ export const authService = {
 
   getCurrentUser() {
     try {
+      const token = this.getToken();
+      if (!token) return null;
       const raw = localStorage.getItem(USER_STORAGE_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch {
@@ -54,6 +55,15 @@ export const authService = {
     return data.user;
   },
 
+  async loginWithGoogle(credential) {
+    const data = await request('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential }),
+    });
+    persistSession(data.token, data.user);
+    return data.user;
+  },
+
   async getMe() {
     const data = await request('/auth/me');
     if (data?.user) {
@@ -61,12 +71,6 @@ export const authService = {
       return data.user;
     }
     return null;
-  },
-
-  loginWithDemo() {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(DEFAULT_USER));
-    return DEFAULT_USER;
   },
 
   logout() {
