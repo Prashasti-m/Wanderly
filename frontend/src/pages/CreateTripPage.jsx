@@ -38,6 +38,7 @@ export default function CreateTripPage() {
   const [step, setStep] = useState(1);
   const [emailInput, setEmailInput] = useState('');
   const [stepError, setStepError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [formData, setFormData] = useState({
     name: initialDest ? `${initialDest.split(',')[0]} Group Escape` : '',
@@ -132,10 +133,21 @@ export default function CreateTripPage() {
     });
   };
 
-  const handleCreateTrip = () => {
-    const created = createTrip(formData);
-    showToast(`"${created.name}" created and saved!`);
-    navigate(`/trips/${created.id}`);
+  const handleCreateTrip = async () => {
+    if (isSubmitting) return;
+    setStepError('');
+    setIsSubmitting(true);
+    try {
+      const created = await createTrip(formData);
+      showToast(`"${created.name}" created and saved!`);
+      navigate(`/trips/${created.id}`);
+    } catch (error) {
+      const message = error.message || 'Unable to create trip. Please try again.';
+      setStepError(message);
+      showToast(message, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -569,12 +581,13 @@ export default function CreateTripPage() {
               <Button
                 variant="outline"
                 onClick={handleBack}
+                disabled={isSubmitting}
                 iconLeft={<ArrowLeft className="h-4 w-4" />}
               >
                 Back
               </Button>
             ) : (
-              <Button variant="ghost" onClick={() => navigate('/dashboard')}>
+              <Button variant="ghost" onClick={() => navigate('/dashboard')} disabled={isSubmitting}>
                 Cancel
               </Button>
             )}
@@ -587,9 +600,10 @@ export default function CreateTripPage() {
               <Button
                 onClick={handleCreateTrip}
                 variant="primary"
+                disabled={isSubmitting}
                 iconLeft={<Sparkles className="h-4 w-4" />}
               >
-                Create Trip Workspace
+                {isSubmitting ? 'Creating Trip...' : 'Create Trip Workspace'}
               </Button>
             )}
           </div>

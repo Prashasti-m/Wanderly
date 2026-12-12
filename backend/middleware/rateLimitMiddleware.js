@@ -36,9 +36,16 @@ const authMeLimiter = createAuthLimiter({
   message: 'Too many session verification requests. Please slow down.',
 });
 
+const createTripLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 30,
+  message: 'Too many trips created from this IP. Please wait a few minutes and try again.',
+});
+
 module.exports = {
   registerLimiter,
   loginLimiter,
   googleAuthLimiter,
   authMeLimiter,
+  createTripLimiter,
 };

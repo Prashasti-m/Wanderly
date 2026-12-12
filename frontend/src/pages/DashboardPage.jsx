@@ -26,7 +26,8 @@ import { formatCurrency, formatDateRange } from '../utils/formatters';
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { trips, invitations, activities, acceptInvitation, declineInvitation } = useTrips();
+  const { trips, tripsLoading, tripsError, invitations, activities, acceptInvitation, declineInvitation } =
+    useTrips();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,11 +58,15 @@ export default function DashboardPage() {
     [upcomingTrips]
   );
 
-  const handleAcceptInvite = (invite) => {
-    const newTrip = acceptInvitation(invite.id);
-    showToast(`Joined "${invite.tripName}"!`);
-    if (newTrip) {
-      navigate(`/trips/${newTrip.id}`);
+  const handleAcceptInvite = async (invite) => {
+    try {
+      const newTrip = await acceptInvitation(invite.id);
+      showToast(`Joined "${invite.tripName}"!`);
+      if (newTrip) {
+        navigate(`/trips/${newTrip.id}`);
+      }
+    } catch (error) {
+      showToast(error.message || 'Unable to accept invitation.', 'error');
     }
   };
 
@@ -164,7 +169,23 @@ export default function DashboardPage() {
                 </h4>
               </div>
 
-              {upcomingTrips.length === 0 ? (
+              {tripsError && (
+                <div
+                  role="alert"
+                  className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700"
+                >
+                  {tripsError}
+                </div>
+              )}
+
+              {tripsLoading && trips.length === 0 ? (
+                <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-14 shadow-soft">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+                    <p className="text-xs font-medium text-slate-500">Loading your trips...</p>
+                  </div>
+                </div>
+              ) : upcomingTrips.length === 0 ? (
                 <EmptyState
                   icon={Compass}
                   title="No upcoming trips yet"

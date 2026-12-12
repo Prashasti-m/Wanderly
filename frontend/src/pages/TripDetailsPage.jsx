@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -43,19 +43,60 @@ const TABS = [
 export default function TripDetailsPage() {
   const { tripId } = useParams();
   const navigate = useNavigate();
-  const { getTripById, deleteTrip } = useTrips();
+  const { getTripById, fetchTripById, tripsLoading, deleteTrip } = useTrips();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('overview');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [fetchingTrip, setFetchingTrip] = useState(false);
+  const [fetchError, setFetchError] = useState('');
 
   const trip = getTripById(tripId);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (trip || tripsLoading || !tripId) {
+      return undefined;
+    }
+
+    setFetchingTrip(true);
+    setFetchError('');
+
+    fetchTripById(tripId)
+      .catch((error) => {
+        if (!cancelled) {
+          setFetchError(error.message || "We couldn't find that trip.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setFetchingTrip(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tripId, trip, tripsLoading, fetchTripById]);
+
+  if (!trip && (tripsLoading || fetchingTrip)) {
+    return (
+      <AppLayout title="Loading Trip...">
+        <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-20 shadow-soft">
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+            <p className="text-sm font-medium text-slate-500">Loading trip workspace...</p>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
 
   if (!trip) {
     return (
       <AppLayout title="Trip Not Found">
         <EmptyState
           title="We couldn't find that trip"
-          description="It may have been removed or the link might be outdated."
+          description={fetchError || 'It may have been removed or the link might be outdated.'}
           actionLabel="Back to Dashboard"
           onAction={() => navigate('/dashboard')}
         />
@@ -65,7 +106,7 @@ export default function TripDetailsPage() {
 
   const handleDeleteTrip = () => {
     deleteTrip(trip.id);
-    showToast(`Deleted "${trip.name}"`, 'info');
+    showToast(`Removed "${trip.name}" from your current view`, 'info');
     setConfirmDeleteOpen(false);
     navigate('/dashboard');
   };
@@ -189,8 +230,8 @@ export default function TripDetailsPage() {
       <Modal
         isOpen={confirmDeleteOpen}
         onClose={() => setConfirmDeleteOpen(false)}
-        title="Delete This Trip?"
-        subtitle="This removes the trip and its sample expenses from local storage."
+        title="Remove Trip from View?"
+        subtitle="This removes the trip from your current session view only. Permanent trip deletion is not enabled yet."
         size="sm"
       >
         <div className="flex justify-end gap-2 pt-2">
@@ -198,7 +239,7 @@ export default function TripDetailsPage() {
             Cancel
           </Button>
           <Button variant="danger" onClick={handleDeleteTrip}>
-            Delete Trip
+            Remove from View
           </Button>
         </div>
       </Modal>
