@@ -48,6 +48,12 @@ const invitationLimiter = createAuthLimiter({
   message: 'Too many invitation actions. Please wait a few minutes and try again.',
 });
 
+const itineraryGenerationLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  message: 'Too many itinerary generations. Please wait a few minutes and try again.',
+});
+
 module.exports = {
   registerLimiter,
   loginLimiter,
@@ -55,4 +61,5 @@ module.exports = {
   authMeLimiter,
   createTripLimiter,
   invitationLimiter,
+  itineraryGenerationLimiter,
 };

@@ -11,6 +11,7 @@ import DashboardPage from './pages/DashboardPage';
 import CreateTripPage from './pages/CreateTripPage';
 import TripDetailsPage from './pages/TripDetailsPage';
 import InvitationAcceptPage from './pages/InvitationAcceptPage';
+import TripPreferencesPage from './pages/TripPreferencesPage';
 import ProtectedRoute from './components/ProtectedRoute';
 
 export default function App() {
@@ -38,6 +39,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <CreateTripPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/trips/:tripId/preferences"
+                element={
+                  <ProtectedRoute>
+                    <TripPreferencesPage />
                   </ProtectedRoute>
                 }
               />

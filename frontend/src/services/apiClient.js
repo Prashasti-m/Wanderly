@@ -1,17 +1,12 @@
 /**
- * Modular API Client configured for future integration with:
- * - Node.js / Express.js REST API (MongoDB)
- * - Python FastAPI AI Service (CrewAI multi-agent orchestrator)
- *
  * Shared API client for the Express/MongoDB backend.
  */
 export const API_CONFIG = {
   baseUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1',
-  aiServiceUrl: import.meta.env.VITE_AI_SERVICE_URL || 'http://localhost:8000/ai/v1',
 };
 
-export async function request(endpoint, options = {}, useAiService = false) {
-  const root = useAiService ? API_CONFIG.aiServiceUrl : API_CONFIG.baseUrl;
+export async function request(endpoint, options = {}) {
+  const root = API_CONFIG.baseUrl;
   const token = localStorage.getItem('wanderly_token');
 
   const response = await fetch(`${root}${endpoint}`, {
@@ -25,7 +20,9 @@ export async function request(endpoint, options = {}, useAiService = false) {
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({ message: 'Request failed' }));
-    throw new Error(err.message || `HTTP ${response.status}`);
+    const requestError = new Error(err.message || `HTTP ${response.status}`);
+    requestError.status = response.status;
+    throw requestError;
   }
   return response.json();
 }

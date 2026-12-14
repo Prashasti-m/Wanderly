@@ -1,0 +1,228 @@
+const mongoose = require('mongoose');
+const crypto = require('crypto');
+const Trip = require('../models/Trip');
+const { ItineraryError, generateAndSaveItinerary } = require('../services/itineraryService');
+
+function ensureDbConnected(res) {
+  if (mongoose.connection.readyState !== 1) {
+    res.status(503).json({ message: 'Database is unavailable. Please try again.' });
+    return false;
+  }
+  return true;
+}
+
+async function findTrip(req, res) {
+  if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
+    res.status(400).json({ message: 'Invalid trip ID.' });
+    return null;
+  }
+  const trip = await Trip.findById(req.params.tripId);
+  if (!trip) {
+    res.status(404).json({ message: 'Trip not found.' });
+    return null;
+  }
+  const isMember = trip.members.some((member) =>
+    member.userId?.toString() === req.user._id.toString() || member.id === req.user._id.toString()
+  );
+  if (!isMember) {
+    res.status(403).json({ message: 'Only trip members can update the itinerary.' });
+    return null;
+  }
+  return trip;
+}
+
+function serializeTripForMember(trip, userId) {
+  const result = trip.toJSON();
+  result.votingPlaces = (result.votingPlaces || []).map((place, index) => {
+    const stored = trip.votingPlaces[index];
+    const votes = stored?.votes || [];
+    return {
+      ...place,
+      userVote: votes.find((entry) => entry.userId?.toString() === userId.toString())?.vote || null,
+    };
+  });
+  return result;
+}
+
+async function generateItinerary(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    if (trip.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the trip creator can generate an itinerary.' });
+    }
+    const mode = req.body?.mode === 'preliminary' ? 'preliminary' : 'group';
+    if (mode === 'group' && !req.body?.expectedReview) {
+      return res.status(409).json({ message: 'Review current accepted-member preferences before regenerating this itinerary.' });
+    }
+    const preserveCurrentVersion = req.body?.preserveCurrentVersion === true;
+    const generated = await generateAndSaveItinerary(trip, {
+      mode,
+      preserveCurrentVersion,
+      expectedReview: req.body?.expectedReview,
+    });
+    return res.status(200).json({
+      trip: serializeTripForMember(generated.trip, req.user._id),
+      summary: generated.summary,
+    });
+  } catch (error) {
+    if (error instanceof ItineraryError) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
+async function approveItinerary(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    if (!trip.itinerary.length) return res.status(409).json({ message: 'Generate a valid itinerary before finalizing it.' });
+    if (trip.itineraryMeta.status === 'Finalized') {
+      return res.status(200).json({ trip: serializeTripForMember(trip, req.user._id) });
+    }
+    const memberId = req.user._id.toString();
+    const approvals = new Set(trip.itineraryMeta.approvedBy || []);
+    approvals.add(memberId);
+    trip.itineraryMeta.approvedBy = [...approvals];
+    const acceptedMemberIds = new Set(trip.members.map((member) => member.userId?.toString() || member.id));
+    trip.itineraryMeta.approvedBy = trip.itineraryMeta.approvedBy.filter((id) => acceptedMemberIds.has(id));
+    if (trip.itineraryMeta.approvedBy.length >= acceptedMemberIds.size) {
+      trip.itineraryMeta.status = 'Finalized';
+    }
+    await trip.save();
+    return res.status(200).json({ trip: serializeTripForMember(trip, req.user._id) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function addItineraryActivity(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    if (trip.itineraryMeta.status === 'Finalized') {
+      return res.status(409).json({ message: 'This itinerary is finalized and can no longer be edited.' });
+    }
+    const dayNumber = Number(req.body?.day);
+    const slot = typeof req.body?.slot === 'string' ? req.body.slot.trim() : '';
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const location = typeof req.body?.location === 'string' ? req.body.location.trim() : '';
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const cost = Number(req.body?.cost);
+    const visitDurationMinutes = Number(req.body?.visitDurationMinutes || 120);
+    if (!Number.isInteger(dayNumber) || !['Morning', 'Afternoon', 'Evening'].includes(slot) ||
+        !title || title.length > 160 || !location || location.length > 160 || description.length > 400 ||
+        !Number.isSafeInteger(cost) || cost < 0 || cost > 1000000 ||
+        !Number.isInteger(visitDurationMinutes) || visitDurationMinutes < 15 || visitDurationMinutes > 600) {
+      return res.status(400).json({ message: 'Enter a valid activity name, location, time slot, duration, and estimated cost.' });
+    }
+    const day = trip.itinerary.find((entry) => entry.day === dayNumber);
+    if (!day) return res.status(404).json({ message: 'Itinerary day not found.' });
+    day.activities.push({
+      id: `manual-${crypto.randomUUID()}`,
+      slot,
+      title,
+      location,
+      description,
+      cost,
+      duration: `${Math.floor(visitDurationMinutes / 60)} hr${visitDurationMinutes >= 120 ? 's' : ''}`,
+      visitDurationMinutes,
+      travelTimeMinutes: 0,
+      travelFrom: '',
+      aiRecommended: false,
+      image: '',
+      coords: [],
+    });
+    trip.itineraryMeta.modifiedAt = new Date();
+    trip.itineraryMeta.approvedBy = [];
+    const budget = trip.itineraryMeta.budgetBreakdown;
+    if (budget) {
+      budget.activities = (budget.activities || 0) + cost;
+      budget.total = (budget.total || 0) + cost;
+    }
+    day.budgetBreakdown.activities = (day.budgetBreakdown.activities || 0) + cost;
+    day.budgetBreakdown.total = (day.budgetBreakdown.total || 0) + cost;
+    trip.itineraryMeta.totalBudget = (trip.itineraryMeta.totalBudget || 0) + cost;
+    if (trip.itineraryMeta.totalBudget > trip.itineraryMeta.perPersonBudget) {
+      return res.status(422).json({ message: 'This activity would exceed the itinerary per-person budget.' });
+    }
+    await trip.save();
+    return res.status(200).json({ trip: serializeTripForMember(trip, req.user._id) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function addVotingPlace(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const category = typeof req.body?.category === 'string' ? req.body.category.trim() : 'Activity';
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const estimatedCost = Number(req.body?.estimatedCost);
+    if (!name || name.length > 160 || !category || category.length > 80 || !description || description.length > 500 ||
+        !Number.isSafeInteger(estimatedCost) || estimatedCost < 0 || estimatedCost > 1000000) {
+      return res.status(400).json({ message: 'Enter a valid place name, category, description, and estimated cost.' });
+    }
+    const placeId = `vote-${crypto.randomUUID()}`;
+    trip.votingPlaces.unshift({
+      id: placeId,
+      name,
+      category,
+      description,
+      estimatedCost,
+      image: '',
+      likes: 1,
+      dislikes: 0,
+      coords: [],
+      votes: [{ userId: req.user._id, vote: 'like' }],
+    });
+    if (trip.itinerary.length) trip.itineraryMeta.voteCount = (trip.itineraryMeta.voteCount || 0) + 1;
+    await trip.save();
+    return res.status(201).json({ trip: serializeTripForMember(trip, req.user._id) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function voteOnPlace(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    const place = trip.votingPlaces.find((item) => item.id === req.params.placeId);
+    if (!place) return res.status(404).json({ message: 'Suggested place not found.' });
+    const rawVote = req.body?.vote;
+    if (![null, 'like', 'dislike'].includes(rawVote)) {
+      return res.status(400).json({ message: 'Vote must be like, dislike, or null.' });
+    }
+    const previousIndex = place.votes.findIndex((entry) => entry.userId.toString() === req.user._id.toString());
+    const previousVote = previousIndex >= 0 ? place.votes[previousIndex].vote : null;
+    if (previousVote === rawVote) return res.status(200).json({ trip: serializeTripForMember(trip, req.user._id) });
+
+    if (previousVote === 'like') place.likes = Math.max(0, place.likes - 1);
+    if (previousVote === 'dislike') place.dislikes = Math.max(0, place.dislikes - 1);
+    if (previousIndex >= 0) place.votes.splice(previousIndex, 1);
+    if (rawVote === 'like') {
+      place.likes += 1;
+      place.votes.push({ userId: req.user._id, vote: 'like' });
+    }
+    if (rawVote === 'dislike') {
+      place.dislikes += 1;
+      place.votes.push({ userId: req.user._id, vote: 'dislike' });
+    }
+    if (trip.itinerary.length) trip.itineraryMeta.voteCount = (trip.itineraryMeta.voteCount || 0) + 1;
+    await trip.save();
+    return res.status(200).json({ trip: serializeTripForMember(trip, req.user._id) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = { generateItinerary, approveItinerary, addItineraryActivity, addVotingPlace, voteOnPlace };

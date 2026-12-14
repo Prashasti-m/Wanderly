@@ -6,7 +6,6 @@ import {
   Compass,
   Home,
   LogOut,
-  Sparkles,
   X,
 } from 'lucide-react';
 import WanderlyLogo from '../assets/WanderlyLogo';
@@ -105,15 +104,6 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
           </div>
         )}
 
-        <div className="mt-8 rounded-2xl bg-gradient-to-br from-[#087E83]/10 via-[#65B9D2]/10 to-[#FFAA5C]/15 p-4 border border-[#087E83]/15">
-          <div className="flex items-center gap-2 text-[#087E83]">
-            <Sparkles className="h-4 w-4" />
-            <span className="text-xs font-bold">CrewAI Agents Ready</span>
-          </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-            Smart destination research &amp; group budget optimization preview is live inside every trip.
-          </p>
-        </div>
       </div>
 
       {/* User profile footer */}

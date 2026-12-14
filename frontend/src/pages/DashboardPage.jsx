@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDateRange } from '../utils/formatters';
+import { getGroupPreferences } from '../utils/preferences';
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -39,7 +40,7 @@ export default function DashboardPage() {
       (t) =>
         t.name.toLowerCase().includes(q) ||
         t.destination.toLowerCase().includes(q) ||
-        t.vibe?.toLowerCase().includes(q)
+        t.members?.some((member) => member.preferencesSubmitted && member.vibe?.toLowerCase().includes(q))
     );
   }, [trips, searchQuery]);
 
@@ -54,7 +55,7 @@ export default function DashboardPage() {
   );
 
   const totalPlannedBudget = useMemo(
-    () => upcomingTrips.reduce((sum, t) => sum + (Number(t.budgetPerPerson) || 0), 0),
+    () => upcomingTrips.reduce((sum, trip) => sum + getGroupPreferences(trip).totalGroupBudget, 0),
     [upcomingTrips]
   );
 
@@ -127,9 +128,9 @@ export default function DashboardPage() {
             tone="amber"
           />
           <BudgetCard
-            label="Your Target Budgets"
+            label="Combined Group Budgets"
             value={formatCurrency(totalPlannedBudget)}
-            subtext="Across upcoming trips"
+            subtext="Submitted individual budgets across upcoming trips"
             icon={Wallet}
             tone="sky"
           />
@@ -250,9 +251,7 @@ export default function DashboardPage() {
                               <Users className="h-3.5 w-3.5 text-[#087E83]" />
                               {invite.membersCount} travelers
                             </span>
-                            <span className="font-semibold text-[#087E83]">
-                              ~{formatCurrency(invite.budgetPerPerson)} / person
-                            </span>
+                            <span className="font-semibold text-[#087E83]">Individual preferences collected after joining</span>
                           </div>
                         </div>
 

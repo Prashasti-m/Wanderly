@@ -1,12 +1,12 @@
 /**
- * Formats a numeric value as currency (USD by default).
+ * Formats an integer rupee amount for the INR-only budget experience.
  */
-export function formatCurrency(amount, currency = 'USD') {
+export function formatCurrency(amount) {
   const num = Number(amount) || 0;
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat('en-IN', {
     style: 'currency',
-    currency,
-    maximumFractionDigits: num % 1 === 0 ? 0 : 2,
+    currency: 'INR',
+    maximumFractionDigits: 0,
   }).format(num);
 }
 

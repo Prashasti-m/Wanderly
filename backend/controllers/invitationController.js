@@ -49,7 +49,18 @@ async function ensureTripMembership(trip, user) {
     if (!existingMember.userId) {
       await Trip.updateOne(
         { _id: trip._id, 'members.email': email },
-        { $set: { 'members.$.userId': user._id, 'members.$.id': user._id.toString(), 'members.$.role': 'Member' } }
+        {
+          $set: {
+            'members.$.userId': user._id,
+            'members.$.id': user._id.toString(),
+            'members.$.role': 'Member',
+            'members.$.budget': null,
+            'members.$.vibe': '',
+            'members.$.interests': [],
+            'members.$.preferencesSubmitted': false,
+            'members.$.preferencesSubmittedAt': null,
+          },
+        }
       );
     }
     return;
@@ -62,9 +73,8 @@ async function ensureTripMembership(trip, user) {
     email,
     role: 'Member',
     avatarColor: user.avatarColor || AVATAR_COLORS[1],
-    budget: trip.budgetPerPerson,
-    vibe: trip.vibe,
-    interests: trip.interests.slice(0, 3),
+    preferencesSubmitted: false,
+    preferencesSubmittedAt: null,
   };
   await Trip.updateOne(
     { _id: trip._id, 'members.email': { $ne: email }, 'members.userId': { $ne: user._id } },
@@ -230,6 +240,9 @@ async function getInvitation(req, res, next) {
         status: invitation.status,
         expiresAt: invitation.expiresAt,
         email: invitation.email,
+        preferencesSubmitted: trip.members.some(
+          (member) => member.userId?.toString() === req.user._id.toString() && member.preferencesSubmitted
+        ),
       },
       trip: {
         id: trip._id.toString(),
@@ -259,9 +272,19 @@ async function acceptInvitation(req, res, next) {
     }
     if (invitation.status === 'Accepted') {
       if (invitation.acceptedBy?.toString() === req.user._id.toString()) {
-        const acceptedTrip = await Trip.findById(invitation.tripId);
-        if (acceptedTrip) await ensureTripMembership(acceptedTrip, req.user);
-        return res.status(200).json({ tripId: invitation.tripId.toString(), alreadyAccepted: true });
+        let acceptedTrip = await Trip.findById(invitation.tripId);
+        if (acceptedTrip) {
+          await ensureTripMembership(acceptedTrip, req.user);
+          acceptedTrip = await Trip.findById(invitation.tripId);
+        }
+        const member = acceptedTrip?.members.find(
+          (item) => item.userId?.toString() === req.user._id.toString()
+        );
+        return res.status(200).json({
+          tripId: invitation.tripId.toString(),
+          alreadyAccepted: true,
+          preferencesSubmitted: Boolean(member?.preferencesSubmitted),
+        });
       }
       return res.status(409).json({ message: 'This invitation has already been accepted.' });
     }
@@ -281,7 +304,15 @@ async function acceptInvitation(req, res, next) {
       const current = await Invitation.findById(invitation._id);
       if (current?.status === 'Accepted' && current.acceptedBy?.toString() === req.user._id.toString()) {
         await ensureTripMembership(trip, req.user);
-        return res.status(200).json({ tripId: invitation.tripId.toString(), alreadyAccepted: true });
+        const latestTrip = await Trip.findById(invitation.tripId);
+        const member = latestTrip?.members.find(
+          (item) => item.userId?.toString() === req.user._id.toString()
+        );
+        return res.status(200).json({
+          tripId: invitation.tripId.toString(),
+          alreadyAccepted: true,
+          preferencesSubmitted: Boolean(member?.preferencesSubmitted),
+        });
       }
       return res.status(409).json({ message: 'This invitation is no longer available.' });
     }
@@ -296,7 +327,14 @@ async function acceptInvitation(req, res, next) {
       throw error;
     }
 
-    return res.status(200).json({ tripId: trip._id.toString(), alreadyAccepted: false });
+    const member = (await Trip.findById(trip._id))?.members.find(
+      (item) => item.userId?.toString() === req.user._id.toString()
+    );
+    return res.status(200).json({
+      tripId: trip._id.toString(),
+      alreadyAccepted: false,
+      preferencesSubmitted: Boolean(member?.preferencesSubmitted),
+    });
   } catch (error) {
     return next(error);
   }
