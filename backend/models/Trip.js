@@ -1,5 +1,11 @@
 const mongoose = require('mongoose');
 
+function isCoordinatePairOrEmpty(value) {
+  if (!Array.isArray(value) || value.length === 0) return Array.isArray(value);
+  return value.length === 2 && value.every(Number.isFinite) &&
+    value[0] >= -90 && value[0] <= 90 && value[1] >= -180 && value[1] <= 180;
+}
+
 const tripMemberSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
@@ -32,7 +38,7 @@ const itineraryActivitySchema = new mongoose.Schema(
     travelFrom: { type: String, default: '' },
     aiRecommended: { type: Boolean, default: false },
     image: { type: String, default: '' },
-    coords: { type: [Number], default: [] },
+    coords: { type: [Number], default: [], validate: { validator: isCoordinatePairOrEmpty, message: 'Coordinates must be an empty list or a valid latitude/longitude pair.' } },
     sourceId: { type: String, default: '' },
     sourceUrl: { type: String, default: '' },
   },
@@ -46,7 +52,7 @@ const foodRecommendationSchema = new mongoose.Schema(
     recommendation: { type: String, default: '' },
     sourceId: { type: String, default: '' },
     sourceUrl: { type: String, default: '' },
-    coords: { type: [Number], default: [] },
+    coords: { type: [Number], default: [], validate: { validator: isCoordinatePairOrEmpty, message: 'Coordinates must be an empty list or a valid latitude/longitude pair.' } },
   },
   { _id: false }
 );
@@ -115,7 +121,7 @@ const votingPlaceSchema = new mongoose.Schema(
     likes: { type: Number, default: 0 },
     dislikes: { type: Number, default: 0 },
     userVote: { type: String, default: null },
-    coords: { type: [Number], default: [] },
+    coords: { type: [Number], default: [], validate: { validator: isCoordinatePairOrEmpty, message: 'Coordinates must be an empty list or a valid latitude/longitude pair.' } },
     votes: { type: [tripVoteSchema], default: [] },
   },
   { _id: false }
@@ -219,8 +225,10 @@ const tripSchema = new mongoose.Schema(
     },
     centerCoords: {
       type: [Number],
-      default: [48.8566, 2.3522],
+      default: [],
+      validate: { validator: isCoordinatePairOrEmpty, message: 'Destination coordinates must be empty or a valid latitude/longitude pair.' },
     },
+    centerDestination: { type: String, default: '' },
     members: {
       type: [tripMemberSchema],
       default: [],

@@ -41,42 +41,36 @@ const DESTINATION_PRESETS = [
     country: 'Japan',
     image:
       'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=900&q=80',
-    coords: [35.0116, 135.7681],
   },
   {
     name: 'Amalfi Coast',
     country: 'Italy',
     image:
       'https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=900&q=80',
-    coords: [40.6333, 14.6029],
   },
   {
     name: 'Banff & Lake Louise',
     country: 'Canada',
     image:
       'https://images.unsplash.com/photo-1503614472-8c93d56e92ce?auto=format&fit=crop&w=900&q=80',
-    coords: [51.1784, -115.5708],
   },
   {
     name: 'Bali Island',
     country: 'Indonesia',
     image:
       'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=900&q=80',
-    coords: [-8.4095, 115.1889],
   },
   {
     name: 'Lisbon & Sintra',
     country: 'Portugal',
     image:
       'https://images.unsplash.com/photo-1555881400-74d7acaacd8b?auto=format&fit=crop&w=900&q=80',
-    coords: [38.7223, -9.1393],
   },
   {
     name: 'Queenstown',
     country: 'New Zealand',
     image:
       'https://images.unsplash.com/photo-1507699622108-4be3abd695ad?auto=format&fit=crop&w=900&q=80',
-    coords: [-45.0312, 168.6626],
   },
 ];
 
@@ -305,8 +299,7 @@ async function createTrip(req, res, next, isDraft = false) {
     if (!ensureDbConnected(res)) return undefined;
 
     const preset = findDestinationPreset(trimmedDestination);
-    const centerCoords = preset?.coords || [48.8566, 2.3522];
-    const destShort = trimmedDestination.split(',')[0].trim();
+    const centerCoords = [];
     const nowSeed = Date.now();
 
     const organizer = {
@@ -343,34 +336,8 @@ async function createTrip(req, res, next, isDraft = false) {
       weatherSummary: 'Pleasant seasonal weather · 18°C – 24°C · Pack layers',
       centerCoords,
       members: [organizer],
-      votingPlaces: [
-        {
-          id: `v-${nowSeed}-1`,
-          name: `${destShort} Historic Walking & Food Tour`,
-          category: 'Food & Culture',
-          description: `Curated small-group tasting walk through ${destShort}'s iconic culinary quarters.`,
-          estimatedCost: 4800,
-          image:
-            'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=700&q=80',
-          likes: 2,
-          dislikes: 0,
-          userVote: null,
-          coords: [centerCoords[0] + 0.01, centerCoords[1] + 0.012],
-        },
-        {
-          id: `v-${nowSeed}-2`,
-          name: `${destShort} Panoramic Sunset Overlook`,
-          category: 'Nature & Views',
-          description: 'Golden-hour viewpoint popular for group photos and relaxed evening drinks.',
-          estimatedCost: 2000,
-          image:
-            'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=700&q=80',
-          likes: 1,
-          dislikes: 0,
-          userVote: null,
-          coords: [centerCoords[0] - 0.012, centerCoords[1] + 0.015],
-        },
-      ],
+      // Voting places are added by members; never seed fictional locations or coordinates.
+      votingPlaces: [],
       expenses: [],
       packingList: [
         {
@@ -527,7 +494,8 @@ function applyTripSettings(trip, settings, submitCreatorPreferences = false) {
   trip.expectedMembers = settings.expectedMembers;
   if (destinationChanged) {
     const preset = findDestinationPreset(settings.destination);
-    trip.centerCoords = preset?.coords || [48.8566, 2.3522];
+    trip.centerCoords = [];
+    trip.centerDestination = '';
     trip.coverImage = sanitizeCoverImageUrl(undefined, preset?.image || DEFAULT_COVER_IMAGE);
   }
   if (submitCreatorPreferences) {

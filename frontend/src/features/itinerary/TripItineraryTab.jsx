@@ -518,7 +518,7 @@ export default function TripItineraryTab({ trip }) {
 
       <Modal
         isOpen={reviewOpen}
-        onClose={() => !generating && setReviewOpen(false)}
+        onClose={() => setReviewOpen(false)}
         title="Review group preferences"
         subtitle="This generation uses preferences already submitted by accepted trip members."
       >
@@ -553,8 +553,13 @@ export default function TripItineraryTab({ trip }) {
               The current itinerary has group edits, votes, or approvals. Confirming will keep it in version history before generating a new version.
             </p>
           )}
+          {generating && (
+            <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+              Research and itinerary generation continue if you close this dialog.
+            </p>
+          )}
           <div className="flex flex-wrap justify-end gap-2 pt-1">
-            <Button variant="ghost" disabled={generating} onClick={() => setReviewOpen(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setReviewOpen(false)}>Cancel</Button>
             <Button disabled={generating || reviewTrip.itineraryMeta?.status === 'Finalized'} onClick={handleConfirmGenerate} iconLeft={generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}>
               {generating ? 'Researching places…' : previewProtected ? 'Archive & Regenerate' : 'Regenerate for Group'}
             </Button>

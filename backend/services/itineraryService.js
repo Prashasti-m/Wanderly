@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const Trip = require('../models/Trip');
-const { ResearchError, fetchDestinationResearch, estimateTravelTimes } = require('./itineraryResearchService');
+const { ResearchError, geocodeDestination, fetchDestinationResearch, estimateTravelTimes, validateCandidate } = require('./itineraryResearchService');
 
 const DAY_SLOTS = ['Morning', 'Afternoon', 'Evening'];
 const MAX_VERSION_HISTORY = 10;
@@ -299,6 +299,16 @@ function geographicDistanceKm(from, to) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function isVerifiedResearchPlace(place, destinationPoint) {
+  if (!place || !/^(node|way|relation)\/[1-9]\d*$/.test(place.id || '')) return false;
+  let sourceUrl;
+  try { sourceUrl = new URL(place.sourceUrl); } catch { return false; }
+  if (sourceUrl.protocol !== 'https:' || sourceUrl.hostname !== 'www.openstreetmap.org') return false;
+  const configuredRadius = Number(process.env.OSM_SEARCH_RADIUS_METERS);
+  const radiusMeters = Math.min(30000, Math.max(12000, Number.isFinite(configuredRadius) && configuredRadius > 0 ? configuredRadius : 18000));
+  return validateCandidate(place, destinationPoint, radiusMeters, place.countryBoundaryVerified === true).ok;
+}
+
 function validateAndNormalize(plan, trip, mode, preferences, research, routeTimes) {
   const durationDays = Math.round((Date.parse(`${trip.endDate}T00:00:00Z`) - Date.parse(`${trip.startDate}T00:00:00Z`)) / 86400000) + 1;
   if (!plan || !Array.isArray(plan.days) || plan.days.length !== durationDays) {
@@ -312,7 +322,8 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
 
   plan.days.forEach((plannedDay, index) => {
     const expectedDate = isoDateAt(trip.startDate, index);
-    if (plannedDay.dayNumber !== index + 1 || plannedDay.date !== expectedDate ||
+    if (!plannedDay || typeof plannedDay !== 'object' || Array.isArray(plannedDay) ||
+        plannedDay.dayNumber !== index + 1 || plannedDay.date !== expectedDate ||
         !Array.isArray(plannedDay.activities) || plannedDay.activities.length !== 3 ||
         !Array.isArray(plannedDay.foodRecommendations) || plannedDay.foodRecommendations.length < 1 ||
         plannedDay.foodRecommendations.length > 2) {
@@ -323,8 +334,11 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     const dayAttractions = [];
     let dayActivitiesCost = 0;
     for (const activity of plannedDay.activities) {
+      if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
+        throw new ItineraryError(`Gemini returned invalid activity data for day ${index + 1}. No changes were saved.`, 502);
+      }
       const place = attractionById.get(activity.placeId);
-      if (!place || !DAY_SLOTS.includes(activity.slot) || activitySlots.has(activity.slot) || dayPlaceIds.has(place.id)) {
+      if (!isVerifiedResearchPlace(place, research.destinationPoint) || !DAY_SLOTS.includes(activity.slot) || activitySlots.has(activity.slot) || dayPlaceIds.has(place.id)) {
         throw new ItineraryError(`Gemini selected an unknown or duplicate place for day ${index + 1}. No changes were saved.`, 502);
       }
       if (typeof activity.description !== 'string' || activity.description.trim().length < 8 ||
@@ -345,8 +359,11 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       throw new ItineraryError(`Gemini omitted a time slot on day ${index + 1}. No changes were saved.`, 502);
     }
     const foodRecommendations = plannedDay.foodRecommendations.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new ItineraryError(`Gemini returned invalid food data for day ${index + 1}. No changes were saved.`, 502);
+      }
       const place = foodById.get(item.placeId);
-      if (!place || typeof item.recommendation !== 'string' || item.recommendation.trim().length < 3 || item.recommendation.length > 180) {
+      if (!isVerifiedResearchPlace(place, research.destinationPoint) || typeof item.recommendation !== 'string' || item.recommendation.trim().length < 3 || item.recommendation.length > 180) {
         throw new ItineraryError(`Gemini selected an unknown food venue for day ${index + 1}. No changes were saved.`, 502);
       }
       return {
@@ -507,16 +524,38 @@ async function generateAndSaveItinerary(trip, { mode = 'group', preserveCurrentV
   const origin = trip.startingLocation || trip.destination;
   let research;
   try {
-    research = await fetchDestinationResearch(trip.destination, origin);
+    const destinationPoint = await geocodeDestination(trip.destination);
+    const centerCoords = [destinationPoint.lat, destinationPoint.lon];
+    trip.centerCoords = centerCoords;
+    trip.centerDestination = trip.destination;
+    // Persist the verified center before place research/Gemini so a later provider failure
+    // cannot leave a new trip centered on a hard-coded sample city.
+    await Trip.updateOne(
+      { _id: trip._id, destination: trip.destination },
+      { $set: { centerCoords, centerDestination: trip.destination } },
+      { runValidators: true }
+    );
+    console.info(`[Itinerary research] Verified destination center=${destinationPoint.lat.toFixed(5)},${destinationPoint.lon.toFixed(5)} country=${destinationPoint.countryCode || 'unknown'}`);
+    research = await fetchDestinationResearch(trip.destination, origin, destinationPoint);
   } catch (error) {
     if (error instanceof ResearchError) throw new ItineraryError(error.message, error.statusCode);
     throw error;
   }
   const plan = await requestGemini(promptFor(trip, mode, preferenceData, research));
-  const selectedIds = [...new Set((plan?.days || []).flatMap((day) =>
-    (day.activities || []).map((activity) => activity.placeId)
-  ))];
-  const selectedPlaces = selectedIds.map((id) => research.attractions.find((place) => place.id === id)).filter(Boolean);
+  const planDays = Array.isArray(plan?.days) ? plan.days : [];
+  const selectedActivityIds = [...new Set(planDays.flatMap((day) =>
+    Array.isArray(day?.activities) ? day.activities.map((activity) => activity?.placeId) : []
+  ).filter(Boolean))];
+  const selectedIds = [...new Set(planDays.flatMap((day) => [
+    ...(Array.isArray(day?.activities) ? day.activities.map((activity) => activity?.placeId) : []),
+    ...(Array.isArray(day?.foodRecommendations) ? day.foodRecommendations.map((recommendation) => recommendation?.placeId) : []),
+  ]).filter(Boolean))];
+  const selectedPlaces = selectedActivityIds.map((id) => research.attractions.find((place) => place.id === id)).filter(Boolean);
+  const placeById = new Map([...research.attractions, ...research.food].map((place) => [place.id, place]));
+  console.info(`[Itinerary generation] Gemini selected OSM candidates=${JSON.stringify(selectedIds.map((id) => {
+    const place = placeById.get(id);
+    return { id, lat: place?.lat ?? null, lon: place?.lon ?? null, verified: Boolean(place) };
+  }))}`);
   const routePlaces = research.originPoint
     ? [...selectedPlaces, { ...research.originPoint, id: 'trip-start' }]
     : selectedPlaces;
@@ -534,6 +573,7 @@ async function generateAndSaveItinerary(trip, { mode = 'group', preserveCurrentV
   const status = mode === 'group' && latestTrip.members.length > 1 ? 'Group Personalized' : 'Preliminary';
   const considered = preferenceData.considered;
   latestTrip.centerCoords = [research.destinationPoint.lat, research.destinationPoint.lon];
+  latestTrip.centerDestination = latestTrip.destination;
   latestTrip.itinerary = normalized.days;
   latestTrip.itineraryMeta = {
     status,
