@@ -42,10 +42,17 @@ const createTripLimiter = createAuthLimiter({
   message: 'Too many trips created from this IP. Please wait a few minutes and try again.',
 });
 
+const invitationLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  message: 'Too many invitation actions. Please wait a few minutes and try again.',
+});
+
 module.exports = {
   registerLimiter,
   loginLimiter,
   googleAuthLimiter,
   authMeLimiter,
   createTripLimiter,
+  invitationLimiter,
 };

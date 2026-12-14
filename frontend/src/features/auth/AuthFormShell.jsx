@@ -4,7 +4,7 @@ import { CheckCircle2 } from 'lucide-react';
 import WanderlyLogo from '../../assets/WanderlyLogo';
 import SmartImage from '../../components/SmartImage';
 
-export default function AuthFormShell({ title, subtitle, children, footerText, footerLinkLabel, footerLinkTo }) {
+export default function AuthFormShell({ title, subtitle, children, footerText, footerLinkLabel, footerLinkTo, footerLinkState }) {
   return (
     <div className="min-h-screen grid lg:grid-cols-12 bg-[#F8FAFC]">
       {/* Visual Side Panel */}
@@ -67,6 +67,7 @@ export default function AuthFormShell({ title, subtitle, children, footerText, f
               {footerText}{' '}
               <Link
                 to={footerLinkTo}
+                state={footerLinkState}
                 className="font-semibold text-[#087E83] hover:text-[#066367] underline-offset-2 hover:underline"
               >
                 {footerLinkLabel}

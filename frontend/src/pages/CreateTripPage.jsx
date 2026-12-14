@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MapPin,
@@ -12,6 +12,7 @@ import {
   Check,
   ArrowLeft,
   ArrowRight,
+  RotateCw,
 } from 'lucide-react';
 import AppLayout from '../layouts/AppLayout';
 import Button from '../components/Button';
@@ -19,7 +20,9 @@ import { POPULAR_DESTINATIONS, TRAVEL_INTERESTS, TRAVEL_VIBES } from '../data/mo
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDateRange } from '../utils/formatters';
-import { isValidEmail } from '../utils/validators';
+import { isValidGmailAddress, normalizeEmail } from '../utils/validators';
+import { useAuth } from '../context/AuthContext';
+import { tripService } from '../services/tripService';
 
 const STEPS = [
   { id: 1, title: 'Basic Details', desc: 'Trip info & dates' },
@@ -34,13 +37,28 @@ export default function CreateTripPage() {
   const navigate = useNavigate();
   const { createTrip } = useTrips();
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const draftStorageKey = `wanderly_trip_draft_${user?.id || 'guest'}`;
+  const [savedDraft] = useState(() => {
+    try {
+      const raw = user?.id ? sessionStorage.getItem(draftStorageKey) : null;
+      const saved = raw ? JSON.parse(raw) : null;
+      return saved?.draftTripId && saved?.formData ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [initialDraftId] = useState(savedDraft?.draftTripId || '');
 
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(savedDraft?.step || 1);
   const [emailInput, setEmailInput] = useState('');
   const [stepError, setStepError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isInviting, setIsInviting] = useState(false);
+  const [draftTripId, setDraftTripId] = useState(savedDraft?.draftTripId || '');
+  const [invitationStatuses, setInvitationStatuses] = useState([]);
 
-  const [formData, setFormData] = useState({
+  const defaultFormData = {
     name: initialDest ? `${initialDest.split(',')[0]} Group Escape` : '',
     destination: initialDest,
     startDate: '2027-05-14',
@@ -50,7 +68,58 @@ export default function CreateTripPage() {
     budgetPerPerson: 1500,
     vibe: 'Food and Culture',
     interests: ['Street Food', 'Photography', 'Local Markets'],
-  });
+  };
+  const [formData, setFormData] = useState(savedDraft?.formData || defaultFormData);
+
+  useEffect(() => {
+    if (!initialDraftId) return undefined;
+    let cancelled = false;
+    tripService.getTripById(initialDraftId)
+      .then((trip) => {
+        if (cancelled) return;
+        if (trip.status !== 'Draft') {
+          sessionStorage.removeItem(draftStorageKey);
+          showToast('Your trip draft was already finalized.');
+          navigate(`/trips/${trip.id}`, { replace: true });
+          return;
+        }
+        const invitations = trip.invitations || [];
+        setInvitationStatuses(invitations);
+        setFormData((previous) => ({
+          ...previous,
+          name: trip.name,
+          destination: trip.destination,
+          startDate: trip.startDate,
+          endDate: trip.endDate,
+          memberCount: trip.expectedMembers,
+          invitedEmails: invitations.map((invitation) => invitation.email),
+        }));
+        setStep((previous) => Math.max(2, previous));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        sessionStorage.removeItem(draftStorageKey);
+        setDraftTripId('');
+        setInvitationStatuses([]);
+        setFormData(defaultFormData);
+        setStep(1);
+        setStepError('Your saved trip draft expired or is no longer available. Start again.');
+      });
+    return () => { cancelled = true; };
+  }, [initialDraftId]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    try {
+      if (!draftTripId) {
+        sessionStorage.removeItem(draftStorageKey);
+        return;
+      }
+      sessionStorage.setItem(draftStorageKey, JSON.stringify({ draftTripId, formData, step }));
+    } catch {
+      // Draft persistence is a convenience; the database remains authoritative.
+    }
+  }, [draftStorageKey, draftTripId, formData, step, user?.id]);
 
   const validateCurrentStep = () => {
     if (step === 1) {
@@ -85,8 +154,35 @@ export default function CreateTripPage() {
     return true;
   };
 
-  const handleNext = () => {
+  const updateInvitationStatuses = (items) => {
+    setInvitationStatuses(items || []);
+  };
+
+  const ensureDraftTrip = async () => {
+    if (!draftTripId) {
+      const draft = await tripService.createTripDraft(formData);
+      setDraftTripId(draft.id);
+      return draft.id;
+    }
+    const updated = await tripService.updateTripDraft(draftTripId, formData);
+    updateInvitationStatuses(updated.invitations);
+    return draftTripId;
+  };
+
+  const handleNext = async () => {
     if (!validateCurrentStep()) return;
+    setStepError('');
+    if (step === 1 && draftTripId) {
+      setIsSubmitting(true);
+      try {
+        await ensureDraftTrip();
+      } catch (error) {
+        setStepError(error.message || 'Unable to save trip details. Please try again.');
+        setIsSubmitting(false);
+        return;
+      }
+      setIsSubmitting(false);
+    }
     setStep((prev) => Math.min(4, prev + 1));
   };
 
@@ -95,30 +191,86 @@ export default function CreateTripPage() {
     setStep((prev) => Math.max(1, prev - 1));
   };
 
-  const handleAddEmail = () => {
-    const trimmed = emailInput.trim().toLowerCase();
-    if (!trimmed) return;
-    if (!isValidEmail(trimmed)) {
-      setStepError('Please enter a valid friend email address.');
+  const handleAddEmail = async () => {
+    if (isInviting) return;
+    const trimmed = normalizeEmail(emailInput);
+    if (!trimmed) {
+      setStepError('Enter your friend’s Gmail address.');
+      return;
+    }
+    if (!isValidGmailAddress(trimmed)) {
+      setStepError('Enter a valid Gmail address ending in @gmail.com.');
+      return;
+    }
+    if (trimmed === normalizeEmail(user?.email)) {
+      setStepError('You cannot invite your own email address.');
       return;
     }
     if (formData.invitedEmails.includes(trimmed)) {
       setStepError('That friend has already been added.');
       return;
     }
+    setIsInviting(true);
+    setStepError('');
+    try {
+      const activeDraftId = await ensureDraftTrip();
+      const invitation = await tripService.inviteMemberToTrip(activeDraftId, trimmed);
+      setFormData((prev) => ({
+        ...prev,
+        invitedEmails: [...prev.invitedEmails, trimmed],
+      }));
+      setInvitationStatuses((prev) => [
+        ...prev.filter((item) => item.email !== trimmed),
+        invitation,
+      ]);
+      setEmailInput('');
+      if (invitation.deliveryStatus === 'failed') {
+        setStepError(`The invitation to ${trimmed} was saved, but the email could not be delivered. Use Retry to send it again.`);
+      }
+    } catch (error) {
+      setStepError(error.message || 'Unable to send this invitation. Please try again.');
+    } finally {
+      setIsInviting(false);
+    }
+  };
+
+  const handleRemoveEmail = async (email) => {
+    const invitation = invitationStatuses.find((item) => item.email === email);
+    if (invitation?.status === 'Accepted') {
+      setStepError('This friend has already accepted and cannot be removed from the invitation list.');
+      return;
+    }
+    if (draftTripId && invitation) {
+      try {
+        await tripService.removeTripInvitation(draftTripId, invitation.id);
+      } catch (error) {
+        setStepError(error.message || 'Unable to remove this pending invitation.');
+        return;
+      }
+    }
     setFormData((prev) => ({
       ...prev,
-      invitedEmails: [...prev.invitedEmails, trimmed],
+      invitedEmails: prev.invitedEmails.filter((item) => item !== email),
     }));
-    setEmailInput('');
+    setInvitationStatuses((prev) => prev.filter((item) => item.email !== email));
     setStepError('');
   };
 
-  const handleRemoveEmail = (email) => {
-    setFormData((prev) => ({
-      ...prev,
-      invitedEmails: prev.invitedEmails.filter((e) => e !== email),
-    }));
+  const handleResendInvitation = async (invitation) => {
+    if (!draftTripId || isInviting) return;
+    setIsInviting(true);
+    setStepError('');
+    try {
+      const updated = await tripService.resendTripInvitation(draftTripId, invitation.id);
+      setInvitationStatuses((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      if (updated.deliveryStatus === 'failed') {
+        setStepError(`The email to ${invitation.email} still could not be delivered.`);
+      }
+    } catch (error) {
+      setStepError(error.message || 'Unable to resend this invitation.');
+    } finally {
+      setIsInviting(false);
+    }
   };
 
   const toggleInterest = (interest) => {
@@ -138,8 +290,12 @@ export default function CreateTripPage() {
     setStepError('');
     setIsSubmitting(true);
     try {
-      const created = await createTrip(formData);
+      const created = await createTrip({ ...formData, ...(draftTripId ? { draftId: draftTripId } : {}) });
+      if (draftTripId) sessionStorage.removeItem(draftStorageKey);
       showToast(`"${created.name}" created and saved!`);
+      if (created.invitationWarnings?.length) {
+        showToast(created.invitationWarnings[0], 'error');
+      }
       navigate(`/trips/${created.id}`);
     } catch (error) {
       const message = error.message || 'Unable to create trip. Please try again.';
@@ -148,6 +304,23 @@ export default function CreateTripPage() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleCancel = async () => {
+    if (isSubmitting) return;
+    if (draftTripId) {
+      setIsSubmitting(true);
+      try {
+        await tripService.deleteTripDraft(draftTripId);
+        sessionStorage.removeItem(draftStorageKey);
+      } catch (error) {
+        setStepError(error.message || 'Unable to cancel this trip draft.');
+        setIsSubmitting(false);
+        return;
+      }
+      setIsSubmitting(false);
+    }
+    navigate('/dashboard');
   };
 
   return (
@@ -322,8 +495,8 @@ export default function CreateTripPage() {
                   Step 2: Invite Your Travel Crew
                 </h2>
                 <p className="text-sm text-slate-500">
-                  Add friends by email so they can share budgets and vote on places. You can also
-                  invite more later.
+                  Add friends with Gmail addresses and send invitations now. The trip workspace is
+                  finalized when you complete the four steps.
                 </p>
               </div>
 
@@ -343,16 +516,17 @@ export default function CreateTripPage() {
                         handleAddEmail();
                       }
                     }}
-                    placeholder="friend@example.com"
+                    placeholder="friend@gmail.com"
                     className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#087E83] focus:outline-none"
                   />
                 </div>
                 <Button
                   type="button"
                   onClick={handleAddEmail}
+                  disabled={isInviting}
                   iconLeft={<Plus className="h-4 w-4" />}
                 >
-                  Add Friend
+                  {isInviting ? 'Sending...' : 'Add Friend'}
                 </Button>
               </div>
 
@@ -362,26 +536,51 @@ export default function CreateTripPage() {
                 </p>
                 {formData.invitedEmails.length === 0 ? (
                   <p className="mt-3 text-xs text-slate-500">
-                    No friends added yet. Enter an email above or skip to continue as solo organizer.
+                    No friends added yet. Enter a Gmail address above or skip to continue as solo organizer.
                   </p>
                 ) : (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {formData.invitedEmails.map((email) => (
-                      <span
-                        key={email}
-                        className="inline-flex items-center gap-2 rounded-full border border-[#087E83]/25 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#172B4D]"
-                      >
-                        {email}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveEmail(email)}
-                          className="rounded-full p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          aria-label={`Remove ${email}`}
+                    {formData.invitedEmails.map((email) => {
+                      const invitation = invitationStatuses.find((item) => item.email === email);
+                      const accepted = invitation?.status === 'Accepted';
+                      const needsResend = invitation?.status === 'Pending' &&
+                        (invitation.deliveryStatus === 'failed' || new Date(invitation.expiresAt) <= new Date());
+                      return (
+                        <span
+                          key={email}
+                          className="inline-flex items-center gap-2 rounded-full border border-[#087E83]/25 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#172B4D]"
                         >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
-                    ))}
+                          <span>{email}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${accepted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                            {invitation?.status || 'Pending'}
+                          </span>
+                          {invitation?.deliveryStatus === 'failed' && (
+                            <span className="text-[10px] font-medium text-rose-600">Email failed</span>
+                          )}
+                          {needsResend && (
+                            <button
+                              type="button"
+                              disabled={isInviting}
+                              onClick={() => handleResendInvitation(invitation)}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#087E83]/10 px-2 py-1 text-[10px] font-bold text-[#087E83] disabled:opacity-50"
+                              aria-label={`Resend invitation to ${email}`}
+                            >
+                              <RotateCw className="h-3 w-3" /> Retry
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveEmail(email)}
+                            disabled={accepted || isInviting}
+                            className="rounded-full p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
+                            aria-label={`Remove ${email}`}
+                            title={accepted ? 'Invitation already accepted' : 'Remove pending invitation'}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -587,14 +786,14 @@ export default function CreateTripPage() {
                 Back
               </Button>
             ) : (
-              <Button variant="ghost" onClick={() => navigate('/dashboard')} disabled={isSubmitting}>
+              <Button variant="ghost" onClick={handleCancel} disabled={isSubmitting}>
                 Cancel
               </Button>
             )}
 
             {step < 4 ? (
-              <Button onClick={handleNext} iconRight={<ArrowRight className="h-4 w-4" />}>
-                Continue
+              <Button onClick={handleNext} disabled={isSubmitting || isInviting} iconRight={<ArrowRight className="h-4 w-4" />}>
+                {isSubmitting ? 'Saving...' : 'Continue'}
               </Button>
             ) : (
               <Button
