@@ -3,12 +3,14 @@ const {
   createTrip,
   createTripDraft,
   updateTripDraft,
+  updateTripDetails,
   finalizeTripDraft,
   deleteTripDraft,
   getTrips,
   getTripById,
   getTripPreferences,
   saveTripPreferences,
+  markTripNotificationsRead,
 } = require('../controllers/tripController');
 const {
   listTripInvitations,
@@ -20,11 +22,18 @@ const { protect } = require('../middleware/authMiddleware');
 const { createTripLimiter, invitationLimiter, itineraryGenerationLimiter } = require('../middleware/rateLimitMiddleware');
 const {
   generateItinerary,
+  reopenItinerary,
   approveItinerary,
   addItineraryActivity,
   addVotingPlace,
   voteOnPlace,
 } = require('../controllers/itineraryController');
+const {
+  addPackingItem,
+  togglePackingItem,
+  removePackingItem,
+  refreshTripPacking,
+} = require('../controllers/packingController');
 
 const router = express.Router();
 
@@ -34,15 +43,22 @@ router.post('/drafts', createTripLimiter, createTripDraft);
 router.post('/', createTripLimiter, itineraryGenerationLimiter, createTrip);
 router.get('/', getTrips);
 router.patch('/:tripId/draft', updateTripDraft);
+router.patch('/:tripId', updateTripDetails);
 router.post('/:tripId/finalize', itineraryGenerationLimiter, finalizeTripDraft);
 router.delete('/:tripId/draft', deleteTripDraft);
 router.get('/:tripId/preferences', getTripPreferences);
 router.put('/:tripId/preferences', saveTripPreferences);
+router.post('/:tripId/notifications/read', markTripNotificationsRead);
 router.post('/:tripId/itinerary/generate', itineraryGenerationLimiter, generateItinerary);
+router.post('/:tripId/itinerary/reopen', reopenItinerary);
 router.post('/:tripId/itinerary/approve', approveItinerary);
 router.post('/:tripId/itinerary/activities', addItineraryActivity);
 router.post('/:tripId/voting-places', addVotingPlace);
 router.post('/:tripId/voting-places/:placeId/vote', voteOnPlace);
+router.post('/:tripId/packing', addPackingItem);
+router.patch('/:tripId/packing/:itemId', togglePackingItem);
+router.delete('/:tripId/packing/:itemId', removePackingItem);
+router.post('/:tripId/packing/refresh', refreshTripPacking);
 router.get('/:tripId/invitations', listTripInvitations);
 router.post('/:tripId/invitations', invitationLimiter, addTripInvitation);
 router.post('/:tripId/invitations/:invitationId/resend', invitationLimiter, resendTripInvitation);

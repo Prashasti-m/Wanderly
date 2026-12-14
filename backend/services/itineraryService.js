@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const Trip = require('../models/Trip');
-const { ResearchError, geocodeDestination, fetchDestinationResearch, estimateTravelTimes, validateCandidate } = require('./itineraryResearchService');
+const { ResearchError, geocodeDestination, fetchDestinationResearch, estimateTravelRoutes, validateCandidate } = require('./itineraryResearchService');
+const { appendTripNotifications } = require('./notificationService');
 
 const DAY_SLOTS = ['Morning', 'Afternoon', 'Evening'];
 const MAX_VERSION_HISTORY = 10;
@@ -49,7 +50,14 @@ function selectPreferences(trip, mode) {
 function generationFingerprint(trip, mode) {
   const available = selectPreferences(trip, mode).considered;
   return JSON.stringify({
-    trip: [trip.destination, trip.startingLocation || '', trip.startDate, trip.endDate],
+    trip: [
+      trip.destination,
+      trip.startingLocation || '',
+      trip.startDate,
+      trip.endDate,
+      trip.description || '',
+      Number(trip.expectedMembers) || 1,
+    ],
     itinerary: [
       trip.itineraryMeta?.version || 0,
       trip.itineraryMeta?.status || '',
@@ -64,6 +72,9 @@ function generationFingerprint(trip, mode) {
       budget: member.budget || null,
       vibe: member.vibe || '',
       interests: member.interests || [],
+      foodPreferences: member.foodPreferences || [],
+      accommodationPreferences: member.accommodationPreferences || [],
+      activityPreferences: member.activityPreferences || [],
     })),
   });
 }
@@ -186,6 +197,9 @@ function promptFor(trip, mode, preferences, research) {
     perPersonBudgetINR: member.budget,
     travelVibe: member.vibe,
     interests: member.interests || [],
+    foodPreferences: member.foodPreferences || [],
+    accommodationPreferences: member.accommodationPreferences || [],
+    activityPreferences: member.activityPreferences || [],
   }));
   const duration = Math.round((Date.parse(`${trip.endDate}T00:00:00Z`) - Date.parse(`${trip.startDate}T00:00:00Z`)) / 86400000) + 1;
   const dailyCaps = Array.from({ length: duration }, (_, index) =>
@@ -197,17 +211,19 @@ function promptFor(trip, mode, preferences, research) {
     'Attractions and food venues MUST be selected only by exact id from the supplied OpenStreetMap candidate list. Never invent, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.',
     'Use exactly three distinct attraction candidates per day, one for each of Morning, Afternoon, Evening. Choose nearby places on the same day. Keep total planned visit time plus travel within about 10 hours/day. Use at least one verified food venue per day and no more than two.',
     'Include estimated per-person amounts in Indian Rupees only. These are estimates, not live prices. Keep every day total at or below its supplied daily cap, including accommodation, food, transport, activities, and miscellaneous. Avoid costly activities. Set zero when a cost is unknown rather than guessing a high price.',
-    'For group plans balance the supplied members interests and travel vibes. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
+    'For group plans balance the supplied members interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
     'Return exactly one day for every date, in order, from the trip start through end date. Use short, useful activity descriptions and meal guidance. No markdown.',
     JSON.stringify({
       trip: {
         destination: trip.destination,
         startingLocation: trip.startingLocation || trip.destination,
+        description: trip.description || '',
         startingLocationCoordinates: research.originPoint
           ? { latitude: research.originPoint.lat, longitude: research.originPoint.lon }
           : null,
         dates: { start: trip.startDate, end: trip.endDate, durationDays: duration },
         mode,
+        expectedTravellers: Number(trip.expectedMembers) || preferences.groupSize,
         acceptedGroupSize: preferences.groupSize,
         perPersonBudgetINR: preferences.perPersonBudget,
         dailyBudgetCapsINR: dailyCaps,
@@ -218,10 +234,52 @@ function promptFor(trip, mode, preferences, research) {
   ].join('\n\n');
 }
 
-async function requestGemini(prompt) {
+async function verifyGeminiConfiguration() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
+  if (!apiKey) {
+    throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
+  }
   const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { 'x-goog-api-key': apiKey },
+    });
+    if (!response.ok) {
+      const errorPayload = await response.json().catch(() => null);
+      const detail = typeof errorPayload?.error?.message === 'string'
+        ? errorPayload.error.message.slice(0, 200)
+        : '';
+      if (response.status === 401 || response.status === 403 || /api key/i.test(detail)) {
+        throw new ItineraryError('Gemini API authentication failed. Check GEMINI_API_KEY in the backend environment.', 502);
+      }
+      if (response.status === 404) {
+        throw new ItineraryError(`Configured Gemini model "${model}" is not supported or unavailable.`, 502);
+      }
+      throw new ItineraryError(`Gemini model check failed (HTTP ${response.status}).`, 502);
+    }
+    const payload = await response.json().catch(() => null);
+    const methods = Array.isArray(payload?.supportedGenerationMethods) ? payload.supportedGenerationMethods : [];
+    if (methods.length && !methods.includes('generateContent')) {
+      throw new ItineraryError(`Configured Gemini model "${model}" does not support generateContent.`, 502);
+    }
+    return { model, supported: true };
+  } catch (error) {
+    if (error instanceof ItineraryError) throw error;
+    if (error.name === 'AbortError') {
+      throw new ItineraryError('Gemini model check timed out.', 504);
+    }
+    throw new ItineraryError('Gemini service could not be reached for model verification.', 503);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function requestGeminiOnce(prompt, model, apiKey) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
@@ -242,10 +300,16 @@ async function requestGemini(prompt) {
       }),
     });
   } catch (error) {
-    if (error.name === 'AbortError') throw new ItineraryError('Gemini took too long to respond. Try generating the itinerary again.', 504);
+    if (error.name === 'AbortError') {
+      const timeoutError = new ItineraryError('Gemini took too long to respond. Try generating the itinerary again.', 504);
+      timeoutError.retryable = true;
+      throw timeoutError;
+    }
     const networkDetail = String(error.cause?.code || error.name || 'network error').slice(0, 120);
     console.warn(`[Itinerary generation] Gemini network request failed for model ${model}: ${networkDetail}`);
-    throw new ItineraryError('Gemini is temporarily unavailable. Try generating the itinerary again.', 503);
+    const networkError = new ItineraryError('Gemini is temporarily unavailable. Try generating the itinerary again.', 503);
+    networkError.retryable = true;
+    throw networkError;
   } finally {
     clearTimeout(timer);
   }
@@ -256,20 +320,61 @@ async function requestGemini(prompt) {
       ? errorPayload.error.message.slice(0, 400)
       : 'No error details returned.';
     console.warn(`[Itinerary generation] Gemini HTTP ${response.status} for model ${model}: ${detail}`);
-    if (response.status === 429) throw new ItineraryError('Gemini rate limit reached. Please wait a moment and try again.', 429);
+    if (response.status === 429) {
+      const rateError = new ItineraryError('Gemini rate limit reached. Please wait a moment and try again.', 429);
+      rateError.retryable = true;
+      const retryAfter = Number(response.headers.get('retry-after'));
+      if (Number.isFinite(retryAfter) && retryAfter >= 0) rateError.retryAfterMs = Math.min(2500, retryAfter * 1000);
+      throw rateError;
+    }
     if (response.status >= 500) {
-      throw new ItineraryError(`Gemini is temporarily unavailable (HTTP ${response.status}). Try again shortly.`, 503);
+      const serverError = new ItineraryError(`Gemini is temporarily unavailable (HTTP ${response.status}). Try again shortly.`, 503);
+      serverError.retryable = true;
+      throw serverError;
+    }
+    if (response.status === 401 || response.status === 403 || (response.status === 400 && /api[_ ]key/i.test(detail))) {
+      throw new ItineraryError('Gemini API authentication failed. Check GEMINI_API_KEY in the backend environment.', 502);
+    }
+    if (response.status === 404) {
+      throw new ItineraryError(`Configured Gemini model "${model}" is not supported or unavailable.`, 502);
     }
     throw new ItineraryError(`Gemini rejected the itinerary request (HTTP ${response.status}). Check the backend model and API configuration.`, 502);
   }
   const payload = await response.json().catch(() => null);
   const text = payload?.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
-  if (!text) throw new ItineraryError('Gemini returned an empty itinerary. No changes were saved.', 502);
+  if (!text) {
+    const emptyError = new ItineraryError('Gemini returned an empty itinerary. No changes were saved.', 502);
+    emptyError.retryable = true;
+    throw emptyError;
+  }
   try {
     return JSON.parse(text);
   } catch {
-    throw new ItineraryError('Gemini returned invalid JSON. No changes were saved; try again.', 502);
+    const parseError = new ItineraryError('Gemini returned invalid JSON. No changes were saved; try again.', 502);
+    parseError.retryable = true;
+    throw parseError;
   }
+}
+
+async function requestGemini(prompt) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
+  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+  const configuredRetries = Number(process.env.GEMINI_RETRIES);
+  const maxRetries = Number.isFinite(configuredRetries) ? Math.max(0, Math.min(2, configuredRetries)) : 1;
+
+  let lastError;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      return await requestGeminiOnce(prompt, model, apiKey);
+    } catch (error) {
+      lastError = error;
+      if (!error.retryable || attempt >= maxRetries) throw error;
+      const delayMs = Number.isFinite(error.retryAfterMs) ? error.retryAfterMs : 800 * (attempt + 1);
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
 }
 
 function isoDateAt(startDate, dayIndex) {
@@ -430,16 +535,24 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
   const center = { id: 'destination-center', lat: research.destinationPoint.lat, lon: research.destinationPoint.lon };
   const routing = new Map(routeTimes);
   const allRoutePoints = [center, ...allSelectedAttractions];
-  // The caller routes the selected POIs once; a geographic fallback is used for the destination-center leg.
-  const nearest = (from, to) => {
+  const legMetric = (from, to) => {
     const routed = routing.get(`${from.id}|${to.id}`);
-    if (Number.isFinite(routed)) return routed;
-    const degrees = Math.PI / 180;
-    const dLat = (to.lat - from.lat) * degrees;
-    const dLon = (to.lon - from.lon) * degrees;
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(from.lat * degrees) * Math.cos(to.lat * degrees) * Math.sin(dLon / 2) ** 2;
-    const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return Math.max(5, Math.ceil(km * 1.3 / 22 * 60));
+    if (routed && typeof routed === 'object' && Number.isFinite(routed.durationMinutes)) {
+      return routed;
+    }
+    if (Number.isFinite(routed)) {
+      return {
+        durationMinutes: routed,
+        distanceKm: Number((geographicDistanceKm(from, to) * 1.3).toFixed(1)),
+        source: 'osrm',
+      };
+    }
+    const km = geographicDistanceKm(from, to);
+    return {
+      durationMinutes: Math.max(5, Math.ceil(km * 1.3 / 22 * 60)),
+      distanceKm: Number((km * 1.3).toFixed(1)),
+      source: 'geographic',
+    };
   };
 
   days.forEach((day) => {
@@ -453,9 +566,12 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       : center;
     let previous = day.day === 1 ? origin : center;
     while (pending.length) {
-      pending.sort((left, right) => nearest(previous, left.place) - nearest(previous, right.place));
+      pending.sort((left, right) => legMetric(previous, left.place).durationMinutes - legMetric(previous, right.place).durationMinutes);
       const next = pending.shift();
-      next.activity.travelTimeMinutes = nearest(previous, next.place);
+      const leg = legMetric(previous, next.place);
+      next.activity.travelTimeMinutes = leg.durationMinutes;
+      next.activity.travelDistanceKm = leg.distanceKm;
+      next.activity.travelEstimateSource = leg.source;
       next.activity.travelFrom = ordered.length === 0
         ? (day.day === 1 && research.originPoint && geographicDistanceKm(research.originPoint, center) <= 80
           ? trip.startingLocation || 'Starting location'
@@ -484,9 +600,14 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
 function snapshotCurrent(trip, reason) {
   if (!trip.itinerary?.length) return;
   const meta = trip.itineraryMeta || {};
+  const version = Number(meta.version) || trip.itineraryVersions.length + 1;
+  const status = meta.status || 'Preliminary';
+  if (trip.itineraryVersions.some((item) => Number(item.version) === version)) {
+    return;
+  }
   trip.itineraryVersions.push({
-    version: Number(meta.version) || trip.itineraryVersions.length + 1,
-    status: meta.status || 'Preliminary',
+    version,
+    status,
     generatedAt: meta.generatedAt || new Date(),
     savedAt: new Date(),
     reason,
@@ -497,22 +618,39 @@ function snapshotCurrent(trip, reason) {
     perPersonBudget: meta.perPersonBudget || 0,
     totalBudget: meta.totalBudget || 0,
     budgetBreakdown: meta.budgetBreakdown || {},
+    sourceAttribution: meta.sourceAttribution || 'OpenStreetMap contributors',
     days: trip.itinerary.map((day) => day.toObject ? day.toObject() : day),
   });
   if (trip.itineraryVersions.length > MAX_VERSION_HISTORY) trip.itineraryVersions.shift();
 }
 
-async function generateAndSaveItinerary(trip, { mode = 'group', preserveCurrentVersion = false, expectedReview } = {}) {
+function reopenFinalizedItinerary(trip, reason = 'Reopened from finalized itinerary for updates') {
+  if (!trip || trip.itineraryMeta?.status !== 'Finalized') return false;
+  snapshotCurrent(trip, reason);
+  trip.itineraryMeta.status = (trip.members?.length || 1) > 1 ? 'Group Personalized' : 'Preliminary';
+  trip.itineraryMeta.approvedBy = [];
+  trip.itineraryMeta.modifiedAt = new Date();
+  return true;
+}
+
+async function generateAndSaveItinerary(trip, {
+  mode = 'group',
+  preserveCurrentVersion = false,
+  reopenFinalized = false,
+  expectedReview,
+  actorUserId = null,
+  actorName = '',
+} = {}) {
   if (expectedReview) verifyReviewSnapshot(trip, expectedReview);
   if (!['preliminary', 'group'].includes(mode)) throw new ItineraryError('Choose a valid itinerary generation mode.', 400);
   const currentMeta = trip.itineraryMeta || {};
-  if (currentMeta.status === 'Finalized') {
-    throw new ItineraryError('This itinerary is finalized. It must be reopened before another version can be generated.', 409);
+  if (currentMeta.status === 'Finalized' && !reopenFinalized) {
+    throw new ItineraryError('This itinerary is finalized. Confirm reopening it before generating another version.', 409);
   }
   const protectedItinerary = Boolean(
     currentMeta.modifiedAt || Number(currentMeta.voteCount) > 0 || currentMeta.approvedBy?.length > 0
   );
-  if (protectedItinerary && !preserveCurrentVersion) {
+  if (protectedItinerary && !preserveCurrentVersion && !reopenFinalized) {
     throw new ItineraryError('The group has edited or voted on this itinerary. Confirm that you want to save it as a previous version before generating another.', 409);
   }
   if (!process.env.GEMINI_API_KEY?.trim()) {
@@ -556,10 +694,17 @@ async function generateAndSaveItinerary(trip, { mode = 'group', preserveCurrentV
     const place = placeById.get(id);
     return { id, lat: place?.lat ?? null, lon: place?.lon ?? null, verified: Boolean(place) };
   }))}`);
-  const routePlaces = research.originPoint
-    ? [...selectedPlaces, { ...research.originPoint, id: 'trip-start' }]
-    : selectedPlaces;
-  const routeTimes = await estimateTravelTimes(routePlaces);
+  const destinationCenter = {
+    id: 'destination-center',
+    lat: research.destinationPoint.lat,
+    lon: research.destinationPoint.lon,
+  };
+  const routePlaces = [
+    destinationCenter,
+    ...selectedPlaces,
+    ...(research.originPoint ? [{ ...research.originPoint, id: 'trip-start' }] : []),
+  ];
+  const routeTimes = await estimateTravelRoutes(routePlaces);
   const normalized = validateAndNormalize(plan, trip, mode, preferenceData, research, routeTimes);
 
   const latestTrip = await Trip.findById(trip._id);
@@ -568,7 +713,10 @@ async function generateAndSaveItinerary(trip, { mode = 'group', preserveCurrentV
   }
 
   const latestMeta = latestTrip.itineraryMeta || {};
-  snapshotCurrent(latestTrip, 'Replaced by a newly generated itinerary');
+  const snapshotReason = latestMeta.status === 'Finalized'
+    ? 'Reopened from finalized itinerary for regeneration'
+    : 'Replaced by a newly generated itinerary';
+  snapshotCurrent(latestTrip, snapshotReason);
   const version = (Number(latestMeta.version) || 0) + 1;
   const status = mode === 'group' && latestTrip.members.length > 1 ? 'Group Personalized' : 'Preliminary';
   const considered = preferenceData.considered;
@@ -589,11 +737,40 @@ async function generateAndSaveItinerary(trip, { mode = 'group', preserveCurrentV
     sourceAttribution: 'Place names, locations, and coordinates from OpenStreetMap contributors.',
     version,
     modifiedAt: null,
+    needsRegeneration: false,
+    staleReason: '',
     voteCount: 0,
     approvedBy: [],
   };
+  if (latestTrip.members.length > 1 && (version > 1 || mode === 'group')) {
+    appendTripNotifications(latestTrip, {
+      actorUserId: actorUserId || latestTrip.createdBy,
+      actorName,
+      type: 'itinerary_review',
+      title: `Itinerary v${version} ready for review`,
+      message: `A new ${status.toLowerCase()} itinerary (v${version}) was generated for ${latestTrip.destination}. Previous approvals were cleared—please review and approve.`,
+      version,
+      dedupePrefix: `itinerary-review-v${version}`,
+      sendEmail: true,
+    });
+  }
   await latestTrip.save();
   return { trip: latestTrip, summary: normalized.summary };
 }
 
-module.exports = { ItineraryError, generateAndSaveItinerary };
+module.exports = {
+  ItineraryError,
+  generateAndSaveItinerary,
+  reopenFinalizedItinerary,
+  snapshotCurrent,
+  verifyGeminiConfiguration,
+  durationLabel,
+  _testOnly: {
+    validateAndNormalize,
+    selectPreferences,
+    verifyReviewSnapshot,
+    requestGemini,
+    generationFingerprint,
+    promptFor,
+  },
+};

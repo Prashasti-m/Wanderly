@@ -50,7 +50,7 @@ const invitationLimiter = createAuthLimiter({
 
 const itineraryGenerationLimiter = createAuthLimiter({
   windowMs: 15 * 60 * 1000,
-  limit: 5,
+  limit: 20,
   message: 'Too many itinerary generations. Please wait a few minutes and try again.',
 });
 

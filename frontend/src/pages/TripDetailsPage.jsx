@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bell,
   Calendar,
   MapPin,
   LayoutGrid,
+  Pencil,
   Sliders,
   Sparkles,
   ThumbsUp,
@@ -20,12 +22,14 @@ import EmptyState from '../components/EmptyState';
 import Button from '../components/Button';
 import Modal from '../components/Modal';
 import TripOverviewTab from '../features/trips/TripOverviewTab';
+import EditTripModal from '../features/trips/EditTripModal';
 import TripPreferencesTab from '../features/preferences/TripPreferencesTab';
 import TripItineraryTab from '../features/itinerary/TripItineraryTab';
 import TripVotingTab from '../features/voting/TripVotingTab';
 import TripMapTab from '../features/maps/TripMapTab';
 import TripExpensesTab from '../features/expenses/TripExpensesTab';
 import TripPackingTab from '../features/packing/TripPackingTab';
+import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDateRange } from '../utils/formatters';
@@ -44,10 +48,20 @@ const TABS = [
 export default function TripDetailsPage() {
   const { tripId } = useParams();
   const navigate = useNavigate();
-  const { getTripById, fetchTripById, tripsLoading, deleteTrip } = useTrips();
+  const { user } = useAuth();
+  const {
+    getTripById,
+    fetchTripById,
+    tripsLoading,
+    deleteTrip,
+    updateTripDetails,
+    markTripNotificationsRead,
+  } = useTrips();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('overview');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [markingRead, setMarkingRead] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
 
@@ -113,6 +127,36 @@ export default function TripDetailsPage() {
     navigate('/dashboard');
   };
 
+  const tripOwnerId = typeof trip.createdBy === 'object'
+    ? trip.createdBy?.id || trip.createdBy?._id
+    : trip.createdBy;
+  const isOrganizer = String(tripOwnerId || '') === String(user?.id || '');
+  const unreadNotifications = (trip.notifications || []).filter((entry) => !entry.readAt);
+
+  const handleSaveTripDetails = async (payload) => {
+    const result = await updateTripDetails(trip.id, payload);
+    if (result.itineraryWarning) {
+      showToast('Trip details saved to MongoDB.', 'success');
+      showToast(result.itineraryWarning, 'error');
+    } else if (result.regenerated) {
+      showToast('Trip updated and AI itinerary regenerated!');
+    } else {
+      showToast('Trip details updated and saved!');
+    }
+    return result;
+  };
+
+  const handleMarkNotificationsRead = async () => {
+    setMarkingRead(true);
+    try {
+      await markTripNotificationsRead(trip.id);
+    } catch (error) {
+      showToast(error.message || 'Unable to update notifications.', 'error');
+    } finally {
+      setMarkingRead(false);
+    }
+  };
+
   return (
     <AppLayout
       title={trip.name}
@@ -149,19 +193,31 @@ export default function TripDetailsPage() {
                   {groupPreferences.submittedCount}/{trip.members?.length || 0} preferences
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-rose-600 hover:text-white transition-colors backdrop-blur-sm"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete Trip
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {isOrganizer && (
+                  <button
+                    type="button"
+                    onClick={() => setEditOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#087E83] transition-colors backdrop-blur-sm"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Trip
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-rose-600 hover:text-white transition-colors backdrop-blur-sm"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Trip
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-              <div>
-                <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{trip.name}</h2>
+              <div className="min-w-0">
+                <h2 className="font-display text-2xl font-extrabold break-words [overflow-wrap:anywhere] sm:text-3xl">{trip.name}</h2>
                 <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-white/90">
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="h-4 w-4 text-[#FFAA5C]" />
@@ -172,6 +228,11 @@ export default function TripDetailsPage() {
                     {formatDateRange(trip.startDate, trip.endDate)}
                   </span>
                 </div>
+                {trip.description && (
+                  <p className="mt-2 max-w-2xl text-xs leading-relaxed text-white/80">
+                    {trip.description}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-white/10 px-4 py-3 backdrop-blur-md border border-white/15">
@@ -214,12 +275,56 @@ export default function TripDetailsPage() {
           </div>
         </div>
 
+        {unreadNotifications.length > 0 && (
+          <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#087E83] text-white">
+                <Bell className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#172B4D]">{unreadNotifications[0].title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[#42526E]">
+                  {unreadNotifications[0].message}
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setActiveTab('itinerary');
+                  handleMarkNotificationsRead();
+                }}
+              >
+                Review Itinerary
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={markingRead}
+                onClick={handleMarkNotificationsRead}
+              >
+                {markingRead ? 'Dismissing...' : 'Dismiss'}
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Active Tab Workspace */}
         <div>
           {activeTab === 'overview' && (
-            <TripOverviewTab trip={trip} onSwitchTab={setActiveTab} />
+            <TripOverviewTab
+              trip={trip}
+              onSwitchTab={setActiveTab}
+              onEditTrip={isOrganizer ? () => setEditOpen(true) : undefined}
+            />
           )}
-          {activeTab === 'preferences' && <TripPreferencesTab trip={trip} />}
+          {activeTab === 'preferences' && (
+            <TripPreferencesTab
+              trip={trip}
+              onSwitchToItinerary={() => setActiveTab('itinerary')}
+            />
+          )}
           {activeTab === 'itinerary' && <TripItineraryTab trip={trip} />}
           {activeTab === 'voting' && <TripVotingTab trip={trip} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}
@@ -227,6 +332,14 @@ export default function TripDetailsPage() {
           {activeTab === 'packing' && <TripPackingTab trip={trip} />}
         </div>
       </div>
+
+      <EditTripModal
+        isOpen={editOpen}
+        onClose={() => setEditOpen(false)}
+        trip={trip}
+        onSave={handleSaveTripDetails}
+        onAfterRegenerate={() => setActiveTab('itinerary')}
+      />
 
       {/* Confirm Delete Modal */}
       <Modal

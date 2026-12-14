@@ -18,8 +18,26 @@ const tripMemberSchema = new mongoose.Schema(
     budget: { type: Number, min: 1 },
     vibe: { type: String, default: '' },
     interests: { type: [String], default: [] },
+    foodPreferences: { type: [String], default: [] },
+    accommodationPreferences: { type: [String], default: [] },
+    activityPreferences: { type: [String], default: [] },
     preferencesSubmitted: { type: Boolean, default: false },
     preferencesSubmittedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
+const tripNotificationSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    recipientUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    type: { type: String, enum: ['itinerary_review', 'trip_updated'], default: 'itinerary_review' },
+    title: { type: String, required: true },
+    message: { type: String, required: true },
+    version: { type: Number, default: 0 },
+    dedupeKey: { type: String, required: true },
+    readAt: { type: Date, default: null },
+    createdAt: { type: Date, default: Date.now },
   },
   { _id: false }
 );
@@ -35,6 +53,8 @@ const itineraryActivitySchema = new mongoose.Schema(
     duration: { type: String, default: '' },
     visitDurationMinutes: { type: Number, default: 0 },
     travelTimeMinutes: { type: Number, default: 0 },
+    travelDistanceKm: { type: Number, default: 0, min: 0 },
+    travelEstimateSource: { type: String, enum: ['', 'osrm', 'geographic'], default: '' },
     travelFrom: { type: String, default: '' },
     aiRecommended: { type: Boolean, default: false },
     image: { type: String, default: '' },
@@ -143,9 +163,40 @@ const expenseSchema = new mongoose.Schema(
 const packingItemSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
-    name: { type: String, required: true },
+    name: { type: String, required: true, trim: true, maxlength: 140 },
     category: { type: String, default: 'Travel Essentials' },
     packed: { type: Boolean, default: false },
+    source: {
+      type: String,
+      enum: ['weather', 'climate', 'activity', 'ai', 'user', 'default'],
+      default: 'user',
+    },
+    reason: { type: String, default: '', maxlength: 200 },
+    addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const weatherMetaSchema = new mongoose.Schema(
+  {
+    source: {
+      type: String,
+      enum: ['live_forecast', 'historical_seasonal_average', 'mixed_forecast_and_seasonal', 'unavailable'],
+      default: 'unavailable',
+    },
+    label: { type: String, default: 'Weather unavailable' },
+    tempMinC: { type: Number, default: null },
+    tempMaxC: { type: Number, default: null },
+    precipitationMm: { type: Number, default: null },
+    rainProbabilityMax: { type: Number, default: null },
+    uvIndexMax: { type: Number, default: null },
+    windSpeedMaxKmh: { type: Number, default: null },
+    forecastDays: { type: Number, default: 0 },
+    historicalDays: { type: Number, default: 0 },
+    historicalYearsSampled: { type: Number, default: 0 },
+    fetchedAt: { type: Date, default: null },
+    attribution: { type: String, default: 'Open-Meteo' },
   },
   { _id: false }
 );
@@ -164,6 +215,13 @@ const tripSchema = new mongoose.Schema(
       trim: true,
       maxlength: [120, 'Trip name cannot exceed 120 characters.'],
     },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: [1000, 'Trip description cannot exceed 1000 characters.'],
+      default: '',
+    },
+    detailsUpdatedAt: { type: Date, default: null },
     destination: {
       type: String,
       required: [true, 'Destination is required.'],
@@ -223,6 +281,10 @@ const tripSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    weatherMeta: {
+      type: weatherMetaSchema,
+      default: () => ({}),
+    },
     centerCoords: {
       type: [Number],
       default: [],
@@ -251,10 +313,13 @@ const tripSchema = new mongoose.Schema(
       sourceAttribution: { type: String, default: 'OpenStreetMap contributors' },
       version: { type: Number, default: 0 },
       modifiedAt: { type: Date, default: null },
+      needsRegeneration: { type: Boolean, default: false },
+      staleReason: { type: String, default: '' },
       voteCount: { type: Number, default: 0 },
       approvedBy: { type: [String], default: [] },
     },
     itineraryVersions: { type: [itineraryVersionSchema], default: [] },
+    notifications: { type: [tripNotificationSchema], default: [] },
     votingPlaces: {
       type: [votingPlaceSchema],
       default: [],

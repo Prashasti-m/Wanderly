@@ -109,6 +109,32 @@ export const tripService = {
     return data.trip;
   },
 
+  async updateTripDetails(tripId, payload) {
+    const data = await request(`/trips/${tripId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return {
+      trip: { ...data.trip, invitations: data.invitations || [] },
+      itineraryAffectingChanged: Boolean(data.itineraryAffectingChanged),
+      regenerated: Boolean(data.regenerated),
+      itineraryWarning: data.itineraryWarning || '',
+    };
+  },
+
+  async reopenItinerary(tripId) {
+    const data = await request(`/trips/${tripId}/itinerary/reopen`, { method: 'POST' });
+    return data.trip;
+  },
+
+  async markTripNotificationsRead(tripId, notificationId = '') {
+    const data = await request(`/trips/${tripId}/notifications/read`, {
+      method: 'POST',
+      body: JSON.stringify(notificationId ? { notificationId } : {}),
+    });
+    return data.trip;
+  },
+
   async updateTripDraft(tripId, formData) {
     const data = await request(`/trips/${tripId}/draft`, {
       method: 'PATCH',
@@ -119,6 +145,37 @@ export const tripService = {
 
   async deleteTripDraft(tripId) {
     return request(`/trips/${tripId}/draft`, { method: 'DELETE' });
+  },
+
+  async addPackingItem(tripId, payload) {
+    const data = await request(`/trips/${tripId}/packing`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return data.trip;
+  },
+
+  async togglePackingItem(tripId, itemId, packed) {
+    const data = await request(`/trips/${tripId}/packing/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ packed }),
+    });
+    return data.trip;
+  },
+
+  async removePackingItem(tripId, itemId) {
+    const data = await request(`/trips/${tripId}/packing/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    });
+    return data.trip;
+  },
+
+  async refreshPackingList(tripId, options = { enrich: true }) {
+    const data = await request(`/trips/${tripId}/packing/refresh`, {
+      method: 'POST',
+      body: JSON.stringify(options),
+    });
+    return data.trip;
   },
 
   async inviteMemberToTrip(tripId, email) {

@@ -11,9 +11,11 @@ export default function TripMapTab({ trip }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerClusterRef = useRef(null);
+  const routeLineRef = useRef(null);
   const markersRef = useRef({});
   const [selectedId, setSelectedId] = useState(null);
   const [filterType, setFilterType] = useState('all');
+  const [tileError, setTileError] = useState(false);
   const mapData = useMemo(() => getTripMapLocations(trip), [trip]);
   const locations = mapData.locations;
 
@@ -31,14 +33,21 @@ export default function TripMapTab({ trip }) {
         zoom: mapData.zoom,
         scrollWheelZoom: true,
       });
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 18,
-      }).addTo(mapInstanceRef.current);
+      });
+      tileLayer.on('tileerror', () => setTileError(true));
+      tileLayer.on('tileload', () => setTileError(false));
+      tileLayer.addTo(mapInstanceRef.current);
     }
 
     const map = mapInstanceRef.current;
     if (markerClusterRef.current) map.removeLayer(markerClusterRef.current);
+    if (routeLineRef.current) {
+      map.removeLayer(routeLineRef.current);
+      routeLineRef.current = null;
+    }
     const markerCluster = new MarkerClusterGroup({
       showCoverageOnHover: false,
       spiderfyOnMaxZoom: true,
@@ -81,6 +90,17 @@ export default function TripMapTab({ trip }) {
 
     markerCluster.addTo(map);
     markerClusterRef.current = markerCluster;
+    const itineraryCoords = filteredLocations
+      .filter((location) => location.type === 'itinerary')
+      .map((location) => location.coords);
+    if (itineraryCoords.length >= 2) {
+      routeLineRef.current = L.polyline(itineraryCoords, {
+        color: '#087E83',
+        weight: 3,
+        opacity: 0.75,
+        dashArray: '6, 8',
+      }).addTo(map);
+    }
     if (bounds.length > 1) {
       map.fitBounds(bounds, { padding: [45, 45], maxZoom: 13 });
     } else if (bounds.length === 1) {
@@ -98,6 +118,7 @@ export default function TripMapTab({ trip }) {
       mapInstanceRef.current.remove();
       mapInstanceRef.current = null;
       markerClusterRef.current = null;
+      routeLineRef.current = null;
     }
   }, []);
 
@@ -172,6 +193,11 @@ export default function TripMapTab({ trip }) {
           )}
         </div>
         <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-soft lg:col-span-8">
+          {tileError && (
+            <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+              Map background tiles could not be loaded cleanly. Verified stop pins and routes remain shown below.
+            </div>
+          )}
           <div ref={mapContainerRef} className="h-[420px] w-full lg:h-[480px]" />
         </div>
       </div>

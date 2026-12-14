@@ -1,0 +1,613 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const mongoose = require('mongoose');
+const Trip = require('../models/Trip');
+const Invitation = require('../models/Invitation');
+const {
+  createTrip,
+  finalizeTripDraft,
+  updateTripDraft,
+  updateTripDetails,
+  saveTripPreferences,
+  markTripNotificationsRead,
+  serializeTrip,
+} = require('../controllers/tripController');
+const {
+  reopenItinerary,
+  approveItinerary,
+} = require('../controllers/itineraryController');
+const { _testOnly: itineraryInternals } = require('../services/itineraryService');
+const { _testOnly: researchInternals } = require('../services/itineraryResearchService');
+const { appendTripNotifications } = require('../services/notificationService');
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+}
+
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function makeTripDoc({ creatorId, friendId, status = 'Planning', itineraryStatus = 'Preliminary' } = {}) {
+  const doc = new Trip({
+    _id: new mongoose.Types.ObjectId(),
+    createdBy: creatorId,
+    name: 'Weekend Getaway',
+    description: 'Initial trip notes',
+    destination: 'Hyderabad',
+    startingLocation: 'Hyderabad',
+    startDate: '2027-06-10',
+    endDate: '2027-06-10',
+    expectedMembers: 3,
+    invitedEmails: ['pending@gmail.com'],
+    status,
+    budgetPerPerson: 2000,
+    vibe: 'Food and Culture',
+    interests: ['Street Food'],
+    centerCoords: [17.385, 78.4867],
+    centerDestination: 'Hyderabad',
+    members: [
+      {
+        id: creatorId.toString(),
+        userId: creatorId,
+        name: 'Creator',
+        email: 'creator@gmail.com',
+        role: 'Organizer',
+        budget: 2000,
+        vibe: 'Food and Culture',
+        interests: ['Street Food'],
+        foodPreferences: ['Local Street Food'],
+        accommodationPreferences: ['Boutique Hotel'],
+        activityPreferences: ['Heritage Walks'],
+        preferencesSubmitted: true,
+        preferencesSubmittedAt: new Date(),
+      },
+      {
+        id: friendId.toString(),
+        userId: friendId,
+        name: 'Friend',
+        email: 'friend@gmail.com',
+        role: 'Member',
+        budget: 1800,
+        vibe: 'Nature',
+        interests: ['Photography'],
+        preferencesSubmitted: true,
+        preferencesSubmittedAt: new Date(),
+      },
+    ],
+    itineraryMeta: {
+      status: itineraryStatus,
+      version: 1,
+      perPersonBudget: 1800,
+      totalBudget: 1200,
+      budgetBreakdown: { accommodation: 400, food: 400, transport: 150, activities: 200, miscellaneous: 50, total: 1200 },
+      approvedBy: [creatorId.toString(), friendId.toString()],
+    },
+    itinerary: [{
+      day: 1,
+      date: '2027-06-10',
+      title: 'Day 1: Old City',
+      activities: [
+        { id: 'a1', slot: 'Morning', title: 'Charminar', location: 'Hyderabad', cost: 100, visitDurationMinutes: 90, sourceId: 'node/101', sourceUrl: 'https://www.openstreetmap.org/node/101' },
+        { id: 'a2', slot: 'Afternoon', title: 'Museum', location: 'Hyderabad', cost: 100, visitDurationMinutes: 90, sourceId: 'way/102', sourceUrl: 'https://www.openstreetmap.org/way/102' },
+        { id: 'a3', slot: 'Evening', title: 'Park', location: 'Hyderabad', cost: 0, visitDurationMinutes: 60, sourceId: 'node/103', sourceUrl: 'https://www.openstreetmap.org/node/103' },
+      ],
+      foodRecommendations: [{ name: 'Spice House', location: 'Hyderabad', recommendation: 'Biryani', sourceId: 'node/201', sourceUrl: 'https://www.openstreetmap.org/node/201' }],
+      budgetBreakdown: { accommodation: 400, food: 400, transport: 150, activities: 200, miscellaneous: 50, total: 1200 },
+    }],
+  });
+  doc.updatedAt = new Date('2027-01-01T00:00:00.000Z');
+  doc.save = async () => {
+    doc.updatedAt = new Date(doc.updatedAt.getTime() + 1000);
+    return doc;
+  };
+  return doc;
+}
+
+test('trip editing, extended preferences, reopen, and accepted-member notifications', async (t) => {
+  const realFetch = global.fetch;
+  const realTripFindById = Trip.findById;
+  const realTripFindOneAndUpdate = Trip.findOneAndUpdate;
+  const realTripUpdateOne = Trip.updateOne;
+  const realInvitationFind = Invitation.find;
+  const realReadyStateDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+
+  const envKeys = [
+    'GEMINI_API_KEY', 'GEMINI_MODEL', 'OSM_NOMINATIM_URL', 'OSM_OVERPASS_URL',
+    'OSM_OVERPASS_FALLBACK_URLS', 'OSM_OVERPASS_RETRIES', 'OSM_NOMINATIM_MIN_INTERVAL_MS',
+    'OSRM_BASE_URL',
+  ];
+  const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  process.env.OSM_NOMINATIM_URL = 'https://nominatim.test/search';
+  process.env.OSM_OVERPASS_URL = 'https://overpass.test/api/interpreter';
+  process.env.OSM_OVERPASS_FALLBACK_URLS = '';
+  process.env.OSM_OVERPASS_RETRIES = '0';
+  process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
+  process.env.OSRM_BASE_URL = 'https://osrm.test';
+
+  Object.defineProperty(mongoose.connection, 'readyState', { configurable: true, value: 1 });
+  Invitation.find = () => ({ sort: async () => [] });
+
+  try {
+    await t.test('edits draft trips cleanly while blocking launched trips on draft route', async () => {
+      const creatorId = new mongoose.Types.ObjectId();
+      const friendId = new mongoose.Types.ObjectId();
+      const draftDoc = makeTripDoc({ creatorId, friendId, status: 'Draft' });
+      draftDoc.itinerary = [];
+      Trip.findById = async () => draftDoc;
+      Invitation.find = () => ({
+        select: async () => [],
+        sort: async () => [],
+      });
+
+      const res = mockRes();
+      await updateTripDraft({
+        params: { tripId: draftDoc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: {
+          name: 'Updated Draft Name',
+          description: 'Updated draft notes',
+          destination: 'Coorg',
+          startingLocation: 'Mysuru',
+          startDate: '2027-07-01',
+          endDate: '2027-07-02',
+          memberCount: 4,
+          budgetPerPerson: 3000,
+          vibe: 'Nature',
+          interests: ['Hiking & Trails'],
+        },
+      }, res, (err) => { throw err; });
+
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.trip.name, 'Updated Draft Name');
+      assert.equal(res.body.trip.destination, 'Coorg');
+      assert.equal(res.body.trip.description, 'Updated draft notes');
+      assert.equal(res.body.trip.centerCoords.length, 0);
+
+      draftDoc.status = 'Planning';
+      const conflictRes = mockRes();
+      await updateTripDraft({
+        params: { tripId: draftDoc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: { name: 'Should fail' },
+      }, conflictRes, (err) => { throw err; });
+      assert.equal(conflictRes.statusCode, 409);
+    });
+
+    await t.test('edits active trip details, enforces validations & concurrency, preserves accepted members', async () => {
+      const creatorId = new mongoose.Types.ObjectId();
+      const friendId = new mongoose.Types.ObjectId();
+      const doc = makeTripDoc({ creatorId, friendId, status: 'Planning', itineraryStatus: 'Group Personalized' });
+      Trip.findById = async () => doc;
+
+      // Non-organizer rejected
+      const forbidden = mockRes();
+      await updateTripDetails({
+        params: { tripId: doc._id.toString() },
+        user: { _id: friendId, name: 'Friend' },
+        body: { name: 'Hacked' },
+      }, forbidden, (err) => { throw err; });
+      assert.equal(forbidden.statusCode, 403);
+
+      // Cannot set fewer travellers than accepted members
+      const shrinkRes = mockRes();
+      await updateTripDetails({
+        params: { tripId: doc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: { expectedMembers: 1 },
+      }, shrinkRes, (err) => { throw err; });
+      assert.equal(shrinkRes.statusCode, 400);
+      assert.equal(doc.members.length, 2);
+
+      // Concurrency conflict check
+      const staleRes = mockRes();
+      await updateTripDetails({
+        params: { tripId: doc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: { name: 'New Title', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' },
+      }, staleRes, (err) => { throw err; });
+      assert.equal(staleRes.statusCode, 409);
+
+      // Metadata-only edit does NOT invalidate approvals or trigger regeneration
+      const metaRes = mockRes();
+      await updateTripDetails({
+        params: { tripId: doc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: {
+          name: 'Hyderabad Food Crawl',
+          description: 'Focus on historic cafes and street markets',
+          expectedMembers: 4,
+          expectedUpdatedAt: doc.updatedAt.toISOString(),
+        },
+      }, metaRes, (err) => { throw err; });
+      assert.equal(metaRes.statusCode, 200);
+      assert.equal(metaRes.body.itineraryAffectingChanged, false);
+      assert.equal(metaRes.body.trip.description, 'Focus on historic cafes and street markets');
+      assert.equal(doc.itineraryMeta.approvedBy.length, 2);
+      assert.equal(doc.itineraryMeta.needsRegeneration, false);
+
+      // Itinerary-affecting edit (dates/budget) invalidates approvals, marks needsRegeneration, notifies accepted members
+      const editRes = mockRes();
+      await updateTripDetails({
+        params: { tripId: doc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: {
+          startDate: '2027-06-11',
+          endDate: '2027-06-11',
+          budgetPerPerson: 1600,
+        },
+      }, editRes, (err) => { throw err; });
+      assert.equal(editRes.statusCode, 200);
+      assert.equal(editRes.body.itineraryAffectingChanged, true);
+      assert.equal(doc.itineraryMeta.approvedBy.length, 0);
+      assert.equal(doc.itineraryMeta.needsRegeneration, true);
+      assert.equal(doc.members.length, 2);
+      // Creator doesn't get self-notification; Friend gets 1 notification
+      assert.equal(editRes.body.trip.notifications.length, 0);
+      const friendView = serializeTrip(doc, friendId);
+      assert.equal(friendView.notifications.length, 1);
+      assert.equal(friendView.unreadNotificationCount, 1);
+    });
+
+    await t.test('saves extended customizable member preferences and updates fingerprint & prompt', async () => {
+      const creatorId = new mongoose.Types.ObjectId();
+      const friendId = new mongoose.Types.ObjectId();
+      const doc = makeTripDoc({ creatorId, friendId, status: 'Planning', itineraryStatus: 'Group Personalized' });
+      Trip.findById = async () => doc;
+      Trip.findOneAndUpdate = async (_query, update) => {
+        const set = update.$set || {};
+        doc.members[1].budget = set['members.$.budget'];
+        doc.members[1].vibe = set['members.$.vibe'];
+        doc.members[1].interests = set['members.$.interests'];
+        doc.members[1].foodPreferences = set['members.$.foodPreferences'];
+        doc.members[1].accommodationPreferences = set['members.$.accommodationPreferences'];
+        doc.members[1].activityPreferences = set['members.$.activityPreferences'];
+        doc.members[1].preferencesSubmitted = true;
+        if (set['itineraryMeta.needsRegeneration'] !== undefined) {
+          doc.itineraryMeta.needsRegeneration = set['itineraryMeta.needsRegeneration'];
+          doc.itineraryMeta.staleReason = set['itineraryMeta.staleReason'];
+        }
+        return doc;
+      };
+
+      const fpBefore = itineraryInternals.generationFingerprint(doc, 'group');
+      const res = mockRes();
+      await saveTripPreferences({
+        params: { tripId: doc._id.toString() },
+        user: { _id: friendId, name: 'Friend' },
+        body: {
+          budget: 1700,
+          vibe: 'Food and Culture, Slow Backpacker',
+          interests: ['Photography', 'Sunrise Views'],
+          foodPreferences: ['Vegetarian', 'South Indian Filter Coffee'],
+          accommodationPreferences: ['Heritage Homestay'],
+          activityPreferences: ['Morning Walks', 'Boat Tours'],
+        },
+      }, res, (err) => { throw err; });
+
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.trip.members[1].vibe, 'Food and Culture, Slow Backpacker');
+      assert.deepEqual(res.body.trip.members[1].foodPreferences, ['Vegetarian', 'South Indian Filter Coffee']);
+      assert.deepEqual(res.body.trip.members[1].accommodationPreferences, ['Heritage Homestay']);
+      assert.deepEqual(res.body.trip.members[1].activityPreferences, ['Morning Walks', 'Boat Tours']);
+      assert.equal(doc.itineraryMeta.needsRegeneration, true);
+
+      const fpAfter = itineraryInternals.generationFingerprint(doc, 'group');
+      assert.notEqual(fpBefore, fpAfter);
+
+      const prompt = itineraryInternals.promptFor(
+        doc,
+        'group',
+        { considered: doc.members, perPersonBudget: 1700, groupSize: 2 },
+        {
+          destinationPoint: { lat: 17.385, lon: 78.4867 },
+          originPoint: null,
+          attractions: [],
+          food: [],
+        }
+      );
+      assert.ok(prompt.includes('South Indian Filter Coffee'));
+      assert.ok(prompt.includes('Heritage Homestay'));
+      assert.ok(prompt.includes('Morning Walks'));
+    });
+
+    await t.test('Save & Regenerate on finalized trip preserves finalized history, clears approvals, and deduplicates notifications', async () => {
+      const creatorId = new mongoose.Types.ObjectId();
+      const friendId = new mongoose.Types.ObjectId();
+      const doc = makeTripDoc({ creatorId, friendId, status: 'Planning', itineraryStatus: 'Finalized' });
+      Trip.findById = async () => doc;
+      Trip.updateOne = async () => ({ acknowledged: true });
+      researchInternals.resetCache();
+
+      global.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.hostname === 'nominatim.test') {
+          return jsonResponse([{ lat: '12.3375', lon: '75.8069', address: { country_code: 'in', country: 'India' } }]);
+        }
+        if (url.hostname === 'overpass.test') {
+          return jsonResponse({
+            elements: [
+              { type: 'node', id: 301, lat: 12.34, lon: 75.81, tags: { tourism: 'viewpoint', name: 'Raja Seat' } },
+              { type: 'way', id: 302, center: { lat: 12.35, lon: 75.82 }, tags: { tourism: 'museum', name: 'Madikeri Museum' } },
+              { type: 'node', id: 303, lat: 12.33, lon: 75.80, tags: { leisure: 'park', name: 'Coorg Park' } },
+              { type: 'node', id: 401, lat: 12.339, lon: 75.808, tags: { amenity: 'restaurant', name: 'Coorg Spice' } },
+            ],
+          });
+        }
+        if (url.hostname === 'osrm.test') {
+          return jsonResponse({
+            code: 'Ok',
+            durations: [[0, 300, 420, 360], [300, 0, 240, 300], [420, 240, 0, 180], [360, 300, 180, 0]],
+            distances: [[0, 2200, 3100, 2800], [2200, 0, 1800, 2100], [3100, 1800, 0, 1500], [2800, 2100, 1500, 0]],
+          });
+        }
+        return jsonResponse({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  summary: 'Coorg nature & coffee trip.',
+                  days: [{
+                    dayNumber: 1,
+                    date: '2027-08-05',
+                    title: 'Misty Hills',
+                    activities: [
+                      { placeId: 'node/301', slot: 'Morning', description: 'Valley sunrise viewpoints.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'way/302', slot: 'Afternoon', description: 'Regional history exhibits.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'node/303', slot: 'Evening', description: 'Stroll through botanical gardens.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                    ],
+                    foodRecommendations: [{ placeId: 'node/401', recommendation: 'Try local Coorg curry.' }],
+                    foodCostPerPersonINR: 400,
+                    accommodationCostPerPersonINR: 500,
+                    transportCostPerPersonINR: 200,
+                    miscellaneousCostPerPersonINR: 100,
+                  }],
+                }),
+              }],
+            },
+          }],
+        });
+      };
+
+      // Editing a finalized trip without reopenFinalized=true is blocked (409)
+      const blocked = mockRes();
+      await updateTripDetails({
+        params: { tripId: doc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: { destination: 'Coorg', startDate: '2027-08-05', endDate: '2027-08-05', regenerate: true },
+      }, blocked, (err) => { throw err; });
+      assert.equal(blocked.statusCode, 409);
+
+      // Save & Regenerate with reopenFinalized=true succeeds and archives Finalized v1
+      const regenRes = mockRes();
+      await updateTripDetails({
+        params: { tripId: doc._id.toString() },
+        user: { _id: creatorId, name: 'Creator' },
+        body: {
+          destination: 'Coorg',
+          startDate: '2027-08-05',
+          endDate: '2027-08-05',
+          budgetPerPerson: 2200,
+          reopenFinalized: true,
+          regenerate: true,
+        },
+      }, regenRes, (err) => { throw err; });
+
+      assert.equal(regenRes.statusCode, 200);
+      assert.equal(regenRes.body.regenerated, true);
+      assert.equal(doc.destination, 'Coorg');
+      assert.equal(doc.itineraryMeta.version, 2);
+      assert.equal(doc.itineraryMeta.status, 'Group Personalized');
+      assert.equal(doc.itineraryMeta.approvedBy.length, 0);
+      assert.equal(doc.itineraryMeta.needsRegeneration, false);
+      assert.equal(doc.itineraryVersions.length, 1);
+      assert.equal(doc.itineraryVersions[0].status, 'Finalized');
+      assert.equal(doc.itineraryVersions[0].version, 1);
+
+      // Deduplication prevents duplicate notifications for same version
+      const dupes = appendTripNotifications(doc, {
+        actorUserId: creatorId,
+        type: 'itinerary_review',
+        title: 'Duplicate',
+        message: 'Should be ignored',
+        version: 2,
+        dedupePrefix: 'itinerary-review-v2',
+      });
+      assert.equal(dupes.length, 0);
+
+      // Friend sees unread v2 notification, then marks it read
+      const friendBefore = serializeTrip(doc, friendId);
+      assert.equal(friendBefore.unreadNotificationCount, 1);
+      assert.equal(friendBefore.notifications[0].version, 2);
+
+      const readRes = mockRes();
+      await markTripNotificationsRead({
+        params: { tripId: doc._id.toString() },
+        user: { _id: friendId, name: 'Friend' },
+        body: {},
+      }, readRes, (err) => { throw err; });
+      assert.equal(readRes.statusCode, 200);
+      assert.equal(readRes.body.trip.unreadNotificationCount, 0);
+
+      // Deliberate standalone reopen endpoint also preserves finalized version cleanly
+      await approveItinerary({ params: { tripId: doc._id.toString() }, user: { _id: creatorId } }, mockRes(), (err) => { throw err; });
+      await approveItinerary({ params: { tripId: doc._id.toString() }, user: { _id: friendId } }, mockRes(), (err) => { throw err; });
+      assert.equal(doc.itineraryMeta.status, 'Finalized');
+
+      const reopenRes = mockRes();
+      await reopenItinerary({ params: { tripId: doc._id.toString() }, user: { _id: creatorId } }, reopenRes, (err) => { throw err; });
+      assert.equal(reopenRes.statusCode, 200);
+      assert.equal(doc.itineraryMeta.status, 'Group Personalized');
+      assert.equal(doc.itineraryMeta.approvedBy.length, 0);
+      assert.equal(doc.itineraryVersions.length, 2);
+      assert.equal(doc.itineraryVersions[1].status, 'Finalized');
+      assert.equal(doc.itineraryVersions[1].version, 2);
+    });
+
+    await t.test('createTrip and finalizeTripDraft return the generated itinerary in the HTTP response', async () => {
+      const creatorId = new mongoose.Types.ObjectId();
+      const friendId = new mongoose.Types.ObjectId();
+      const createdDoc = makeTripDoc({ creatorId, friendId, status: 'Planning', itineraryStatus: 'Preliminary' });
+      createdDoc.startDate = '2027-08-05';
+      createdDoc.endDate = '2027-08-05';
+      createdDoc.destination = 'Coorg';
+      createdDoc.startingLocation = 'Coorg';
+      createdDoc.members = [createdDoc.members[0]];
+      createdDoc.itinerary = [];
+      createdDoc.itineraryMeta = { status: 'Preliminary', version: 0, approvedBy: [] };
+      const realTripCreate = Trip.create;
+      let capturedCreatePayload = null;
+      Trip.create = async (payload) => {
+        capturedCreatePayload = payload;
+        return createdDoc;
+      };
+      Trip.findById = async () => {
+        const persisted = makeTripDoc({ creatorId, friendId, status: 'Planning', itineraryStatus: 'Preliminary' });
+        persisted._id = createdDoc._id;
+        persisted.startDate = '2027-08-05';
+        persisted.endDate = '2027-08-05';
+        persisted.destination = 'Coorg';
+        persisted.startingLocation = 'Coorg';
+        persisted.members = [createdDoc.members[0]];
+        persisted.itinerary = [];
+        persisted.itineraryMeta = { status: 'Preliminary', version: 0, approvedBy: [] };
+        persisted.save = async () => persisted;
+        return persisted;
+      };
+      Trip.updateOne = async () => ({ acknowledged: true });
+      Invitation.find = () => ({ sort: async () => [] });
+      researchInternals.resetCache();
+
+      global.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.hostname === 'nominatim.test') {
+          return jsonResponse([{ lat: '12.3375', lon: '75.8069', address: { country_code: 'in', country: 'India' } }]);
+        }
+        if (url.hostname === 'overpass.test') {
+          return jsonResponse({
+            elements: [
+              { type: 'node', id: 301, lat: 12.34, lon: 75.81, tags: { tourism: 'viewpoint', name: 'Raja Seat' } },
+              { type: 'way', id: 302, center: { lat: 12.35, lon: 75.82 }, tags: { tourism: 'museum', name: 'Madikeri Museum' } },
+              { type: 'node', id: 303, lat: 12.33, lon: 75.80, tags: { leisure: 'park', name: 'Coorg Park' } },
+              { type: 'node', id: 401, lat: 12.339, lon: 75.808, tags: { amenity: 'restaurant', name: 'Coorg Spice' } },
+            ],
+          });
+        }
+        if (url.hostname === 'osrm.test') {
+          return jsonResponse({
+            code: 'Ok',
+            durations: [[0, 300, 420, 360], [300, 0, 240, 300], [420, 240, 0, 180], [360, 300, 180, 0]],
+            distances: [[0, 2200, 3100, 2800], [2200, 0, 1800, 2100], [3100, 1800, 0, 1500], [2800, 2100, 1500, 0]],
+          });
+        }
+        return jsonResponse({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  summary: 'Coorg initial itinerary.',
+                  days: [{
+                    dayNumber: 1,
+                    date: '2027-08-05',
+                    title: 'Misty Hills',
+                    activities: [
+                      { placeId: 'node/301', slot: 'Morning', description: 'Valley sunrise viewpoints.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'way/302', slot: 'Afternoon', description: 'Regional history exhibits.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'node/303', slot: 'Evening', description: 'Stroll through botanical gardens.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                    ],
+                    foodRecommendations: [{ placeId: 'node/401', recommendation: 'Try local Coorg curry.' }],
+                    foodCostPerPersonINR: 400,
+                    accommodationCostPerPersonINR: 500,
+                    transportCostPerPersonINR: 200,
+                    miscellaneousCostPerPersonINR: 100,
+                  }],
+                }),
+              }],
+            },
+          }],
+        });
+      };
+
+      try {
+        const createRes = mockRes();
+        await createTrip({
+          user: { _id: creatorId, name: 'Creator', email: 'creator@gmail.com' },
+          body: {
+            name: 'Coorg Solo',
+            destination: 'Coorg',
+            startingLocation: 'Coorg',
+            startDate: '2027-08-05',
+            endDate: '2027-08-05',
+            memberCount: 1,
+            budgetPerPerson: 2000,
+            vibe: 'Nature, Adventure',
+            interests: ['Photography'],
+          },
+        }, createRes, (err) => { throw err; });
+        assert.equal(createRes.statusCode, 201);
+        assert.equal(createRes.body.itineraryWarning, '');
+        assert.equal(createRes.body.trip.itinerary.length, 1);
+        assert.equal(capturedCreatePayload.vibe, 'Nature, Adventure');
+        assert.equal(capturedCreatePayload.members[0].vibe, 'Nature, Adventure');
+
+        const draftDoc = makeTripDoc({ creatorId, friendId, status: 'Draft' });
+        draftDoc.members = [draftDoc.members[0]];
+        draftDoc.itinerary = [];
+        draftDoc.itineraryMeta = { status: 'Preliminary', version: 0, approvedBy: [] };
+        Trip.findById = async () => draftDoc;
+        const finRes = mockRes();
+        await finalizeTripDraft({
+          params: { tripId: draftDoc._id.toString() },
+          user: { _id: creatorId, name: 'Creator', email: 'creator@gmail.com' },
+          body: {
+            name: 'Coorg Finalized Draft',
+            destination: 'Coorg',
+            startingLocation: 'Coorg',
+            startDate: '2027-08-05',
+            endDate: '2027-08-05',
+            memberCount: 1,
+            budgetPerPerson: 2000,
+            vibe: 'Nature',
+            interests: ['Photography'],
+          },
+        }, finRes, (err) => { throw err; });
+        assert.equal(finRes.statusCode, 200);
+        assert.equal(finRes.body.itineraryWarning, '');
+        assert.equal(finRes.body.trip.itinerary.length, 1);
+      } finally {
+        Trip.create = realTripCreate;
+      }
+    });
+  } finally {
+    global.fetch = realFetch;
+    Trip.findById = realTripFindById;
+    Trip.findOneAndUpdate = realTripFindOneAndUpdate;
+    Trip.updateOne = realTripUpdateOne;
+    Invitation.find = realInvitationFind;
+    if (realReadyStateDescriptor) {
+      Object.defineProperty(mongoose.connection, 'readyState', realReadyStateDescriptor);
+    }
+    for (const k of envKeys) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+    researchInternals.resetCache();
+  }
+});

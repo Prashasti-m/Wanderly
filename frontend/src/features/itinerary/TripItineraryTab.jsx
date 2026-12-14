@@ -27,7 +27,13 @@ const SLOT_CONFIG = {
 };
 
 export default function TripItineraryTab({ trip }) {
-  const { regenerateItinerary, approveItinerary, addItineraryActivity, fetchTripById } = useTrips();
+  const {
+    regenerateItinerary,
+    reopenItinerary,
+    approveItinerary,
+    addItineraryActivity,
+    fetchTripById,
+  } = useTrips();
   const { showToast } = useToast();
   const { user } = useAuth();
   const groupPreferences = getGroupPreferences(trip);
@@ -39,6 +45,7 @@ export default function TripItineraryTab({ trip }) {
   const hasApproved = (itineraryMeta.approvedBy || []).includes(currentUserId);
   const [selectedDay, setSelectedDay] = useState(trip.itinerary?.[0]?.day || 1);
   const [generating, setGenerating] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [approving, setApproving] = useState(false);
   const [loadingReview, setLoadingReview] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -149,6 +156,18 @@ export default function TripItineraryTab({ trip }) {
     }
   };
 
+  const handleReopenFinalized = async () => {
+    setReopening(true);
+    try {
+      await reopenItinerary(trip.id);
+      showToast('Finalized itinerary reopened. The finalized version was preserved in version history.');
+    } catch (error) {
+      showToast(error.message || 'Unable to reopen the finalized itinerary.', 'error');
+    } finally {
+      setReopening(false);
+    }
+  };
+
   const handleAddActivity = async (e) => {
     e.preventDefault();
     if (!form.title.trim() || !form.location.trim()) {
@@ -192,7 +211,9 @@ export default function TripItineraryTab({ trip }) {
     )
   );
   const itineraryNeedsGroupRefresh = Boolean(itinerary.length && itineraryStatus !== 'Finalized' && (
-    Number(itineraryMeta.groupSize || 1) !== acceptedCount || hasUnconsideredPreferences
+    itineraryMeta.needsRegeneration === true ||
+    Number(itineraryMeta.groupSize || 1) !== acceptedCount ||
+    hasUnconsideredPreferences
   ));
 
   return (
@@ -292,6 +313,16 @@ export default function TripItineraryTab({ trip }) {
               {generating ? 'Researching Places...' : loadingReview ? 'Refreshing Preferences...' : itinerary.length ? 'Regenerate for Group' : 'Generate Itinerary'}
             </Button>
           )}
+          {isCreator && !viewingArchive && itineraryStatus === 'Finalized' && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={reopening}
+              onClick={handleReopenFinalized}
+            >
+              {reopening ? 'Reopening...' : 'Reopen Finalized Itinerary'}
+            </Button>
+          )}
           {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && !hasApproved && (
             <Button variant="outline" size="sm" disabled={approving} onClick={handleApprove}>
               {approving ? 'Saving approval...' : `Approve Itinerary (${approvalCount}/${acceptedCount})`}
@@ -307,7 +338,9 @@ export default function TripItineraryTab({ trip }) {
 
       {itineraryNeedsGroupRefresh && !viewingArchive && (
         <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-          New accepted members or preference updates are available. This version still reflects the preferences listed above; the creator can regenerate for the group to include current preferences and group size. No preferences are assumed for members who have not submitted them.
+          {itineraryMeta.staleReason
+            ? `${itineraryMeta.staleReason}. Regenerate for the group to recalculate places, routes, and budget with the latest trip details and member preferences.`
+            : 'New accepted members or preference updates are available. This version still reflects the preferences listed above; the creator can regenerate for the group to include current preferences and group size. No preferences are assumed for members who have not submitted them.'}
         </div>
       )}
 
@@ -468,9 +501,13 @@ export default function TripItineraryTab({ trip }) {
                             </span>
                             {activity.travelTimeMinutes > 0 && (
                               <span className="text-xs text-slate-500">
-                                {activity.travelTimeMinutes < 60
-                                  ? `${activity.travelTimeMinutes} min from ${activity.travelFrom || 'previous stop'}`
-                                  : `${Math.floor(activity.travelTimeMinutes / 60)} hr ${activity.travelTimeMinutes % 60} min from ${activity.travelFrom || 'previous stop'}`}
+                                Est. ~{activity.travelTimeMinutes < 60
+                                  ? `${activity.travelTimeMinutes} min`
+                                  : `${Math.floor(activity.travelTimeMinutes / 60)} hr ${activity.travelTimeMinutes % 60} min`}
+                                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''}
+                                {` from ${activity.travelFrom || 'previous stop'}`}
+                                {' · '}
+                                {activity.travelEstimateSource === 'geographic' ? 'geographic estimate, no live traffic' : 'routing estimate, no live traffic'}
                               </span>
                             )}
                             <span className="font-display text-sm font-bold text-[#172B4D]">
@@ -508,7 +545,7 @@ export default function TripItineraryTab({ trip }) {
                   </section>
                 )}
                 <p className="text-[11px] leading-relaxed text-slate-400">
-                  Costs are estimates, not live prices. Place names and locations: OpenStreetMap contributors. Travel times use road routing when available and geographic estimates otherwise.
+                  Costs are estimates, not live prices. Place names and locations: OpenStreetMap contributors. Travel times and distances are routing or geographic estimates and do not reflect live traffic conditions.
                 </p>
               </>
             )}
@@ -537,7 +574,18 @@ export default function TripItineraryTab({ trip }) {
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-[#172B4D]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
                   {member.submitted ? (
-                    <p className="mt-1 text-xs text-slate-500">{formatCurrency(member.budget)} / person · {member.travelVibe} · {(member.interests || []).join(', ')}</p>
+                    <>
+                      <p className="mt-1 text-xs text-slate-500">{formatCurrency(member.budget)} / person · {member.travelVibe} · {(member.interests || []).join(', ')}</p>
+                      {(member.foodPreferences?.length > 0 || member.accommodationPreferences?.length > 0 || member.activityPreferences?.length > 0) && (
+                        <p className="mt-1 text-[11px] text-slate-400">
+                          {[
+                            member.foodPreferences?.length ? `Food: ${member.foodPreferences.join(', ')}` : '',
+                            member.accommodationPreferences?.length ? `Stay: ${member.accommodationPreferences.join(', ')}` : '',
+                            member.activityPreferences?.length ? `Activities: ${member.activityPreferences.join(', ')}` : '',
+                          ].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                    </>
                   ) : (
                     <p className="mt-1 text-xs text-slate-500">No preferences submitted; none will be assumed.</p>
                   )}

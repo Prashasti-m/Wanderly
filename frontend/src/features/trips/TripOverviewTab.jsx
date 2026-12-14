@@ -12,6 +12,7 @@ import {
   Receipt,
   RotateCw,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 import BudgetCard from '../../components/BudgetCard';
 import MemberAvatar from '../../components/MemberAvatar';
@@ -25,7 +26,7 @@ import { formatCurrency, formatDateRange, getTripDurationDays } from '../../util
 import { isValidGmailAddress, normalizeEmail } from '../../utils/validators';
 import { getGroupPreferences } from '../../utils/preferences';
 
-export default function TripOverviewTab({ trip, onSwitchTab }) {
+export default function TripOverviewTab({ trip, onSwitchTab, onEditTrip }) {
   const { inviteMemberToTrip, removeTripInvitation, resendTripInvitation } = useTrips();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -196,12 +197,17 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
                         <span className="font-semibold text-[#172B4D]">Vibe:</span> {member.vibe}
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {(member.interests || []).map((interest) => (
+                        {[
+                          ...(member.interests || []),
+                          ...(member.foodPreferences || []),
+                          ...(member.accommodationPreferences || []),
+                          ...(member.activityPreferences || []),
+                        ].map((tag, index) => (
                           <span
-                            key={interest}
+                            key={`${tag}-${index}`}
                             className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px]"
                           >
-                            {interest}
+                            {tag}
                           </span>
                         ))}
                       </div>
@@ -327,15 +333,41 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
         {/* Right: Group Preferences & Weather Summary */}
         <div className="space-y-6">
           <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-            <div className="flex items-center gap-2.5 text-[#087E83]">
-              <CloudSun className="h-5 w-5" />
-              <h3 className="font-display text-base font-bold text-[#172B4D]">
-                Destination Snapshot
-              </h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 text-[#087E83]">
+                <CloudSun className="h-5 w-5" />
+                <h3 className="font-display text-base font-bold text-[#172B4D]">
+                  Destination Snapshot
+                </h3>
+              </div>
+              {onEditTrip && (
+                <button
+                  type="button"
+                  onClick={onEditTrip}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#172B4D] hover:border-[#087E83] hover:text-[#087E83]"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Edit Trip
+                </button>
+              )}
             </div>
-            <p className="mt-3 rounded-2xl bg-[#F0F9FC] px-4 py-3 text-xs font-medium text-[#172B4D]">
-              {trip.weatherSummary || 'Mild seasonal weather · Check forecast closer to departure'}
-            </p>
+            <div className="mt-3 rounded-2xl bg-[#F0F9FC] px-4 py-3 text-xs font-medium text-[#172B4D]">
+              <p>{trip.weatherSummary || 'Mild seasonal weather · Check forecast closer to departure'}</p>
+              {trip.weatherMeta?.label && (
+                <p className="mt-1 text-[11px] font-semibold text-[#087E83]">
+                  Basis: {trip.weatherMeta.label} ({trip.weatherMeta.attribution || 'Open-Meteo'})
+                </p>
+              )}
+            </div>
+            <div className="mt-3 space-y-1.5 text-xs text-slate-600">
+              <p><span className="font-semibold text-[#172B4D]">Starting from:</span> {trip.startingLocation || trip.destination}</p>
+              <p><span className="font-semibold text-[#172B4D]">Planned travellers:</span> {trip.expectedMembers || memberCount} ({memberCount} joined)</p>
+              {trip.description && (
+                <p className="pt-1 text-xs leading-relaxed text-slate-600">
+                  <span className="font-semibold text-[#172B4D]">Trip notes:</span> {trip.description}
+                </p>
+              )}
+            </div>
 
             <div className="mt-5 rounded-2xl border border-[#087E83]/10 bg-[#F0F9FC] p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Group Preferences</p>

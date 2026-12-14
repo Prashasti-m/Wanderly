@@ -8,12 +8,15 @@ import { useToast } from '../../context/ToastContext';
 import { formatCurrency } from '../../utils/formatters';
 import { getGroupPreferences } from '../../utils/preferences';
 
-export default function TripPreferencesTab({ trip }) {
+export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
   const { user } = useAuth();
   const { submitMemberPreferences } = useTrips();
   const { showToast } = useToast();
   const [isSaving, setIsSaving] = useState(false);
   const groupPreferences = getGroupPreferences(trip);
+  const isOrganizer = String(
+    typeof trip.createdBy === 'object' ? trip.createdBy?.id || trip.createdBy?._id : trip.createdBy
+  ) === String(user?.id);
   const currentMember = (trip.members || []).find(
     (member) => String(member.userId || member.id) === String(user?.id)
   );
@@ -35,6 +38,9 @@ export default function TripPreferencesTab({ trip }) {
     budget: currentMember.budget,
     travelVibe: currentMember.vibe,
     interests: currentMember.interests || [],
+    foodPreferences: currentMember.foodPreferences || [],
+    accommodationPreferences: currentMember.accommodationPreferences || [],
+    activityPreferences: currentMember.activityPreferences || [],
   } : null;
 
   return (
@@ -80,12 +86,27 @@ export default function TripPreferencesTab({ trip }) {
                       <span className="text-xs text-slate-500">Individual budget</span>
                       <span className="font-display text-sm font-bold text-[#087E83]">{formatCurrency(member.budget)}</span>
                     </div>
-                    <p className="mt-2 text-xs text-slate-600"><span className="font-semibold text-[#172B4D]">Vibe:</span> {member.travelVibe}</p>
+                    <p className="mt-2 text-xs text-slate-600"><span className="font-semibold text-[#172B4D]">Travel style:</span> {member.travelVibe}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {member.interests.map((interest) => (
                         <span key={interest} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-[#42526E]">{interest}</span>
                       ))}
                     </div>
+                    {member.foodPreferences?.length > 0 && (
+                      <p className="mt-2 text-[11px] text-slate-600">
+                        <span className="font-semibold text-[#172B4D]">Food:</span> {member.foodPreferences.join(', ')}
+                      </p>
+                    )}
+                    {member.accommodationPreferences?.length > 0 && (
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        <span className="font-semibold text-[#172B4D]">Stay:</span> {member.accommodationPreferences.join(', ')}
+                      </p>
+                    )}
+                    {member.activityPreferences?.length > 0 && (
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        <span className="font-semibold text-[#172B4D]">Activities:</span> {member.activityPreferences.join(', ')}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <p className="mt-4 text-xs text-slate-500">Waiting for this member to add their own budget and travel preferences.</p>
@@ -95,9 +116,22 @@ export default function TripPreferencesTab({ trip }) {
           </div>
         </div>
 
-        <div className="flex items-start gap-3 rounded-2xl border border-[#087E83]/10 bg-[#087E83]/5 p-4 text-xs leading-relaxed text-[#42526E]">
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#087E83]" />
-          The itinerary uses preferences submitted by accepted members. The creator can review who is included and regenerate it for the group at any time; pending invitees are excluded until they accept.
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#087E83]/10 bg-[#087E83]/5 p-4 text-xs leading-relaxed text-[#42526E] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#087E83]" />
+            <span>
+              The itinerary uses preferences submitted by accepted members. The creator can review who is included and regenerate it for the group at any time; pending invitees are excluded until they accept.
+            </span>
+          </div>
+          {isOrganizer && onSwitchToItinerary && (trip.itinerary?.length > 0) && (
+            <button
+              type="button"
+              onClick={onSwitchToItinerary}
+              className="shrink-0 rounded-xl bg-[#087E83] px-3 py-2 text-xs font-semibold text-white hover:bg-[#066367]"
+            >
+              Review &amp; Regenerate Itinerary
+            </button>
+          )}
         </div>
       </section>
 

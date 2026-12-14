@@ -124,6 +124,27 @@ export default function CreateTripPage() {
     }
   }, [draftStorageKey, draftTripId, formData, step, user?.id]);
 
+  const selectedVibes = Array.isArray(formData.vibe)
+    ? formData.vibe
+    : String(formData.vibe || '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+  const toggleVibe = (vibe) => {
+    setFormData((prev) => {
+      const current = Array.isArray(prev.vibe)
+        ? prev.vibe
+        : String(prev.vibe || '')
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean);
+      const exists = current.includes(vibe);
+      const next = exists ? current.filter((item) => item !== vibe) : [...current, vibe];
+      return { ...prev, vibe: next.join(', ') };
+    });
+  };
+
   const validateCurrentStep = () => {
     if (step === 1) {
       if (!formData.name.trim()) {
@@ -157,8 +178,8 @@ export default function CreateTripPage() {
         setStepError('Enter a whole-rupee budget from ₹1 to ₹10,00,000.');
         return false;
       }
-      if (!formData.vibe) {
-        setStepError('Choose your preferred travel vibe.');
+      if (!selectedVibes.length) {
+        setStepError('Select at least one preferred travel vibe.');
         return false;
       }
       if (!formData.interests.length) {
@@ -644,24 +665,32 @@ export default function CreateTripPage() {
               />
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-2">
-                  Preferred Travel Vibe
-                </label>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-[#172B4D]">
+                    Preferred Travel Vibe
+                  </label>
+                  <span className="text-[11px] text-slate-400">Select one or more</span>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {TRAVEL_VIBES.map((vibe) => (
-                    <button
-                      key={vibe}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, vibe })}
-                      className={`rounded-2xl border px-3.5 py-2.5 text-xs font-semibold text-left transition-all ${
-                        formData.vibe === vibe
-                          ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
-                          : 'border-slate-200 bg-[#F8FAFC] text-[#172B4D] hover:border-[#087E83]/40'
-                      }`}
-                    >
-                      {vibe}
-                    </button>
-                  ))}
+                  {TRAVEL_VIBES.map((vibe) => {
+                    const active = selectedVibes.includes(vibe);
+                    return (
+                      <button
+                        key={vibe}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleVibe(vibe)}
+                        className={`inline-flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold text-left transition-all ${
+                          active
+                            ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
+                            : 'border-slate-200 bg-[#F8FAFC] text-[#172B4D] hover:border-[#087E83]/40'
+                        }`}
+                      >
+                        <span>{vibe}</span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
