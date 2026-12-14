@@ -10,6 +10,8 @@ import {
   Map as MapIcon,
   CheckSquare,
   Receipt,
+  RotateCw,
+  Trash2,
 } from 'lucide-react';
 import BudgetCard from '../../components/BudgetCard';
 import MemberAvatar from '../../components/MemberAvatar';
@@ -17,16 +19,19 @@ import Button from '../../components/Button';
 import Modal from '../../components/Modal';
 import { useTrips } from '../../context/TripContext';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { calculateExpenseSplits } from '../../utils/splitCalculator';
 import { formatCurrency, formatDateRange, getTripDurationDays } from '../../utils/formatters';
-import { isValidEmail } from '../../utils/validators';
+import { isValidGmailAddress, normalizeEmail } from '../../utils/validators';
 
 export default function TripOverviewTab({ trip, onSwitchTab }) {
-  const { inviteMemberToTrip } = useTrips();
+  const { inviteMemberToTrip, removeTripInvitation, resendTripInvitation } = useTrips();
+  const { user } = useAuth();
   const { showToast } = useToast();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
+  const [workingInvitationId, setWorkingInvitationId] = useState('');
 
   const memberCount = trip.members?.length || 1;
   const totalGroupBudget = (Number(trip.budgetPerPerson) || 0) * memberCount;
@@ -34,22 +39,65 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
   const days = getTripDurationDays(trip.startDate, trip.endDate);
   const packedCount = (trip.packingList || []).filter((i) => i.packed).length;
   const totalPack = (trip.packingList || []).length;
+  const tripOwnerId = typeof trip.createdBy === 'object'
+    ? trip.createdBy?.id || trip.createdBy?._id
+    : trip.createdBy;
+  const isOrganizer = String(tripOwnerId || '') === String(user?.id || '');
 
-  const handleInviteSubmit = (e) => {
+  const handleInviteSubmit = async (e) => {
     e.preventDefault();
-    if (!email.trim() || !isValidEmail(email)) {
-      setEmailError('Please enter a valid email address.');
+    const cleanEmail = normalizeEmail(email);
+    if (!isValidGmailAddress(cleanEmail)) {
+      setEmailError('Enter a valid Gmail address ending in @gmail.com.');
       return;
     }
-    if (trip.members.some((m) => m.email.toLowerCase() === email.trim().toLowerCase())) {
-      setEmailError('This friend is already part of the trip.');
+    if (trip.members.some((m) => m.email.toLowerCase() === cleanEmail) ||
+        trip.invitations?.some((invite) => invite.email.toLowerCase() === cleanEmail)) {
+      setEmailError('This friend is already a member or has been invited.');
       return;
     }
-    inviteMemberToTrip(trip.id, email);
-    showToast(`Invitation sent to ${email.trim()}`);
-    setEmail('');
-    setEmailError('');
-    setInviteOpen(false);
+    setWorkingInvitationId('new');
+    try {
+      const invitation = await inviteMemberToTrip(trip.id, cleanEmail);
+      showToast(invitation.deliveryStatus === 'sent'
+        ? `Invitation sent to ${cleanEmail}.`
+        : `Invitation saved for ${cleanEmail}, but the email could not be delivered.`,
+      invitation.deliveryStatus === 'sent' ? 'success' : 'error');
+      setEmail('');
+      setEmailError('');
+      setInviteOpen(false);
+    } catch (error) {
+      setEmailError(error.message || 'Unable to send this invitation.');
+    } finally {
+      setWorkingInvitationId('');
+    }
+  };
+
+  const handleRemoveInvitation = async (invitation) => {
+    setWorkingInvitationId(invitation.id);
+    try {
+      await removeTripInvitation(trip.id, invitation.id);
+      showToast(`Pending invitation to ${invitation.email} removed.`, 'info');
+    } catch (error) {
+      showToast(error.message || 'Unable to remove this invitation.', 'error');
+    } finally {
+      setWorkingInvitationId('');
+    }
+  };
+
+  const handleResendInvitation = async (invitation) => {
+    setWorkingInvitationId(invitation.id);
+    try {
+      const updated = await resendTripInvitation(trip.id, invitation.id);
+      showToast(updated.deliveryStatus === 'sent'
+        ? `Invitation resent to ${invitation.email}.`
+        : `The email to ${invitation.email} could not be delivered.`,
+      updated.deliveryStatus === 'sent' ? 'success' : 'error');
+    } catch (error) {
+      showToast(error.message || 'Unable to resend this invitation.', 'error');
+    } finally {
+      setWorkingInvitationId('');
+    }
   };
 
   return (
@@ -101,14 +149,14 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
                   Everyone collaborates on voting, itineraries, and shared costs.
                 </p>
               </div>
-              <Button
+              {isOrganizer && <Button
                 size="sm"
                 variant="secondary"
                 iconLeft={<UserPlus className="h-4 w-4" />}
                 onClick={() => setInviteOpen(true)}
               >
                 Invite Friend
-              </Button>
+              </Button>}
             </div>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -141,6 +189,55 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
                 </div>
               ))}
             </div>
+
+            {isOrganizer && <div className="mt-6 border-t border-slate-100 pt-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-[#172B4D]">Invited Members</h4>
+                  <p className="mt-0.5 text-xs text-slate-500">Invitation responses for this trip.</p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">
+                  {trip.invitations?.length || 0}
+                </span>
+              </div>
+              {trip.invitations?.length ? (
+                <div className="mt-3 space-y-2">
+                  {trip.invitations.map((invitation) => (
+                    <div key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] px-3.5 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[#172B4D]">{invitation.email}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {invitation.deliveryStatus === 'failed'
+                            ? 'Email delivery failed. Try sending again.'
+                            : invitation.status === 'Pending' && new Date(invitation.expiresAt) <= new Date()
+                              ? 'Invitation expired. Send a fresh link.'
+                            : invitation.status === 'Accepted'
+                              ? 'Joined the trip.'
+                              : 'Invitation email sent; waiting for a response.'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${invitation.status === 'Accepted' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                          {invitation.status}
+                        </span>
+                        {invitation.status === 'Pending' && (invitation.deliveryStatus === 'failed' || new Date(invitation.expiresAt) <= new Date()) && (
+                          <button type="button" disabled={workingInvitationId === invitation.id} onClick={() => handleResendInvitation(invitation)} className="rounded-lg p-2 text-[#087E83] hover:bg-white disabled:opacity-50" aria-label={`Resend invitation to ${invitation.email}`} title="Resend invitation">
+                            <RotateCw className="h-4 w-4" />
+                          </button>
+                        )}
+                        {invitation.status === 'Pending' && (
+                          <button type="button" disabled={workingInvitationId === invitation.id} onClick={() => handleRemoveInvitation(invitation)} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50" aria-label={`Remove invitation to ${invitation.email}`} title="Remove pending invitation">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 rounded-xl bg-[#F8FAFC] px-3.5 py-3 text-xs text-slate-500">No invitations yet.</p>
+              )}
+            </div>}
           </div>
 
           {/* Quick Jump Modules */}
@@ -269,7 +366,7 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
         subtitle={`Add a group member to ${trip.name}`}
         size="sm"
       >
-        <form onSubmit={handleInviteSubmit} className="space-y-4">
+        <form onSubmit={handleInviteSubmit} className="space-y-4" noValidate>
           <div>
             <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
               Friend’s Email Address
@@ -281,16 +378,19 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
                 setEmail(e.target.value);
                 setEmailError('');
               }}
-              placeholder="friend@example.com"
+              placeholder="friend@gmail.com"
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
             />
+            <p className="mt-1.5 text-[11px] text-slate-500">Invitations can only be sent to Gmail addresses.</p>
             {emailError && <p className="mt-1.5 text-xs text-rose-600">{emailError}</p>}
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="ghost" onClick={() => setInviteOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Send Invite</Button>
+            <Button type="submit" disabled={workingInvitationId === 'new'}>
+              {workingInvitationId === 'new' ? 'Sending...' : 'Send Invite'}
+            </Button>
           </div>
         </form>
       </Modal>

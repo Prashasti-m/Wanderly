@@ -19,7 +19,9 @@ export default function LoginPage() {
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const destination = location.state?.from?.pathname || '/dashboard';
+  const destination = location.state?.from
+    ? `${location.state.from.pathname || '/dashboard'}${location.state.from.search || ''}${location.state.from.hash || ''}`
+    : '/dashboard';
 
   if (isLoading) {
     return (
@@ -88,6 +90,7 @@ export default function LoginPage() {
       footerText="New to Wanderly?"
       footerLinkLabel="Create an account"
       footerLinkTo="/signup"
+      footerLinkState={location.state?.from ? { from: location.state.from } : undefined}
     >
       <GoogleSignInButton
         label="Continue with Google"

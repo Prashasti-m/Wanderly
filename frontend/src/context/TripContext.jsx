@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { AVATAR_COLORS } from '../data/mockData';
 import { buildGeneratedItinerary, tripService } from '../services/tripService';
 import { useAuth } from './AuthContext';
 
@@ -139,30 +138,29 @@ export function TripProvider({ children }) {
     }
   };
 
-  const inviteMemberToTrip = (tripId, email) => {
+  const refreshTrip = async (tripId) => {
+    const trip = await tripService.getTripById(tripId);
+    setTrips((prev) => prev.map((item) => (item.id === tripId ? trip : item)));
+    return trip;
+  };
+
+  const inviteMemberToTrip = async (tripId, email) => {
     const trip = getTripById(tripId);
-    if (!trip) return;
-    const nameGuess = email
-      .split('@')[0]
-      .replace(/[._-]/g, ' ')
-      .replace(/\b\w/g, (c) => c.toUpperCase());
+    const invitation = await tripService.inviteMemberToTrip(tripId, email);
+    await refreshTrip(tripId);
+    if (trip) prependActivity('invited', email, trip.name, 'invite');
+    return invitation;
+  };
 
-    const newMember = {
-      id: `mem-${Date.now()}`,
-      name: nameGuess,
-      email: email.trim().toLowerCase(),
-      role: 'Invited',
-      avatarColor: AVATAR_COLORS[trip.members.length % AVATAR_COLORS.length],
-      budget: trip.budgetPerPerson,
-      vibe: trip.vibe,
-      interests: trip.interests.slice(0, 2),
-    };
+  const removeTripInvitation = async (tripId, invitationId) => {
+    await tripService.removeTripInvitation(tripId, invitationId);
+    return refreshTrip(tripId);
+  };
 
-    updateTrip(tripId, (t) => ({
-      ...t,
-      members: [...t.members, newMember],
-    }));
-    prependActivity('invited', email, trip.name, 'invite');
+  const resendTripInvitation = async (tripId, invitationId) => {
+    const invitation = await tripService.resendTripInvitation(tripId, invitationId);
+    await refreshTrip(tripId);
+    return invitation;
   };
 
   const voteOnPlace = (tripId, placeId, voteType) => {
@@ -356,6 +354,8 @@ export function TripProvider({ children }) {
         acceptInvitation,
         declineInvitation,
         inviteMemberToTrip,
+        removeTripInvitation,
+        resendTripInvitation,
         voteOnPlace,
         addVotingPlace,
         addExpense,

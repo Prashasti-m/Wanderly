@@ -2,6 +2,16 @@ export function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim());
 }
 
+export function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+export function isValidGmailAddress(email) {
+  const normalized = normalizeEmail(email);
+  return /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$/.test(normalized) &&
+    !normalized.includes('..');
+}
+
 export function validateLogin({ email, password }) {
   const errors = {};
   if (!email.trim()) {

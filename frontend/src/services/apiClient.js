@@ -3,7 +3,7 @@
  * - Node.js / Express.js REST API (MongoDB)
  * - Python FastAPI AI Service (CrewAI multi-agent orchestrator)
  *
- * Currently unused in mock mode; swap service methods to call apiClient when backend is ready.
+ * Shared API client for the Express/MongoDB backend.
  */
 export const API_CONFIG = {
   baseUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1',

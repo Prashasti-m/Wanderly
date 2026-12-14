@@ -122,9 +122,10 @@ const tripSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['Planning', 'Confirmed', 'Completed'],
+      enum: ['Draft', 'Planning', 'Confirmed', 'Completed'],
       default: 'Planning',
     },
+    draftExpiresAt: { type: Date, default: null },
     budgetPerPerson: {
       type: Number,
       min: [50, 'Budget per person must be at least $50.'],
@@ -185,5 +186,7 @@ const tripSchema = new mongoose.Schema(
     },
   }
 );
+
+tripSchema.index({ draftExpiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model('Trip', tripSchema);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { User, Mail, Lock, ArrowRight } from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
@@ -10,8 +10,13 @@ import { validateSignUp } from '../utils/validators';
 
 export default function SignUpPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAuthenticated, isLoading, signUp, loginWithGoogle } = useAuth();
   const { showToast, clearToasts } = useToast();
+
+  const destination = location.state?.from
+    ? `${location.state.from.pathname || '/dashboard'}${location.state.from.search || ''}${location.state.from.hash || ''}`
+    : '/dashboard';
 
   const [form, setForm] = useState({
     name: '',
@@ -32,7 +37,7 @@ export default function SignUpPage() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={destination} replace />;
   }
 
   const handleSubmit = async (e) => {
@@ -50,7 +55,7 @@ export default function SignUpPage() {
       const user = await signUp(form);
       clearToasts('error');
       showToast(`Account created! Welcome to Wanderly, ${user.name}.`);
-      navigate('/dashboard');
+      navigate(destination, { replace: true });
     } catch (error) {
       const message = error.message || 'Unable to create account. Please try again.';
       setSubmitError(message);
@@ -68,7 +73,7 @@ export default function SignUpPage() {
       const user = await loginWithGoogle(credential);
       clearToasts('error');
       showToast(`Welcome to Wanderly, ${user.name}!`);
-      navigate('/dashboard');
+      navigate(destination, { replace: true });
     } catch (error) {
       const message = error.message || 'Google Sign-In failed. Please try again.';
       setSubmitError(message);
@@ -90,6 +95,7 @@ export default function SignUpPage() {
       footerText="Already have an account?"
       footerLinkLabel="Log in"
       footerLinkTo="/login"
+      footerLinkState={location.state?.from ? { from: location.state.from } : undefined}
     >
       <GoogleSignInButton
         label="Sign up with Google"

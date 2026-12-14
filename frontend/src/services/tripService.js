@@ -102,24 +102,81 @@ export const tripService = {
 
   async getTripById(tripId) {
     const data = await request(`/trips/${tripId}`);
-    return data.trip;
+    return { ...data.trip, invitations: data.invitations || [] };
   },
 
   async createTrip(formData) {
+    if (formData.draftId) {
+      const data = await request(`/trips/${formData.draftId}/finalize`, {
+        method: 'POST',
+        body: JSON.stringify(formData),
+      });
+      return {
+        ...data.trip,
+        invitations: data.invitations || [],
+        invitationWarnings: [],
+      };
+    }
     const data = await request('/trips', {
       method: 'POST',
       body: JSON.stringify(formData),
     });
+    return {
+      ...data.trip,
+      invitations: data.invitations || [],
+      invitationWarnings: data.invitationWarnings || [],
+    };
+  },
+
+  async createTripDraft(formData) {
+    const data = await request('/trips/drafts', {
+      method: 'POST',
+      body: JSON.stringify({ ...formData, invitedEmails: [] }),
+    });
     return data.trip;
   },
 
-  getInvitations() {
-    return [];
+  async updateTripDraft(tripId, formData) {
+    const data = await request(`/trips/${tripId}/draft`, {
+      method: 'PATCH',
+      body: JSON.stringify(formData),
+    });
+    return { trip: data.trip, invitations: data.invitations || [] };
   },
 
-  saveInvitations(invites) {
-    return invites;
+  async deleteTripDraft(tripId) {
+    return request(`/trips/${tripId}/draft`, { method: 'DELETE' });
   },
+
+  async inviteMemberToTrip(tripId, email) {
+    const data = await request(`/trips/${tripId}/invitations`, {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    return data.invitation;
+  },
+
+  async removeTripInvitation(tripId, invitationId) {
+    return request(`/trips/${tripId}/invitations/${invitationId}`, { method: 'DELETE' });
+  },
+
+  async resendTripInvitation(tripId, invitationId) {
+    const data = await request(`/trips/${tripId}/invitations/${invitationId}/resend`, {
+      method: 'POST',
+    });
+    return data.invitation;
+  },
+
+  async getInvitation(token) {
+    return request(`/invitations/${encodeURIComponent(token)}`);
+  },
+
+  async acceptInvitation(token) {
+    return request(`/invitations/${encodeURIComponent(token)}/accept`, { method: 'POST' });
+  },
+
+  getInvitations() { return []; },
+  saveInvitations(invites) { return invites; },
 
   getActivities(userId) {
     if (!userId) return [];

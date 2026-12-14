@@ -1,9 +1,10 @@
 const mongoose = require('mongoose');
 const Trip = require('../models/Trip');
+const Invitation = require('../models/Invitation');
+const { createAndSendInvitation, deliverInvitation, serializeInvitation, INVITATION_TTL_MS } = require('../services/invitationService');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const AVATAR_COLORS = ['#087E83', '#49A2BD', '#F08E35', '#3B5998', '#6D597A', '#2A9D8F'];
+const GMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$/i;
 const DEFAULT_COVER_IMAGE =
   'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=1400&q=80';
 const MAX_TEXT_LENGTH = 120;
@@ -190,7 +191,7 @@ function ensureDbConnected(res) {
  * POST /api/v1/trips
  * Creates a new trip owned by req.user.
  */
-async function createTrip(req, res, next) {
+async function createTrip(req, res, next, isDraft = false) {
   try {
     const {
       name,
@@ -246,7 +247,7 @@ async function createTrip(req, res, next) {
     }
 
     let normalizedEmails = [];
-    if (invitedEmails !== undefined) {
+    if (!isDraft && invitedEmails !== undefined) {
       if (!Array.isArray(invitedEmails)) {
         return res.status(400).json({ message: 'Invited emails must be a list.' });
       }
@@ -258,8 +259,8 @@ async function createTrip(req, res, next) {
       const seen = new Set();
       for (const rawEmail of invitedEmails) {
         const cleanEmail = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
-        if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
-          return res.status(400).json({ message: 'All invited friend emails must be valid.' });
+        if (!cleanEmail || !GMAIL_REGEX.test(cleanEmail) || cleanEmail.includes('..')) {
+          return res.status(400).json({ message: 'All invited friends must have valid @gmail.com addresses.' });
         }
         if (!seen.has(cleanEmail)) {
           seen.add(cleanEmail);
@@ -303,24 +304,7 @@ async function createTrip(req, res, next) {
       interests: normalizedInterests,
     };
 
-    const invitedMembers = normalizedEmails
-      .filter((email) => email !== req.user.email)
-      .map((email, idx) => {
-        const nameGuess = email
-          .split('@')[0]
-          .replace(/[._-]/g, ' ')
-          .replace(/\b\w/g, (c) => c.toUpperCase());
-        return {
-          id: `mem-${nowSeed}-${idx}`,
-          name: nameGuess || `Friend ${idx + 1}`,
-          email,
-          role: 'Invited',
-          avatarColor: AVATAR_COLORS[(idx + 1) % AVATAR_COLORS.length],
-          budget: parsedBudget,
-          vibe: normalizedVibe,
-          interests: normalizedInterests.slice(0, 3),
-        };
-      });
+    normalizedEmails = normalizedEmails.filter((email) => email !== req.user.email.toLowerCase());
 
     const trip = await Trip.create({
       createdBy: req.user._id,
@@ -330,14 +314,15 @@ async function createTrip(req, res, next) {
       endDate: trimmedEndDate,
       expectedMembers: parsedMembers,
       invitedEmails: normalizedEmails,
-      status: 'Planning',
+      status: isDraft ? 'Draft' : 'Planning',
+      draftExpiresAt: isDraft ? new Date(Date.now() + INVITATION_TTL_MS) : null,
       budgetPerPerson: parsedBudget,
       vibe: normalizedVibe,
       interests: normalizedInterests,
       coverImage: sanitizeCoverImageUrl(coverImage, preset?.image || DEFAULT_COVER_IMAGE),
       weatherSummary: 'Pleasant seasonal weather · 18°C – 24°C · Pack layers',
       centerCoords,
-      members: [organizer, ...invitedMembers],
+      members: [organizer],
       votingPlaces: [
         {
           id: `v-${nowSeed}-1`,
@@ -415,7 +400,189 @@ async function createTrip(req, res, next) {
       }),
     });
 
-    return res.status(201).json({ trip });
+    if (isDraft) {
+      return res.status(201).json({ trip, invitations: [] });
+    }
+
+    const invitationResults = await Promise.all(normalizedEmails.map(async (email) => {
+      try {
+        const invitation = await createAndSendInvitation({ trip, organizer: req.user, email });
+        return { email, invitation };
+      } catch {
+        return { email, error: true };
+      }
+    }));
+    const invitations = [];
+    const invitationWarnings = [];
+    for (const { email, invitation, error } of invitationResults) {
+      if (error) {
+        invitationWarnings.push(`The invitation to ${email} could not be saved or delivered.`);
+      } else {
+        invitations.push(invitation);
+        if (invitation.deliveryStatus === 'failed') {
+          invitationWarnings.push(`The invitation to ${email} was saved, but the email could not be delivered.`);
+        }
+      }
+    }
+
+    return res.status(201).json({ trip, invitations, invitationWarnings });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+function createTripDraft(req, res, next) {
+  return createTrip(req, res, next, true);
+}
+
+function parseTripSettings(body, currentTrip) {
+  const name = typeof body.name === 'string' ? body.name.trim() : currentTrip.name;
+  const destination = typeof body.destination === 'string' ? body.destination.trim() : currentTrip.destination;
+  const startDate = typeof body.startDate === 'string' ? body.startDate.trim() : currentTrip.startDate;
+  const endDate = typeof body.endDate === 'string' ? body.endDate.trim() : currentTrip.endDate;
+  const memberCount = body.memberCount !== undefined ? Number(body.memberCount) : currentTrip.expectedMembers;
+  const budgetPerPerson = body.budgetPerPerson !== undefined
+    ? Number(body.budgetPerPerson)
+    : currentTrip.budgetPerPerson;
+  const vibe = typeof body.vibe === 'string' && body.vibe.trim() ? body.vibe.trim() : currentTrip.vibe;
+  const interests = body.interests !== undefined ? body.interests : currentTrip.interests;
+
+  if (!name || name.length > MAX_TEXT_LENGTH) return { error: 'Trip name is required and must be 120 characters or fewer.' };
+  if (!destination || destination.length > MAX_TEXT_LENGTH) return { error: 'Destination is required and must be 120 characters or fewer.' };
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) return { error: 'Please provide valid trip dates.' };
+  if (endDate < startDate) return { error: 'Ending date cannot be earlier than starting date.' };
+  if (!Number.isInteger(memberCount) || memberCount < 1 || memberCount > 30) {
+    return { error: 'Number of members must be between 1 and 30.' };
+  }
+  if (!Number.isFinite(budgetPerPerson) || budgetPerPerson < 50 || budgetPerPerson > MAX_BUDGET) {
+    return { error: 'Budget per person must be between $50 and $1,000,000.' };
+  }
+  if (!Array.isArray(interests)) return { error: 'Interests must be a list.' };
+  const normalizedInterests = interests
+    .filter((item) => typeof item === 'string' && item.trim())
+    .map((item) => item.trim());
+  if (normalizedInterests.length > MAX_INTERESTS) return { error: `You can select at most ${MAX_INTERESTS} interests.` };
+
+  return {
+    settings: {
+      name,
+      destination,
+      startDate,
+      endDate,
+      expectedMembers: memberCount,
+      budgetPerPerson,
+      vibe,
+      interests: normalizedInterests,
+    },
+  };
+}
+
+function applyTripSettings(trip, settings) {
+  const destinationChanged = trip.destination !== settings.destination;
+  const basicDetailsChanged = trip.name !== settings.name ||
+    destinationChanged ||
+    trip.startDate !== settings.startDate ||
+    trip.endDate !== settings.endDate;
+
+  Object.assign(trip, settings);
+  if (destinationChanged) {
+    const preset = findDestinationPreset(settings.destination);
+    trip.centerCoords = preset?.coords || [48.8566, 2.3522];
+    trip.coverImage = sanitizeCoverImageUrl(undefined, preset?.image || DEFAULT_COVER_IMAGE);
+  }
+  trip.members.forEach((member) => {
+    member.budget = trip.budgetPerPerson;
+    member.vibe = trip.vibe;
+    member.interests = trip.interests;
+  });
+  trip.itinerary = buildStarterItinerary({
+    destination: trip.destination,
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+    budgetPerPerson: trip.budgetPerPerson,
+    vibe: trip.vibe,
+    centerCoords: trip.centerCoords,
+  });
+  return basicDetailsChanged;
+}
+
+async function getOwnedDraft(req, res) {
+  if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
+    res.status(400).json({ message: 'Invalid trip ID.' });
+    return null;
+  }
+  const trip = await Trip.findById(req.params.tripId);
+  if (!trip) {
+    res.status(404).json({ message: 'Trip draft not found.' });
+    return null;
+  }
+  if (trip.createdBy.toString() !== req.user._id.toString()) {
+    res.status(403).json({ message: 'Only the trip organizer can update this draft.' });
+    return null;
+  }
+  if (trip.status !== 'Draft') {
+    res.status(409).json({ message: 'This trip has already been finalized.' });
+    return null;
+  }
+  return trip;
+}
+
+async function updateTripDraft(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await getOwnedDraft(req, res);
+    if (!trip) return undefined;
+    const parsed = parseTripSettings(req.body || {}, trip);
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+
+    const detailsChanged = applyTripSettings(trip, parsed.settings);
+    trip.draftExpiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+    await trip.save();
+
+    if (detailsChanged) {
+      const pendingInvitations = await Invitation.find({ tripId: trip._id, status: 'Pending' }).select('+tokenHash');
+      await Promise.all(pendingInvitations.map((invitation) =>
+        deliverInvitation({ invitation, trip, organizer: req.user })
+      ));
+    }
+    const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
+    return res.status(200).json({ trip, invitations });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function finalizeTripDraft(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await getOwnedDraft(req, res);
+    if (!trip) return undefined;
+    const parsed = parseTripSettings(req.body || {}, trip);
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+
+    applyTripSettings(trip, parsed.settings);
+    trip.status = 'Planning';
+    trip.draftExpiresAt = null;
+    await trip.save();
+    const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
+    return res.status(200).json({ trip, invitations });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function deleteTripDraft(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await getOwnedDraft(req, res);
+    if (!trip) return undefined;
+    const acceptedInvitation = await Invitation.exists({ tripId: trip._id, status: 'Accepted' });
+    if (acceptedInvitation) {
+      return res.status(409).json({ message: 'A friend has accepted an invitation. Finish creating the trip instead of canceling it.' });
+    }
+    await Invitation.deleteMany({ tripId: trip._id });
+    await Trip.deleteOne({ _id: trip._id });
+    return res.status(200).json({ message: 'Trip draft and pending invitations removed.' });
   } catch (error) {
     return next(error);
   }
@@ -429,7 +596,10 @@ async function getTrips(req, res, next) {
   try {
     if (!ensureDbConnected(res)) return undefined;
 
-    const trips = await Trip.find({ createdBy: req.user._id }).sort({ createdAt: -1 });
+    const trips = await Trip.find({
+      status: { $ne: 'Draft' },
+      $or: [{ createdBy: req.user._id }, { 'members.userId': req.user._id }],
+    }).sort({ createdAt: -1 });
     return res.status(200).json({ trips });
   } catch (error) {
     return next(error);
@@ -438,7 +608,7 @@ async function getTrips(req, res, next) {
 
 /**
  * GET /api/v1/trips/:id
- * Fetches a single trip owned by req.user.
+ * Fetches a single trip that req.user owns or has joined.
  */
 async function getTripById(req, res, next) {
   try {
@@ -454,11 +624,18 @@ async function getTripById(req, res, next) {
       return res.status(404).json({ message: 'Trip not found.' });
     }
 
-    if (trip.createdBy.toString() !== req.user._id.toString()) {
+    const isOrganizer = trip.createdBy.toString() === req.user._id.toString();
+    const isMember = trip.members.some(
+      (member) => member.userId?.toString() === req.user._id.toString()
+    );
+    if (!isOrganizer && !isMember) {
       return res.status(403).json({ message: 'You do not have permission to access this trip.' });
     }
 
-    return res.status(200).json({ trip });
+    const invitations = isOrganizer
+      ? (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation)
+      : [];
+    return res.status(200).json({ trip, invitations });
   } catch (error) {
     return next(error);
   }
@@ -466,6 +643,10 @@ async function getTripById(req, res, next) {
 
 module.exports = {
   createTrip,
+  createTripDraft,
+  updateTripDraft,
+  finalizeTripDraft,
+  deleteTripDraft,
   getTrips,
   getTripById,
 };
