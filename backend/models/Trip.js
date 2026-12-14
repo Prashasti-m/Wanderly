@@ -8,9 +8,12 @@ const tripMemberSchema = new mongoose.Schema(
     email: { type: String, required: true, lowercase: true, trim: true },
     role: { type: String, default: 'Member' },
     avatarColor: { type: String, default: '#087E83' },
-    budget: { type: Number, default: 1200 },
-    vibe: { type: String, default: 'Adventure' },
+    // Each member owns this preference set; an unset submission stays pending.
+    budget: { type: Number, min: 1 },
+    vibe: { type: String, default: '' },
     interests: { type: [String], default: [] },
+    preferencesSubmitted: { type: Boolean, default: false },
+    preferencesSubmittedAt: { type: Date, default: null },
   },
   { _id: false }
 );
@@ -21,11 +24,41 @@ const itineraryActivitySchema = new mongoose.Schema(
     slot: { type: String, required: true },
     title: { type: String, required: true },
     location: { type: String, default: '' },
+    description: { type: String, default: '' },
     cost: { type: Number, default: 0 },
     duration: { type: String, default: '' },
+    visitDurationMinutes: { type: Number, default: 0 },
+    travelTimeMinutes: { type: Number, default: 0 },
+    travelFrom: { type: String, default: '' },
     aiRecommended: { type: Boolean, default: false },
     image: { type: String, default: '' },
     coords: { type: [Number], default: [] },
+    sourceId: { type: String, default: '' },
+    sourceUrl: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+const foodRecommendationSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true },
+    location: { type: String, default: '' },
+    recommendation: { type: String, default: '' },
+    sourceId: { type: String, default: '' },
+    sourceUrl: { type: String, default: '' },
+    coords: { type: [Number], default: [] },
+  },
+  { _id: false }
+);
+
+const itineraryBudgetSchema = new mongoose.Schema(
+  {
+    accommodation: { type: Number, default: 0, min: 0 },
+    food: { type: Number, default: 0, min: 0 },
+    transport: { type: Number, default: 0, min: 0 },
+    activities: { type: Number, default: 0, min: 0 },
+    miscellaneous: { type: Number, default: 0, min: 0 },
+    total: { type: Number, default: 0, min: 0 },
   },
   { _id: false }
 );
@@ -37,6 +70,36 @@ const itineraryDaySchema = new mongoose.Schema(
     title: { type: String, required: true },
     aiNote: { type: String, default: '' },
     activities: { type: [itineraryActivitySchema], default: [] },
+    foodRecommendations: { type: [foodRecommendationSchema], default: [] },
+    budgetBreakdown: { type: itineraryBudgetSchema, default: () => ({}) },
+  },
+  { _id: false }
+);
+
+const itineraryVersionSchema = new mongoose.Schema(
+  {
+    version: { type: Number, required: true },
+    status: { type: String, enum: ['Preliminary', 'Group Personalized', 'Finalized'], required: true },
+    generatedAt: { type: Date, default: Date.now },
+    savedAt: { type: Date, default: Date.now },
+    reason: { type: String, default: '' },
+    preferenceMemberIds: { type: [String], default: [] },
+    preferenceMemberNames: { type: [String], default: [] },
+    preferenceMemberCount: { type: Number, default: 0 },
+    groupSize: { type: Number, default: 1 },
+    perPersonBudget: { type: Number, default: 0 },
+    totalBudget: { type: Number, default: 0 },
+    budgetBreakdown: { type: itineraryBudgetSchema, default: () => ({}) },
+    sourceAttribution: { type: String, default: 'OpenStreetMap contributors' },
+    days: { type: [itineraryDaySchema], default: [] },
+  },
+  { _id: false }
+);
+
+const tripVoteSchema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    vote: { type: String, enum: ['like', 'dislike'], required: true },
   },
   { _id: false }
 );
@@ -53,6 +116,7 @@ const votingPlaceSchema = new mongoose.Schema(
     dislikes: { type: Number, default: 0 },
     userVote: { type: String, default: null },
     coords: { type: [Number], default: [] },
+    votes: { type: [tripVoteSchema], default: [] },
   },
   { _id: false }
 );
@@ -100,6 +164,12 @@ const tripSchema = new mongoose.Schema(
       trim: true,
       maxlength: [120, 'Destination cannot exceed 120 characters.'],
     },
+    startingLocation: {
+      type: String,
+      trim: true,
+      maxlength: [120, 'Starting location cannot exceed 120 characters.'],
+      default: '',
+    },
     startDate: {
       type: String,
       required: [true, 'Starting date is required.'],
@@ -126,20 +196,18 @@ const tripSchema = new mongoose.Schema(
       default: 'Planning',
     },
     draftExpiresAt: { type: Date, default: null },
+    // Legacy group-level values remain readable for trips created before member preferences.
     budgetPerPerson: {
       type: Number,
-      min: [50, 'Budget per person must be at least $50.'],
-      max: [1000000, 'Budget per person cannot exceed $1,000,000.'],
-      default: 1500,
+      min: [1, 'Budget per person must be greater than zero.'],
+      max: [1000000, 'Budget per person cannot exceed ₹10,00,000.'],
     },
     vibe: {
       type: String,
-      default: 'Food and Culture',
       trim: true,
     },
     interests: {
       type: [String],
-      default: [],
     },
     coverImage: {
       type: String,
@@ -161,6 +229,24 @@ const tripSchema = new mongoose.Schema(
       type: [itineraryDaySchema],
       default: [],
     },
+    itineraryMeta: {
+      status: { type: String, enum: ['Preliminary', 'Group Personalized', 'Finalized'], default: 'Preliminary' },
+      generatedAt: { type: Date, default: null },
+      preferenceMemberIds: { type: [String], default: [] },
+      preferenceMemberNames: { type: [String], default: [] },
+      preferenceMemberCount: { type: Number, default: 0 },
+      groupSize: { type: Number, default: 1 },
+      perPersonBudget: { type: Number, default: 0 },
+      totalBudget: { type: Number, default: 0 },
+      budgetBreakdown: { type: itineraryBudgetSchema, default: () => ({}) },
+      priceBasis: { type: String, default: 'Estimated only; prices are not live.' },
+      sourceAttribution: { type: String, default: 'OpenStreetMap contributors' },
+      version: { type: Number, default: 0 },
+      modifiedAt: { type: Date, default: null },
+      voteCount: { type: Number, default: 0 },
+      approvedBy: { type: [String], default: [] },
+    },
+    itineraryVersions: { type: [itineraryVersionSchema], default: [] },
     votingPlaces: {
       type: [votingPlaceSchema],
       default: [],

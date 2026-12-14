@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Trip = require('../models/Trip');
 const Invitation = require('../models/Invitation');
 const { createAndSendInvitation, deliverInvitation, serializeInvitation, INVITATION_TTL_MS } = require('../services/invitationService');
+const { generateAndSaveItinerary } = require('../services/itineraryService');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const GMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$/i;
@@ -12,6 +13,27 @@ const MAX_BUDGET = 1000000;
 const MAX_INVITED_EMAILS = 30;
 const MAX_INTERESTS = 20;
 const MAX_COVER_IMAGE_LENGTH = 2048;
+const TRAVEL_VIBES = [
+  'Adventure',
+  'Relaxation',
+  'Nature',
+  'Food and Culture',
+  'Shopping',
+  'Luxury',
+  'Budget Friendly',
+];
+const TRAVEL_INTERESTS = [
+  'Street Food',
+  'Hiking & Trails',
+  'Museums & Art',
+  'Beaches & Coast',
+  'Local Markets',
+  'Nightlife',
+  'Photography',
+  'Architecture',
+  'Scenic Trains',
+  'Wellness & Spa',
+];
 
 const DESTINATION_PRESETS = [
   {
@@ -69,13 +91,6 @@ function isValidIsoDate(dateStr) {
   );
 }
 
-function getDurationDays(startDate, endDate) {
-  const start = new Date(`${startDate}T00:00:00Z`);
-  const end = new Date(`${endDate}T00:00:00Z`);
-  const diff = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
-  return Math.max(1, diff);
-}
-
 function findDestinationPreset(destination) {
   const lower = destination.toLowerCase();
   return (
@@ -85,81 +100,6 @@ function findDestinationPreset(destination) {
         lower.includes(d.country.toLowerCase())
     ) || null
   );
-}
-
-function buildStarterItinerary({ destination, startDate, endDate, budgetPerPerson, vibe, centerCoords }) {
-  const days = Math.min(5, Math.max(2, getDurationDays(startDate, endDate)));
-  const destLabel = destination.split(',')[0].trim();
-  const perDayBudget = Math.round(budgetPerPerson / days);
-  const nowSeed = Date.now();
-
-  const slotTemplates = [
-    {
-      slot: 'Morning',
-      titles: [
-        `${destLabel} Old Quarter Guided Walk & Café`,
-        'Scenic Viewpoint & Local Heritage Trail',
-        'Artisan Market & Sunrise Photo Spot',
-        'Botanical Gardens & Museum Morning',
-        'Coastal / Mountain Panorama Excursion',
-      ],
-      img: 'https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      slot: 'Afternoon',
-      titles: [
-        'Street Food Crawl & Regional Tasting',
-        'Interactive Workshop & Neighborhood Hopping',
-        'Waterfront Promenade & Hidden Gems',
-        `Group Choice Activity (${vibe})`,
-        'Local Craft Shopping & Rooftop Tea',
-      ],
-      img: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      slot: 'Evening',
-      titles: [
-        'Welcome Group Dinner & Night Market',
-        'Sunset Overlook & Live Music Lounge',
-        'Chef-Recommended Regional Feast',
-        'Twilight Riverfront Stroll & Dessert',
-        'Farewell Celebration & Trip Recap',
-      ],
-      img: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=600&q=80',
-    },
-  ];
-
-  const [year, month, day] = startDate.split('-').map(Number);
-
-  return Array.from({ length: days }, (_, idx) => {
-    const dayDate = new Date(Date.UTC(year, month - 1, day + idx));
-    const isoDate = dayDate.toISOString().slice(0, 10);
-
-    return {
-      day: idx + 1,
-      date: isoDate,
-      title: `Day ${idx + 1}: ${destLabel} ${
-        ['Highlights', 'Culture & Flavors', 'Scenic Discovery', 'Group Favorites', 'Hidden Gems'][
-          idx % 5
-        ]
-      }`,
-      aiNote: `AI Agent optimized route to match ${vibe} vibe within ~$${perDayBudget}/day target.`,
-      activities: slotTemplates.map((tpl, sIdx) => ({
-        id: `gen-${nowSeed}-${idx}-${sIdx}`,
-        slot: tpl.slot,
-        title: tpl.titles[(idx + sIdx) % tpl.titles.length],
-        location: `${destLabel} District ${idx + 1}`,
-        cost: Math.max(15, Math.round(perDayBudget * [0.22, 0.3, 0.35][sIdx])),
-        duration: ['2.5 hrs', '3 hrs', '2.5 hrs'][sIdx],
-        aiRecommended: true,
-        image: tpl.img,
-        coords: [
-          centerCoords[0] + (idx - 1) * 0.012 + sIdx * 0.006,
-          centerCoords[1] + (idx - 1) * 0.014 - sIdx * 0.005,
-        ],
-      })),
-    };
-  });
 }
 
 function sanitizeCoverImageUrl(rawUrl, fallbackUrl) {
@@ -187,6 +127,67 @@ function ensureDbConnected(res) {
   return true;
 }
 
+function hasSubmittedPreferences(member, trip) {
+  if (member.preferencesSubmitted === true) return true;
+  return Boolean(
+    trip.status !== 'Draft' &&
+      (member.userId?.toString() === trip.createdBy?.toString() || member.id === trip.createdBy?.toString()) &&
+      Number.isInteger(member.budget) &&
+      member.budget > 0 &&
+      member.vibe
+  );
+}
+
+function buildGroupPreferences(trip) {
+  const members = (trip.members || []).map((member) => {
+    const submitted = hasSubmittedPreferences(member, trip);
+    return {
+      userId: member.userId?.toString() || member.id,
+      name: member.name,
+      avatarColor: member.avatarColor,
+      budget: submitted ? member.budget : null,
+      travelVibe: submitted ? member.vibe : null,
+      interests: submitted ? member.interests || [] : [],
+      submitted,
+      submittedAt: submitted ? member.preferencesSubmittedAt || null : null,
+    };
+  });
+  const submittedMembers = members.filter((member) => member.submitted);
+  return {
+    tripId: trip._id.toString(),
+    destination: trip.destination,
+    members,
+    submittedCount: submittedMembers.length,
+    pendingCount: members.length - submittedMembers.length,
+    totalGroupBudget: submittedMembers.reduce((total, member) => total + member.budget, 0),
+  };
+}
+
+function serializeTrip(trip, currentUserId = null) {
+  const result = trip.toJSON();
+  result.members = (result.members || []).map((member, index) => {
+    const submitted = hasSubmittedPreferences(trip.members[index], trip);
+    return {
+      ...member,
+      budget: submitted ? member.budget : null,
+      vibe: submitted ? member.vibe : '',
+      interests: submitted ? member.interests || [] : [],
+      preferencesSubmitted: submitted,
+    };
+  });
+  result.votingPlaces = (result.votingPlaces || []).map((place, index) => {
+    const votes = trip.votingPlaces[index]?.votes || [];
+    return {
+      ...place,
+      userVote: currentUserId
+        ? votes.find((entry) => entry.userId?.toString() === currentUserId.toString())?.vote || null
+        : null,
+    };
+  });
+  result.groupPreferences = buildGroupPreferences(trip);
+  return result;
+}
+
 /**
  * POST /api/v1/trips
  * Creates a new trip owned by req.user.
@@ -196,6 +197,7 @@ async function createTrip(req, res, next, isDraft = false) {
     const {
       name,
       destination,
+      startingLocation,
       startDate,
       endDate,
       memberCount,
@@ -209,6 +211,7 @@ async function createTrip(req, res, next, isDraft = false) {
 
     const trimmedName = typeof name === 'string' ? name.trim() : '';
     const trimmedDestination = typeof destination === 'string' ? destination.trim() : '';
+    const trimmedStartingLocation = typeof startingLocation === 'string' ? startingLocation.trim() : '';
     const trimmedStartDate = typeof startDate === 'string' ? startDate.trim() : '';
     const trimmedEndDate = typeof endDate === 'string' ? endDate.trim() : '';
 
@@ -226,6 +229,12 @@ async function createTrip(req, res, next, isDraft = false) {
         .status(400)
         .json({ message: `Destination cannot exceed ${MAX_TEXT_LENGTH} characters.` });
     }
+    if (!trimmedStartingLocation) {
+      return res.status(400).json({ message: 'Please enter your starting location.' });
+    }
+    if (trimmedStartingLocation.length > MAX_TEXT_LENGTH) {
+      return res.status(400).json({ message: `Starting location cannot exceed ${MAX_TEXT_LENGTH} characters.` });
+    }
     if (!isValidIsoDate(trimmedStartDate) || !isValidIsoDate(trimmedEndDate)) {
       return res.status(400).json({ message: 'Please provide valid start and end dates (YYYY-MM-DD).' });
     }
@@ -239,11 +248,11 @@ async function createTrip(req, res, next, isDraft = false) {
       return res.status(400).json({ message: 'Number of members must be between 1 and 30.' });
     }
 
-    const parsedBudget = budgetPerPerson !== undefined ? Number(budgetPerPerson) : 1500;
-    if (!Number.isFinite(parsedBudget) || parsedBudget < 50 || parsedBudget > MAX_BUDGET) {
+    const parsedBudget = Number(budgetPerPerson);
+    if (!Number.isSafeInteger(parsedBudget) || parsedBudget <= 0 || parsedBudget > MAX_BUDGET) {
       return res
         .status(400)
-        .json({ message: 'Budget per person must be between $50 and $1,000,000.' });
+        .json({ message: 'Enter a whole-rupee budget greater than zero (up to ₹10,00,000).' });
     }
 
     let normalizedEmails = [];
@@ -269,8 +278,10 @@ async function createTrip(req, res, next, isDraft = false) {
       }
     }
 
-    const normalizedVibe =
-      typeof vibe === 'string' && vibe.trim() ? vibe.trim() : 'Food and Culture';
+    const normalizedVibe = typeof vibe === 'string' && vibe.trim() ? vibe.trim() : 'Food and Culture';
+    if (!TRAVEL_VIBES.includes(normalizedVibe)) {
+      return res.status(400).json({ message: 'Choose a valid travel vibe.' });
+    }
     if (interests !== undefined && !Array.isArray(interests)) {
       return res.status(400).json({ message: 'Interests must be a list.' });
     }
@@ -283,6 +294,12 @@ async function createTrip(req, res, next, isDraft = false) {
       return res
         .status(400)
         .json({ message: `You can select at most ${MAX_INTERESTS} interests.` });
+    }
+    if (normalizedInterests.some((interest) => !TRAVEL_INTERESTS.includes(interest))) {
+      return res.status(400).json({ message: 'Choose valid travel interests.' });
+    }
+    if (!isDraft && normalizedInterests.length === 0) {
+      return res.status(400).json({ message: 'Select at least one travel interest.' });
     }
 
     if (!ensureDbConnected(res)) return undefined;
@@ -299,26 +316,29 @@ async function createTrip(req, res, next, isDraft = false) {
       email: req.user.email,
       role: 'Organizer',
       avatarColor: req.user.avatarColor || '#087E83',
-      budget: parsedBudget,
-      vibe: normalizedVibe,
-      interests: normalizedInterests,
+      budget: isDraft ? undefined : parsedBudget,
+      vibe: isDraft ? '' : normalizedVibe,
+      interests: isDraft ? [] : normalizedInterests,
+      preferencesSubmitted: !isDraft,
+      preferencesSubmittedAt: isDraft ? null : new Date(),
     };
 
     normalizedEmails = normalizedEmails.filter((email) => email !== req.user.email.toLowerCase());
 
-    const trip = await Trip.create({
+    let trip = await Trip.create({
       createdBy: req.user._id,
       name: trimmedName,
       destination: trimmedDestination,
+      startingLocation: trimmedStartingLocation,
       startDate: trimmedStartDate,
       endDate: trimmedEndDate,
       expectedMembers: parsedMembers,
       invitedEmails: normalizedEmails,
       status: isDraft ? 'Draft' : 'Planning',
+      budgetPerPerson: isDraft ? undefined : parsedBudget,
+      vibe: isDraft ? undefined : normalizedVibe,
+      interests: isDraft ? [] : normalizedInterests,
       draftExpiresAt: isDraft ? new Date(Date.now() + INVITATION_TTL_MS) : null,
-      budgetPerPerson: parsedBudget,
-      vibe: normalizedVibe,
-      interests: normalizedInterests,
       coverImage: sanitizeCoverImageUrl(coverImage, preset?.image || DEFAULT_COVER_IMAGE),
       weatherSummary: 'Pleasant seasonal weather · 18°C – 24°C · Pack layers',
       centerCoords,
@@ -329,7 +349,7 @@ async function createTrip(req, res, next, isDraft = false) {
           name: `${destShort} Historic Walking & Food Tour`,
           category: 'Food & Culture',
           description: `Curated small-group tasting walk through ${destShort}'s iconic culinary quarters.`,
-          estimatedCost: 48,
+          estimatedCost: 4800,
           image:
             'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=700&q=80',
           likes: 2,
@@ -342,7 +362,7 @@ async function createTrip(req, res, next, isDraft = false) {
           name: `${destShort} Panoramic Sunset Overlook`,
           category: 'Nature & Views',
           description: 'Golden-hour viewpoint popular for group photos and relaxed evening drinks.',
-          estimatedCost: 20,
+          estimatedCost: 2000,
           image:
             'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=700&q=80',
           likes: 1,
@@ -390,18 +410,21 @@ async function createTrip(req, res, next, isDraft = false) {
           packed: false,
         },
       ],
-      itinerary: buildStarterItinerary({
-        destination: trimmedDestination,
-        startDate: trimmedStartDate,
-        endDate: trimmedEndDate,
-        budgetPerPerson: parsedBudget,
-        vibe: normalizedVibe,
-        centerCoords,
-      }),
+      itinerary: [],
     });
 
     if (isDraft) {
-      return res.status(201).json({ trip, invitations: [] });
+      return res.status(201).json({ trip: serializeTrip(trip), invitations: [] });
+    }
+
+    let itineraryWarning = '';
+    try {
+      await generateAndSaveItinerary(trip, { mode: 'preliminary' });
+    } catch (error) {
+      const persistedTrip = await Trip.findById(trip._id);
+      if (persistedTrip) trip = persistedTrip;
+      itineraryWarning = error.message || 'The preliminary itinerary could not be generated. You can retry from the itinerary tab.';
+      console.error(`[Itinerary] Preliminary generation failed (${error.code || error.statusCode || 'ERROR'}).`);
     }
 
     const invitationResults = await Promise.all(normalizedEmails.map(async (email) => {
@@ -425,7 +448,7 @@ async function createTrip(req, res, next, isDraft = false) {
       }
     }
 
-    return res.status(201).json({ trip, invitations, invitationWarnings });
+    return res.status(201).json({ trip: serializeTrip(trip, req.user._id), invitations, invitationWarnings, itineraryWarning });
   } catch (error) {
     return next(error);
   }
@@ -438,6 +461,9 @@ function createTripDraft(req, res, next) {
 function parseTripSettings(body, currentTrip) {
   const name = typeof body.name === 'string' ? body.name.trim() : currentTrip.name;
   const destination = typeof body.destination === 'string' ? body.destination.trim() : currentTrip.destination;
+  const startingLocation = typeof body.startingLocation === 'string'
+    ? body.startingLocation.trim()
+    : currentTrip.startingLocation;
   const startDate = typeof body.startDate === 'string' ? body.startDate.trim() : currentTrip.startDate;
   const endDate = typeof body.endDate === 'string' ? body.endDate.trim() : currentTrip.endDate;
   const memberCount = body.memberCount !== undefined ? Number(body.memberCount) : currentTrip.expectedMembers;
@@ -449,60 +475,73 @@ function parseTripSettings(body, currentTrip) {
 
   if (!name || name.length > MAX_TEXT_LENGTH) return { error: 'Trip name is required and must be 120 characters or fewer.' };
   if (!destination || destination.length > MAX_TEXT_LENGTH) return { error: 'Destination is required and must be 120 characters or fewer.' };
+  if (!startingLocation || startingLocation.length > MAX_TEXT_LENGTH) return { error: 'Starting location is required and must be 120 characters or fewer.' };
   if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) return { error: 'Please provide valid trip dates.' };
   if (endDate < startDate) return { error: 'Ending date cannot be earlier than starting date.' };
   if (!Number.isInteger(memberCount) || memberCount < 1 || memberCount > 30) {
     return { error: 'Number of members must be between 1 and 30.' };
   }
-  if (!Number.isFinite(budgetPerPerson) || budgetPerPerson < 50 || budgetPerPerson > MAX_BUDGET) {
-    return { error: 'Budget per person must be between $50 and $1,000,000.' };
+  if (!Number.isSafeInteger(budgetPerPerson) || budgetPerPerson <= 0 || budgetPerPerson > MAX_BUDGET) {
+    return { error: 'Enter a whole-rupee budget greater than zero (up to ₹10,00,000).' };
   }
   if (!Array.isArray(interests)) return { error: 'Interests must be a list.' };
   const normalizedInterests = interests
     .filter((item) => typeof item === 'string' && item.trim())
     .map((item) => item.trim());
+  if (normalizedInterests.length === 0) return { error: 'Select at least one travel interest.' };
   if (normalizedInterests.length > MAX_INTERESTS) return { error: `You can select at most ${MAX_INTERESTS} interests.` };
+  if (normalizedInterests.some((interest) => !TRAVEL_INTERESTS.includes(interest))) {
+    return { error: 'Choose valid travel interests.' };
+  }
+  const normalizedVibe = typeof vibe === 'string' && vibe.trim() ? vibe.trim() : '';
+  if (!TRAVEL_VIBES.includes(normalizedVibe)) return { error: 'Choose a valid travel vibe.' };
 
   return {
     settings: {
       name,
       destination,
+      startingLocation,
       startDate,
       endDate,
       expectedMembers: memberCount,
       budgetPerPerson,
-      vibe,
+      vibe: normalizedVibe,
       interests: normalizedInterests,
     },
   };
 }
 
-function applyTripSettings(trip, settings) {
+function applyTripSettings(trip, settings, submitCreatorPreferences = false) {
   const destinationChanged = trip.destination !== settings.destination;
   const basicDetailsChanged = trip.name !== settings.name ||
     destinationChanged ||
+    trip.startingLocation !== settings.startingLocation ||
     trip.startDate !== settings.startDate ||
     trip.endDate !== settings.endDate;
 
-  Object.assign(trip, settings);
+  trip.name = settings.name;
+  trip.destination = settings.destination;
+  trip.startingLocation = settings.startingLocation;
+  trip.startDate = settings.startDate;
+  trip.endDate = settings.endDate;
+  trip.expectedMembers = settings.expectedMembers;
   if (destinationChanged) {
     const preset = findDestinationPreset(settings.destination);
     trip.centerCoords = preset?.coords || [48.8566, 2.3522];
     trip.coverImage = sanitizeCoverImageUrl(undefined, preset?.image || DEFAULT_COVER_IMAGE);
   }
-  trip.members.forEach((member) => {
-    member.budget = trip.budgetPerPerson;
-    member.vibe = trip.vibe;
-    member.interests = trip.interests;
-  });
-  trip.itinerary = buildStarterItinerary({
-    destination: trip.destination,
-    startDate: trip.startDate,
-    endDate: trip.endDate,
-    budgetPerPerson: trip.budgetPerPerson,
-    vibe: trip.vibe,
-    centerCoords: trip.centerCoords,
-  });
+  if (submitCreatorPreferences) {
+    const creatorMember = trip.members.find(
+      (member) => member.userId?.toString() === trip.createdBy.toString() || member.id === trip.createdBy.toString()
+    );
+    if (creatorMember) {
+      creatorMember.budget = settings.budgetPerPerson;
+      creatorMember.vibe = settings.vibe;
+      creatorMember.interests = settings.interests;
+      creatorMember.preferencesSubmitted = true;
+      creatorMember.preferencesSubmittedAt = new Date();
+    }
+  }
   return basicDetailsChanged;
 }
 
@@ -546,7 +585,7 @@ async function updateTripDraft(req, res, next) {
       ));
     }
     const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
-    return res.status(200).json({ trip, invitations });
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations });
   } catch (error) {
     return next(error);
   }
@@ -555,17 +594,26 @@ async function updateTripDraft(req, res, next) {
 async function finalizeTripDraft(req, res, next) {
   try {
     if (!ensureDbConnected(res)) return undefined;
-    const trip = await getOwnedDraft(req, res);
+    let trip = await getOwnedDraft(req, res);
     if (!trip) return undefined;
     const parsed = parseTripSettings(req.body || {}, trip);
     if (parsed.error) return res.status(400).json({ message: parsed.error });
 
-    applyTripSettings(trip, parsed.settings);
+    applyTripSettings(trip, parsed.settings, true);
     trip.status = 'Planning';
     trip.draftExpiresAt = null;
     await trip.save();
+    let itineraryWarning = '';
+    try {
+      await generateAndSaveItinerary(trip, { mode: 'preliminary' });
+    } catch (error) {
+      const persistedTrip = await Trip.findById(trip._id);
+      if (persistedTrip) trip = persistedTrip;
+      itineraryWarning = error.message || 'The preliminary itinerary could not be generated. You can retry from the itinerary tab.';
+      console.error(`[Itinerary] Draft finalization generation failed (${error.code || error.statusCode || 'ERROR'}).`);
+    }
     const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
-    return res.status(200).json({ trip, invitations });
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning });
   } catch (error) {
     return next(error);
   }
@@ -598,9 +646,13 @@ async function getTrips(req, res, next) {
 
     const trips = await Trip.find({
       status: { $ne: 'Draft' },
-      $or: [{ createdBy: req.user._id }, { 'members.userId': req.user._id }],
+      $or: [
+        { createdBy: req.user._id },
+        { 'members.userId': req.user._id },
+        { 'members.id': req.user._id.toString() },
+      ],
     }).sort({ createdAt: -1 });
-    return res.status(200).json({ trips });
+    return res.status(200).json({ trips: trips.map((trip) => serializeTrip(trip, req.user._id)) });
   } catch (error) {
     return next(error);
   }
@@ -626,7 +678,7 @@ async function getTripById(req, res, next) {
 
     const isOrganizer = trip.createdBy.toString() === req.user._id.toString();
     const isMember = trip.members.some(
-      (member) => member.userId?.toString() === req.user._id.toString()
+      (member) => member.userId?.toString() === req.user._id.toString() || member.id === req.user._id.toString()
     );
     if (!isOrganizer && !isMember) {
       return res.status(403).json({ message: 'You do not have permission to access this trip.' });
@@ -635,7 +687,106 @@ async function getTripById(req, res, next) {
     const invitations = isOrganizer
       ? (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation)
       : [];
-    return res.status(200).json({ trip, invitations });
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getTripPreferences(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await Trip.findById(tripId);
+    if (!trip) return res.status(404).json({ message: 'Trip not found.' });
+    const isMember = trip.members.some(
+      (member) => member.userId?.toString() === req.user._id.toString() || member.id === req.user._id.toString()
+    );
+    if (!isMember) {
+      return res.status(403).json({ message: 'Only trip members can view group preferences.' });
+    }
+    return res.status(200).json({ preferences: buildGroupPreferences(trip) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function saveTripPreferences(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+
+    const rawBudget = req.body?.budget;
+    const budget = Number(rawBudget);
+    if (
+      rawBudget === '' ||
+      rawBudget === null ||
+      rawBudget === undefined ||
+      !Number.isSafeInteger(budget) ||
+      budget <= 0 ||
+      budget > MAX_BUDGET
+    ) {
+      return res.status(400).json({ message: 'Enter a whole-rupee budget greater than zero (up to ₹10,00,000).' });
+    }
+
+    const vibe = typeof req.body?.vibe === 'string' ? req.body.vibe.trim() : '';
+    if (!TRAVEL_VIBES.includes(vibe)) {
+      return res.status(400).json({ message: 'Choose a valid travel vibe.' });
+    }
+    if (!Array.isArray(req.body?.interests)) {
+      return res.status(400).json({ message: 'Select at least one travel interest.' });
+    }
+    const interests = [...new Set(req.body.interests
+      .filter((item) => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean))];
+    if (!interests.length || interests.length > MAX_INTERESTS ||
+        interests.some((interest) => !TRAVEL_INTERESTS.includes(interest))) {
+      return res.status(400).json({ message: 'Choose one or more valid travel interests.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const submittedAt = new Date();
+    const trip = await Trip.findOneAndUpdate(
+      {
+        _id: tripId,
+        members: {
+          $elemMatch: {
+            $or: [
+              { userId: req.user._id },
+              { id: req.user._id.toString() },
+            ],
+          },
+        },
+      },
+      {
+        $set: {
+          'members.$.userId': req.user._id,
+          'members.$.id': req.user._id.toString(),
+          'members.$.budget': budget,
+          'members.$.vibe': vibe,
+          'members.$.interests': interests,
+          'members.$.preferencesSubmitted': true,
+          'members.$.preferencesSubmittedAt': submittedAt,
+        },
+      },
+      { new: true, runValidators: true }
+    );
+    if (!trip) {
+      const exists = await Trip.exists({ _id: tripId });
+      if (!exists) return res.status(404).json({ message: 'Trip not found.' });
+      return res.status(403).json({ message: 'Only trip members can submit or update preferences.' });
+    }
+    return res.status(200).json({
+      trip: serializeTrip(trip, req.user._id),
+      preferences: buildGroupPreferences(trip),
+    });
   } catch (error) {
     return next(error);
   }
@@ -649,4 +800,6 @@ module.exports = {
   deleteTripDraft,
   getTrips,
   getTripById,
+  getTripPreferences,
+  saveTripPreferences,
 };

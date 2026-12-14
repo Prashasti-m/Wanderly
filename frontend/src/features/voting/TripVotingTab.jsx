@@ -13,11 +13,13 @@ export default function TripVotingTab({ trip }) {
   const { showToast } = useToast();
   const [modalOpen, setModalOpen] = useState(false);
   const [sortByTop, setSortByTop] = useState(true);
+  const [workingVoteId, setWorkingVoteId] = useState('');
+  const [savingSuggestion, setSavingSuggestion] = useState(false);
   const [form, setForm] = useState({
     name: '',
     category: 'Food & Culture',
     description: '',
-    estimatedCost: '35',
+    estimatedCost: '3500',
   });
   const [error, setError] = useState('');
 
@@ -28,17 +30,39 @@ export default function TripVotingTab({ trip }) {
 
   const topWinner = places[0];
 
-  const handleSuggest = (e) => {
+  const handleSuggest = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || !form.description.trim()) {
       setError('Please enter both a place name and short description.');
       return;
     }
-    addVotingPlace(trip.id, form);
-    showToast(`Added "${form.name.trim()}" to group voting!`);
-    setForm({ name: '', category: 'Food & Culture', description: '', estimatedCost: '35' });
-    setError('');
-    setModalOpen(false);
+    if (!Number.isSafeInteger(Number(form.estimatedCost)) || Number(form.estimatedCost) < 0) {
+      setError('Enter an estimated cost as a whole-rupee amount.');
+      return;
+    }
+    setSavingSuggestion(true);
+    try {
+      await addVotingPlace(trip.id, form);
+      showToast(`Added "${form.name.trim()}" to group voting!`);
+      setForm({ name: '', category: 'Food & Culture', description: '', estimatedCost: '3500' });
+      setError('');
+      setModalOpen(false);
+    } catch (suggestError) {
+      setError(suggestError.message || 'Unable to add this suggestion.');
+    } finally {
+      setSavingSuggestion(false);
+    }
+  };
+
+  const handleVote = async (place, vote) => {
+    setWorkingVoteId(place.id);
+    try {
+      await voteOnPlace(trip.id, place.id, vote);
+    } catch (voteError) {
+      showToast(voteError.message || 'Unable to save your vote.', 'error');
+    } finally {
+      setWorkingVoteId('');
+    }
   };
 
   return (
@@ -161,7 +185,8 @@ export default function TripVotingTab({ trip }) {
                   <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                     <button
                       type="button"
-                      onClick={() => voteOnPlace(trip.id, place.id, 'like')}
+                      disabled={workingVoteId === place.id}
+                      onClick={() => handleVote(place, 'like')}
                       className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all ${
                         place.userVote === 'like'
                           ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
@@ -173,7 +198,8 @@ export default function TripVotingTab({ trip }) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => voteOnPlace(trip.id, place.id, 'dislike')}
+                      disabled={workingVoteId === place.id}
+                      onClick={() => handleVote(place, 'dislike')}
                       className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all ${
                         place.userVote === 'dislike'
                           ? 'border-rose-500 bg-rose-500 text-white shadow-sm'
@@ -230,11 +256,12 @@ export default function TripVotingTab({ trip }) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#172B4D] mb-1">
-                Estimated Cost ($)
+                Estimated Cost (₹)
               </label>
               <input
                 type="number"
                 min="0"
+                step="1"
                 value={form.estimatedCost}
                 onChange={(e) => setForm({ ...form, estimatedCost: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
@@ -264,7 +291,7 @@ export default function TripVotingTab({ trip }) {
             <Button variant="ghost" onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Add Suggestion</Button>
+            <Button type="submit" disabled={savingSuggestion}>{savingSuggestion ? 'Saving...' : 'Add Suggestion'}</Button>
           </div>
         </form>
       </Modal>

@@ -53,7 +53,12 @@ export default function InvitationAcceptPage() {
     try {
       const result = await tripService.acceptInvitation(token);
       showToast(result.alreadyAccepted ? 'You have already joined this trip.' : 'You joined the trip!');
-      navigate(`/trips/${result.tripId}`, { replace: true });
+      navigate(
+        result.preferencesSubmitted
+          ? `/trips/${result.tripId}`
+          : `/trips/${result.tripId}/preferences`,
+        { replace: true }
+      );
     } catch (acceptError) {
       setError(acceptError.message || 'Unable to accept this invitation.');
     } finally {
@@ -112,7 +117,16 @@ export default function InvitationAcceptPage() {
               </div>
               <div className="mt-6">
                 {invitation.invitation.status === 'Accepted' ? (
-                  <Button className="w-full" onClick={() => navigate(`/trips/${invitation.trip.id}`)}>Open Trip</Button>
+                  <Button
+                    className="w-full"
+                    onClick={() => navigate(
+                      invitation.invitation.preferencesSubmitted
+                        ? `/trips/${invitation.trip.id}`
+                        : `/trips/${invitation.trip.id}/preferences`
+                    )}
+                  >
+                    {invitation.invitation.preferencesSubmitted ? 'Open Trip' : 'Add Your Preferences'}
+                  </Button>
                 ) : (
                   <Button className="w-full" disabled={isAccepting} onClick={handleAccept}>
                     {isAccepting ? 'Joining...' : 'Accept Invitation'}

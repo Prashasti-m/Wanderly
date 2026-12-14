@@ -127,9 +127,9 @@ export default function LandingPage() {
                   <div className="rounded-2xl bg-[#F8FAFC] p-3.5">
                     <p className="text-[11px] text-slate-500">Group Budget</p>
                     <p className="mt-0.5 font-display text-xl font-extrabold text-[#172B4D]">
-                      $6,600
+                      ₹32,000
                     </p>
-                    <p className="text-[11px] text-[#087E83] font-semibold">$1,650 / person</p>
+                    <p className="text-[11px] text-[#087E83] font-semibold">₹8,000 / person</p>
                   </div>
                   <div className="rounded-2xl bg-[#FFF6ED] p-3.5">
                     <p className="text-[11px] text-slate-500">Top Voted Spot</p>
@@ -149,11 +149,11 @@ export default function LandingPage() {
                   </div>
                   <div className="mt-2.5 flex items-center justify-between text-xs text-[#172B4D]">
                     <span>Liam → Jordan (Machiya Stay)</span>
-                    <span className="font-bold text-[#087E83]">$185</span>
+                    <span className="font-bold text-[#087E83]">₹1,850</span>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-xs text-[#172B4D]">
                     <span>Maya → Chloe (Tea Ceremony)</span>
-                    <span className="font-bold text-[#087E83]">$42</span>
+                    <span className="font-bold text-[#087E83]">₹420</span>
                   </div>
                 </div>
               </div>

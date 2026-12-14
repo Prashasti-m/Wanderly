@@ -29,6 +29,7 @@ import { useTrips } from '../../context/TripContext';
 import { useToast } from '../../context/ToastContext';
 import { calculateExpenseSplits } from '../../utils/splitCalculator';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { getGroupPreferences } from '../../utils/preferences';
 
 const CHART_COLORS = ['#087E83', '#65B9D2', '#FFAA5C', '#172B4D', '#2A9D8F', '#8E9AAF'];
 
@@ -53,7 +54,8 @@ export default function TripExpensesTab({ trip }) {
   );
 
   const memberCount = Math.max(1, trip.members.length);
-  const totalGroupBudget = (Number(trip.budgetPerPerson) || 0) * memberCount;
+  const groupPreferences = getGroupPreferences(trip);
+  const totalGroupBudget = groupPreferences.totalGroupBudget;
   const remainingBudget = totalGroupBudget - totalSpent;
 
   const categoryData = useMemo(() => {
@@ -81,8 +83,8 @@ export default function TripExpensesTab({ trip }) {
       setError('Please enter an expense description.');
       return;
     }
-    if (!numericAmount || numericAmount <= 0) {
-      setError('Enter a valid amount greater than 0.');
+    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0) {
+      setError('Enter a whole-rupee amount greater than 0.');
       return;
     }
     if (!form.paidById) {
@@ -142,7 +144,7 @@ export default function TripExpensesTab({ trip }) {
         <BudgetCard
           label="Total Group Budget"
           value={formatCurrency(totalGroupBudget)}
-          subtext={`${formatCurrency(trip.budgetPerPerson)} individual target`}
+          subtext={`${groupPreferences.submittedCount}/${memberCount} individual budgets submitted`}
           icon={Wallet}
           tone="teal"
         />
@@ -287,7 +289,7 @@ export default function TripExpensesTab({ trip }) {
                     tick={{ fontSize: 11, fill: '#64748B' }}
                     axisLine={false}
                     tickLine={false}
-                    tickFormatter={(v) => `$${v}`}
+                    tickFormatter={(value) => formatCurrency(value)}
                   />
                   <Tooltip
                     formatter={(val) => [formatCurrency(val), 'Spent']}
@@ -409,17 +411,17 @@ export default function TripExpensesTab({ trip }) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Amount ($)</label>
+              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Amount (₹)</label>
               <input
                 type="number"
                 min="1"
-                step="0.01"
+                step="1"
                 value={form.amount}
                 onChange={(e) => {
                   setForm({ ...form, amount: e.target.value });
                   setError('');
                 }}
-                placeholder="120"
+                placeholder="1200"
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
               />
             </div>

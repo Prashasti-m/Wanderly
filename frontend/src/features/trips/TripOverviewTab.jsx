@@ -23,6 +23,7 @@ import { useAuth } from '../../context/AuthContext';
 import { calculateExpenseSplits } from '../../utils/splitCalculator';
 import { formatCurrency, formatDateRange, getTripDurationDays } from '../../utils/formatters';
 import { isValidGmailAddress, normalizeEmail } from '../../utils/validators';
+import { getGroupPreferences } from '../../utils/preferences';
 
 export default function TripOverviewTab({ trip, onSwitchTab }) {
   const { inviteMemberToTrip, removeTripInvitation, resendTripInvitation } = useTrips();
@@ -34,7 +35,8 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
   const [workingInvitationId, setWorkingInvitationId] = useState('');
 
   const memberCount = trip.members?.length || 1;
-  const totalGroupBudget = (Number(trip.budgetPerPerson) || 0) * memberCount;
+  const groupPreferences = getGroupPreferences(trip);
+  const totalGroupBudget = groupPreferences.totalGroupBudget;
   const { totalSpent } = calculateExpenseSplits(trip.members, trip.expenses);
   const days = getTripDurationDays(trip.startDate, trip.endDate);
   const packedCount = (trip.packingList || []).filter((i) => i.packed).length;
@@ -107,7 +109,7 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
         <BudgetCard
           label="Total Group Budget"
           value={formatCurrency(totalGroupBudget)}
-          subtext={`${formatCurrency(trip.budgetPerPerson)} × ${memberCount} travelers`}
+          subtext={`Combined submitted budgets · ${groupPreferences.submittedCount}/${memberCount} submitted`}
           icon={Wallet}
           tone="teal"
         />
@@ -163,7 +165,7 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
               {trip.members.map((member) => (
                 <div
                   key={member.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3.5"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3.5"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <MemberAvatar name={member.name} color={member.avatarColor} size="md" />
@@ -172,20 +174,39 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
                       <p className="truncate text-xs text-slate-500">{member.email}</p>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
+                  <div className="shrink-0 text-right">
                     <span
-                      className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        member.role === 'Organizer'
-                          ? 'bg-[#087E83]/15 text-[#087E83]'
-                          : 'bg-white text-slate-600 border border-slate-200'
+                      className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                        member.preferencesSubmitted
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-700'
                       }`}
                     >
-                      {member.role}
+                      {member.preferencesSubmitted ? 'Preferences submitted' : 'Preferences pending'}
                     </span>
-                    <p className="mt-1 text-[11px] font-medium text-slate-500">
-                      Budget: {formatCurrency(member.budget || trip.budgetPerPerson)}
-                    </p>
+                    {member.preferencesSubmitted && (
+                      <p className="mt-1 text-[11px] font-semibold text-[#087E83]">
+                        {formatCurrency(member.budget)}
+                      </p>
+                    )}
                   </div>
+                  {member.preferencesSubmitted && (
+                    <div className="basis-full border-t border-slate-200/70 pt-2.5 text-xs text-slate-600 sm:ml-12">
+                      <p>
+                        <span className="font-semibold text-[#172B4D]">Vibe:</span> {member.vibe}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {(member.interests || []).map((interest) => (
+                          <span
+                            key={interest}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px]"
+                          >
+                            {interest}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -303,7 +324,7 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
           </div>
         </div>
 
-        {/* Right: Trip Vibe & Weather Summary */}
+        {/* Right: Group Preferences & Weather Summary */}
         <div className="space-y-6">
           <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
             <div className="flex items-center gap-2.5 text-[#087E83]">
@@ -316,29 +337,13 @@ export default function TripOverviewTab({ trip, onSwitchTab }) {
               {trip.weatherSummary || 'Mild seasonal weather · Check forecast closer to departure'}
             </p>
 
-            <div className="mt-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Primary Group Vibe
+            <div className="mt-5 rounded-2xl border border-[#087E83]/10 bg-[#F0F9FC] p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Group Preferences</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-[#172B4D]">
+                {groupPreferences.submittedCount}/{memberCount} completed
               </p>
-              <span className="mt-2 inline-flex items-center rounded-full bg-[#087E83]/10 px-3.5 py-1.5 text-xs font-bold text-[#087E83]">
-                {trip.vibe}
-              </span>
-            </div>
-
-            <div className="mt-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Shared Interests
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {(trip.interests || []).map((interest) => (
-                  <span
-                    key={interest}
-                    className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-2.5 py-1 text-xs font-medium text-[#42526E]"
-                  >
-                    {interest}
-                  </span>
-                ))}
-              </div>
+              <p className="mt-1 text-xs text-slate-600">Combined submitted budgets: {formatCurrency(totalGroupBudget)}</p>
+              {onSwitchTab && <button type="button" onClick={() => onSwitchTab('preferences')} className="mt-3 text-xs font-bold text-[#087E83] hover:underline">View each member&apos;s preferences</button>}
             </div>
           </div>
 

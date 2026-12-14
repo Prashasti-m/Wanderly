@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { buildGeneratedItinerary, tripService } from '../services/tripService';
+import { tripService } from '../services/tripService';
 import { useAuth } from './AuthContext';
+import { formatCurrency } from '../utils/formatters';
 
 const TripContext = createContext(null);
 
@@ -163,65 +164,31 @@ export function TripProvider({ children }) {
     return invitation;
   };
 
-  const voteOnPlace = (tripId, placeId, voteType) => {
+  const voteOnPlace = async (tripId, placeId, voteType) => {
     const trip = getTripById(tripId);
     if (!trip) return;
-
-    updateTrip(tripId, (t) => ({
-      ...t,
-      votingPlaces: t.votingPlaces.map((place) => {
-        if (place.id !== placeId) return place;
-        let { likes, dislikes, userVote } = place;
-
-        if (userVote === voteType) {
-          if (voteType === 'like') likes = Math.max(0, likes - 1);
-          if (voteType === 'dislike') dislikes = Math.max(0, dislikes - 1);
-          userVote = null;
-        } else {
-          if (userVote === 'like') likes = Math.max(0, likes - 1);
-          if (userVote === 'dislike') dislikes = Math.max(0, dislikes - 1);
-          if (voteType === 'like') likes += 1;
-          if (voteType === 'dislike') dislikes += 1;
-          userVote = voteType;
-        }
-
-        return { ...place, likes, dislikes, userVote };
-      }),
-    }));
-
     const place = trip.votingPlaces.find((p) => p.id === placeId);
+    if (!place) return;
+    const vote = place.userVote === voteType ? null : voteType;
+    const updatedTrip = await tripService.voteOnPlace(tripId, placeId, vote);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
     if (place) {
       prependActivity(`voted on`, place.name, trip.name, 'vote');
     }
   };
 
-  const addVotingPlace = (tripId, placePayload) => {
+  const addVotingPlace = async (tripId, placePayload) => {
     const trip = getTripById(tripId);
     if (!trip) return;
-    const base = trip.centerCoords || [35.0116, 135.7681];
-    const newPlace = {
-      id: `vote-${Date.now()}`,
+    const updatedTrip = await tripService.addVotingPlace(tripId, {
       name: placePayload.name.trim(),
       category: placePayload.category || 'Activity',
       description: placePayload.description.trim(),
       estimatedCost: Number(placePayload.estimatedCost) || 0,
-      image:
-        placePayload.image ||
-        'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=700&q=80',
-      likes: 1,
-      dislikes: 0,
-      userVote: 'like',
-      coords: [
-        base[0] + (Math.random() - 0.5) * 0.03,
-        base[1] + (Math.random() - 0.5) * 0.03,
-      ],
-    };
-
-    updateTrip(tripId, (t) => ({
-      ...t,
-      votingPlaces: [newPlace, ...t.votingPlaces],
-    }));
-    prependActivity('suggested a place:', newPlace.name, trip.name, 'vote');
+    });
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    prependActivity('suggested a place:', placePayload.name.trim(), trip.name, 'vote');
+    return updatedTrip;
   };
 
   const addExpense = (tripId, expensePayload) => {
@@ -246,7 +213,7 @@ export function TripProvider({ children }) {
       expenses: [newExpense, ...t.expenses],
     }));
     prependActivity(
-      `added $${newExpense.amount} expense for`,
+      `added ${formatCurrency(newExpense.amount)} expense for`,
       newExpense.title,
       trip.name,
       'expense'
@@ -260,43 +227,35 @@ export function TripProvider({ children }) {
     }));
   };
 
-  const regenerateItinerary = (tripId) => {
+  const regenerateItinerary = async (tripId, options = {}) => {
+    const updatedTrip = await tripService.generateItinerary(tripId, options);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
     const trip = getTripById(tripId);
-    if (!trip) return;
-    const generated = buildGeneratedItinerary(trip);
-    updateTrip(tripId, { itinerary: generated });
-    prependActivity('generated AI itinerary for', trip.name, trip.name, 'itinerary');
+    if (trip) prependActivity('generated a group itinerary for', trip.name, trip.name, 'itinerary');
+    return updatedTrip;
   };
 
-  const addItineraryActivity = (tripId, dayNumber, activityPayload) => {
+  const approveItinerary = async (tripId) => {
+    const updatedTrip = await tripService.approveItinerary(tripId);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    return updatedTrip;
+  };
+
+  const addItineraryActivity = async (tripId, dayNumber, activityPayload) => {
     const trip = getTripById(tripId);
     if (!trip) return;
-    const base = trip.centerCoords || [35.0116, 135.7681];
-    const newAct = {
-      id: `act-${Date.now()}`,
+    const updatedTrip = await tripService.addItineraryActivity(tripId, {
+      day: Number(dayNumber),
       slot: activityPayload.slot,
       title: activityPayload.title.trim(),
       location: activityPayload.location.trim(),
+      description: activityPayload.description?.trim() || '',
       cost: Number(activityPayload.cost) || 0,
-      duration: activityPayload.duration || '2 hrs',
-      aiRecommended: false,
-      image:
-        'https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=600&q=80',
-      coords: [
-        base[0] + (Math.random() - 0.5) * 0.025,
-        base[1] + (Math.random() - 0.5) * 0.025,
-      ],
-    };
-
-    updateTrip(tripId, (t) => ({
-      ...t,
-      itinerary: t.itinerary.map((day) =>
-        day.day === Number(dayNumber)
-          ? { ...day, activities: [...day.activities, newAct] }
-          : day
-      ),
-    }));
-    prependActivity('added itinerary stop', newAct.title, trip.name, 'itinerary');
+      visitDurationMinutes: Number(activityPayload.visitDurationMinutes) || 120,
+    });
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    prependActivity('added itinerary stop', activityPayload.title, trip.name, 'itinerary');
+    return updatedTrip;
   };
 
   const togglePackingItem = (tripId, itemId) => {
@@ -328,14 +287,18 @@ export function TripProvider({ children }) {
     }));
   };
 
-  const updateMemberPreferences = (tripId, memberId, prefs) => {
+  const submitMemberPreferences = async (tripId, preferences) => {
+    const updatedTrip = await tripService.saveTripPreferences(tripId, preferences);
+    setTrips((previous) => {
+      const existing = previous.find((trip) => trip.id === updatedTrip.id);
+      const mergedTrip = { ...existing, ...updatedTrip, invitations: existing?.invitations || [] };
+      return existing
+        ? previous.map((trip) => (trip.id === updatedTrip.id ? mergedTrip : trip))
+        : [mergedTrip, ...previous];
+    });
     const trip = getTripById(tripId);
-    if (!trip) return;
-    updateTrip(tripId, (t) => ({
-      ...t,
-      members: t.members.map((m) => (m.id === memberId ? { ...m, ...prefs } : m)),
-    }));
-    prependActivity('updated travel preferences for', trip.name, trip.name, 'preference');
+    if (trip) prependActivity('updated personal travel preferences for', trip.name, trip.name, 'preference');
+    return updatedTrip;
   };
 
   return (
@@ -361,11 +324,12 @@ export function TripProvider({ children }) {
         addExpense,
         deleteExpense,
         regenerateItinerary,
+        approveItinerary,
         addItineraryActivity,
         togglePackingItem,
         addPackingItem,
         removePackingItem,
-        updateMemberPreferences,
+        submitMemberPreferences,
       }}
     >
       {children}

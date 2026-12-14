@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import AppLayout from '../layouts/AppLayout';
 import Button from '../components/Button';
+import BudgetSelector, { MAX_BUDGET } from '../components/BudgetSelector';
 import { POPULAR_DESTINATIONS, TRAVEL_INTERESTS, TRAVEL_VIBES } from '../data/mockData';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
@@ -27,7 +28,7 @@ import { tripService } from '../services/tripService';
 const STEPS = [
   { id: 1, title: 'Basic Details', desc: 'Trip info & dates' },
   { id: 2, title: 'Invite Friends', desc: 'Build your crew' },
-  { id: 3, title: 'Preferences', desc: 'Budget & travel vibe' },
+  { id: 3, title: 'Your Preferences', desc: 'Your budget & travel vibe' },
   { id: 4, title: 'Review & Create', desc: 'Confirm workspace' },
 ];
 
@@ -61,11 +62,12 @@ export default function CreateTripPage() {
   const defaultFormData = {
     name: initialDest ? `${initialDest.split(',')[0]} Group Escape` : '',
     destination: initialDest,
+    startingLocation: '',
     startDate: '2027-05-14',
     endDate: '2027-05-19',
     memberCount: 4,
     invitedEmails: [],
-    budgetPerPerson: 1500,
+    budgetPerPerson: 8000,
     vibe: 'Food and Culture',
     interests: ['Street Food', 'Photography', 'Local Markets'],
   };
@@ -89,6 +91,7 @@ export default function CreateTripPage() {
           ...previous,
           name: trip.name,
           destination: trip.destination,
+          startingLocation: trip.startingLocation || '',
           startDate: trip.startDate,
           endDate: trip.endDate,
           memberCount: trip.expectedMembers,
@@ -131,6 +134,10 @@ export default function CreateTripPage() {
         setStepError('Please choose or type a destination.');
         return false;
       }
+      if (!(formData.startingLocation || '').trim()) {
+        setStepError('Please enter your starting location.');
+        return false;
+      }
       if (!formData.startDate || !formData.endDate) {
         setStepError('Please select both starting and ending dates.');
         return false;
@@ -145,8 +152,17 @@ export default function CreateTripPage() {
       }
     }
     if (step === 3) {
-      if (Number(formData.budgetPerPerson) < 50) {
-        setStepError('Budget per person should be at least $50.');
+      const budget = Number(formData.budgetPerPerson);
+      if (!Number.isSafeInteger(budget) || budget <= 0 || budget > MAX_BUDGET) {
+        setStepError('Enter a whole-rupee budget from ₹1 to ₹10,00,000.');
+        return false;
+      }
+      if (!formData.vibe) {
+        setStepError('Choose your preferred travel vibe.');
+        return false;
+      }
+      if (!formData.interests.length) {
+        setStepError('Select at least one travel interest.');
         return false;
       }
     }
@@ -296,6 +312,9 @@ export default function CreateTripPage() {
       if (created.invitationWarnings?.length) {
         showToast(created.invitationWarnings[0], 'error');
       }
+      if (created.itineraryWarning) {
+        showToast(created.itineraryWarning, 'error');
+      }
       navigate(`/trips/${created.id}`);
     } catch (error) {
       const message = error.message || 'Unable to create trip. Please try again.';
@@ -439,6 +458,25 @@ export default function CreateTripPage() {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                  Starting Location
+                </label>
+                <div className="relative">
+                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#087E83]" />
+                  <input
+                    type="text"
+                    value={formData.startingLocation || ''}
+                    onChange={(e) => {
+                      setFormData({ ...formData, startingLocation: e.target.value });
+                      setStepError('');
+                    }}
+                    placeholder="City or address you will travel from"
+                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+                  />
                 </div>
               </div>
 
@@ -592,50 +630,18 @@ export default function CreateTripPage() {
             <div className="space-y-6">
               <div>
                 <h2 className="font-display text-xl font-bold text-[#172B4D]">
-                  Step 3: Budget &amp; Travel Preferences
+                  Your Budget &amp; Travel Preferences
                 </h2>
                 <p className="text-sm text-slate-500">
-                  Help Wanderly tailor itinerary pacing and cost recommendations.
+                  Tell us how you like to travel. Your preferences will help Wanderly build a trip that works for everyone. These are your individual preferences, not a shared group budget.
                 </p>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-semibold text-[#172B4D]">
-                    Target Budget Per Person
-                  </label>
-                  <span className="font-display text-lg font-extrabold text-[#087E83]">
-                    {formatCurrency(formData.budgetPerPerson)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="200"
-                  max="5000"
-                  step="50"
-                  value={formData.budgetPerPerson}
-                  onChange={(e) =>
-                    setFormData({ ...formData, budgetPerPerson: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#087E83]"
-                />
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {[600, 1200, 1800, 2500, 3500].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, budgetPerPerson: preset })}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold border transition-colors ${
-                        formData.budgetPerPerson === preset
-                          ? 'border-[#087E83] bg-[#087E83]/10 text-[#087E83]'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {formatCurrency(preset)}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <BudgetSelector
+                id="creator-budget"
+                value={formData.budgetPerPerson}
+                onChange={(budgetPerPerson) => setFormData((previous) => ({ ...previous, budgetPerPerson }))}
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-[#172B4D] mb-2">
@@ -695,8 +701,7 @@ export default function CreateTripPage() {
                   Step 4: Review &amp; Launch Trip
                 </h2>
                 <p className="text-sm text-slate-500">
-                  Everything looks great! Creating your trip will generate a starter AI itinerary
-                  and packing list.
+                  Creating your trip will research verified local places and generate your preliminary itinerary and packing list.
                 </p>
               </div>
 
@@ -720,6 +725,12 @@ export default function CreateTripPage() {
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Starting Location
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-[#172B4D]">{formData.startingLocation}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Travel Dates
                   </p>
                   <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[#172B4D]">
@@ -729,7 +740,7 @@ export default function CreateTripPage() {
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Budget &amp; Vibe
+                    Your Budget &amp; Vibe
                   </p>
                   <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#172B4D]">
                     <Wallet className="h-4 w-4 text-[#FFAA5C]" />

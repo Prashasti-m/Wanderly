@@ -57,7 +57,7 @@ export const POPULAR_DESTINATIONS = [
     country: 'Japan',
     region: 'Asia',
     vibe: 'Food and Culture',
-    avgBudget: 1650,
+    avgBudget: 35000,
     duration: '7 days',
     rating: 4.9,
     description:
@@ -73,7 +73,7 @@ export const POPULAR_DESTINATIONS = [
     country: 'Italy',
     region: 'Europe',
     vibe: 'Relaxation',
-    avgBudget: 1950,
+    avgBudget: 65000,
     duration: '6 days',
     rating: 4.8,
     description:
@@ -89,7 +89,7 @@ export const POPULAR_DESTINATIONS = [
     country: 'Indonesia',
     region: 'Asia',
     vibe: 'Budget Friendly',
-    avgBudget: 890,
+    avgBudget: 30000,
     duration: '8 days',
     rating: 4.8,
     description:
@@ -105,7 +105,7 @@ export const POPULAR_DESTINATIONS = [
     country: 'Canada',
     region: 'North America',
     vibe: 'Nature',
-    avgBudget: 1420,
+    avgBudget: 55000,
     duration: '5 days',
     rating: 4.9,
     description:
@@ -121,7 +121,7 @@ export const POPULAR_DESTINATIONS = [
     country: 'Portugal',
     region: 'Europe',
     vibe: 'Food and Culture',
-    avgBudget: 1250,
+    avgBudget: 45000,
     duration: '5 days',
     rating: 4.7,
     description:
@@ -137,7 +137,7 @@ export const POPULAR_DESTINATIONS = [
     country: 'New Zealand',
     region: 'Oceania',
     vibe: 'Adventure',
-    avgBudget: 2100,
+    avgBudget: 70000,
     duration: '7 days',
     rating: 4.9,
     description:

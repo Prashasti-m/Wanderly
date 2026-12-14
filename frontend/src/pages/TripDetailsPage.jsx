@@ -29,6 +29,7 @@ import TripPackingTab from '../features/packing/TripPackingTab';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDateRange } from '../utils/formatters';
+import { getGroupPreferences } from '../utils/preferences';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
@@ -51,6 +52,7 @@ export default function TripDetailsPage() {
   const [fetchError, setFetchError] = useState('');
 
   const trip = getTripById(tripId);
+  const groupPreferences = trip ? getGroupPreferences(trip) : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +146,7 @@ export default function TripDetailsPage() {
                   {trip.status}
                 </span>
                 <span className="rounded-full bg-white/15 backdrop-blur-sm px-3 py-1 text-xs font-semibold text-white">
-                  {trip.vibe}
+                  {groupPreferences.submittedCount}/{trip.members?.length || 0} preferences
                 </span>
               </div>
               <button
@@ -176,10 +178,10 @@ export default function TripDetailsPage() {
                 <MemberAvatarGroup members={trip.members || []} max={5} size="sm" />
                 <div className="border-l border-white/20 pl-4">
                   <p className="text-[11px] uppercase tracking-wider text-white/70">
-                    Budget / Person
+                    Total Group Budget
                   </p>
                   <p className="font-display text-base font-bold text-[#FFAA5C]">
-                    {formatCurrency(trip.budgetPerPerson)}
+                    {formatCurrency(groupPreferences.totalGroupBudget)}
                   </p>
                 </div>
               </div>

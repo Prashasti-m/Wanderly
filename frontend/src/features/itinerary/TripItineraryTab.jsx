@@ -17,6 +17,8 @@ import EmptyState from '../../components/EmptyState';
 import { useTrips } from '../../context/TripContext';
 import { useToast } from '../../context/ToastContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { getGroupPreferences } from '../../utils/preferences';
+import { useAuth } from '../../context/AuthContext';
 
 const SLOT_CONFIG = {
   Morning: { icon: Sun, badge: 'bg-[#FFAA5C]/20 text-[#C96B16]' },
@@ -25,52 +27,173 @@ const SLOT_CONFIG = {
 };
 
 export default function TripItineraryTab({ trip }) {
-  const { regenerateItinerary, addItineraryActivity } = useTrips();
+  const { regenerateItinerary, approveItinerary, addItineraryActivity, fetchTripById } = useTrips();
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const groupPreferences = getGroupPreferences(trip);
+  const itineraryMeta = trip.itineraryMeta || {};
+  const isCreator = String(trip.createdBy) === String(user?.id);
+  const itineraryStatus = itineraryMeta.status || 'Preliminary';
+  const protectedItinerary = Boolean(itineraryMeta.modifiedAt || itineraryMeta.voteCount > 0 || itineraryMeta.approvedBy?.length > 0);
+  const currentUserId = String(user?.id || '');
+  const hasApproved = (itineraryMeta.approvedBy || []).includes(currentUserId);
   const [selectedDay, setSelectedDay] = useState(trip.itinerary?.[0]?.day || 1);
   const [generating, setGenerating] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [loadingReview, setLoadingReview] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewTrip, setReviewTrip] = useState(trip);
+  const [selectedVersion, setSelectedVersion] = useState('current');
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [savingActivity, setSavingActivity] = useState(false);
   const [form, setForm] = useState({
     day: 1,
     slot: 'Morning',
     title: '',
     location: '',
-    cost: '25',
-    duration: '2 hrs',
+    description: '',
+    cost: '2500',
+    visitDurationMinutes: '120',
   });
   const [formError, setFormError] = useState('');
 
   const itinerary = trip.itinerary || [];
-  const activeDay = itinerary.find((d) => d.day === selectedDay) || itinerary[0];
+  const versionHistory = trip.itineraryVersions || [];
+  const selectedArchive = selectedVersion === 'current'
+    ? null
+    : versionHistory.find((version) => String(version.version) === selectedVersion) || null;
+  const viewingArchive = Boolean(selectedArchive);
+  const displayedItinerary = selectedArchive?.days || itinerary;
+  const displayedMeta = selectedArchive || itineraryMeta;
+  const displayedGroupSize = selectedArchive?.groupSize || trip.members?.length || 1;
+  const activeDay = displayedItinerary.find((d) => d.day === selectedDay) || displayedItinerary[0];
 
   const handleGenerateAI = () => {
-    setGenerating(true);
-    setTimeout(() => {
-      regenerateItinerary(trip.id);
-      setGenerating(false);
-      setSelectedDay(1);
-      showToast('AI Itinerary updated based on group budget and vibe!');
-    }, 950);
+    if (!isCreator || itineraryStatus === 'Finalized') return;
+    setLoadingReview(true);
+    fetchTripById(trip.id)
+      .then((latestTrip) => {
+        if (latestTrip.itineraryMeta?.status === 'Finalized') {
+          showToast('The group finalized this itinerary already.', 'info');
+          return;
+        }
+        setReviewTrip(latestTrip);
+        setReviewOpen(true);
+      })
+      .catch((error) => showToast(error.message || 'Unable to refresh group preferences.', 'error'))
+      .finally(() => setLoadingReview(false));
   };
 
-  const handleAddActivity = (e) => {
+  const handleConfirmGenerate = async () => {
+    setGenerating(true);
+    try {
+      const expectedReview = {
+        version: Number(reviewTrip.itineraryMeta?.version) || 0,
+        voteCount: Number(reviewTrip.itineraryMeta?.voteCount) || 0,
+        modifiedAt: reviewTrip.itineraryMeta?.modifiedAt
+          ? new Date(reviewTrip.itineraryMeta.modifiedAt).toISOString()
+          : null,
+        status: reviewTrip.itineraryMeta?.status || 'Preliminary',
+        members: (reviewTrip.members || []).map((member) => ({
+          memberId: String(member.userId || member.id),
+          submitted: member.preferencesSubmitted === true,
+          budget: member.preferencesSubmitted === true ? member.budget : null,
+          vibe: member.preferencesSubmitted === true ? member.vibe || '' : '',
+          interests: member.preferencesSubmitted === true ? member.interests || [] : [],
+        })),
+      };
+      await regenerateItinerary(trip.id, {
+        mode: 'group',
+        preserveCurrentVersion: previewProtected,
+        expectedReview,
+      });
+      setReviewOpen(false);
+      setSelectedVersion('current');
+      setSelectedDay(1);
+      showToast('Group itinerary generated from the preferences currently submitted.');
+    } catch (error) {
+      if (error.status === 409) {
+        try {
+          const latestTrip = await fetchTripById(trip.id);
+          if (latestTrip.itineraryMeta?.status === 'Finalized') {
+            setReviewOpen(false);
+            showToast('The group finalized this itinerary before regeneration completed.', 'info');
+          } else {
+            setReviewTrip(latestTrip);
+            showToast('The trip changed after your review. Check the updated preferences and confirm again.', 'error');
+          }
+        } catch {
+          showToast(error.message || 'The trip changed after your review. Refresh and try again.', 'error');
+        }
+      } else {
+        showToast(error.message || 'Unable to generate the group itinerary.', 'error');
+      }
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleApprove = async () => {
+    setApproving(true);
+    try {
+      const updated = await approveItinerary(trip.id);
+      const approvals = updated.itineraryMeta?.approvedBy?.length || 0;
+      const accepted = updated.members?.length || updated.itineraryMeta?.groupSize || 1;
+      showToast(updated.itineraryMeta?.status === 'Finalized'
+        ? 'All accepted members approved this itinerary. It is now finalized.'
+        : `Your approval was saved (${approvals} of ${accepted}).`);
+    } catch (error) {
+      showToast(error.message || 'Unable to approve this itinerary.', 'error');
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const handleAddActivity = async (e) => {
     e.preventDefault();
     if (!form.title.trim() || !form.location.trim()) {
       setFormError('Activity name and location are required.');
       return;
     }
-    addItineraryActivity(trip.id, form.day, form);
-    showToast('Added stop to your itinerary!');
-    setSelectedDay(Number(form.day));
-    setForm({ day: 1, slot: 'Morning', title: '', location: '', cost: '25', duration: '2 hrs' });
-    setFormError('');
-    setAddModalOpen(false);
+    if (!Number.isSafeInteger(Number(form.cost)) || Number(form.cost) < 0) {
+      setFormError('Enter an estimated cost as a whole-rupee amount.');
+      return;
+    }
+    setSavingActivity(true);
+    try {
+      await addItineraryActivity(trip.id, form.day, form);
+      showToast('Added stop to your itinerary!');
+      setSelectedDay(Number(form.day));
+      setForm({ day: 1, slot: 'Morning', title: '', location: '', description: '', cost: '2500', visitDurationMinutes: '120' });
+      setFormError('');
+      setAddModalOpen(false);
+    } catch (error) {
+      setFormError(error.message || 'Unable to add this activity.');
+    } finally {
+      setSavingActivity(false);
+    }
   };
 
-  const dayEstimatedTotal = (activeDay?.activities || []).reduce(
-    (sum, a) => sum + (Number(a.cost) || 0),
-    0
+  const dayEstimatedTotal = Number(activeDay?.budgetBreakdown?.total) ||
+    (activeDay?.activities || []).reduce((sum, activity) => sum + (Number(activity.cost) || 0), 0);
+  const approvalCount = (itineraryMeta.approvedBy || []).length;
+  const acceptedCount = trip.members?.length || 1;
+  const previewPreferences = getGroupPreferences(reviewTrip);
+  const previewAcceptedCount = reviewTrip.members?.length || 1;
+  const previewProtected = Boolean(
+    reviewTrip.itineraryMeta?.modifiedAt || reviewTrip.itineraryMeta?.voteCount > 0 || reviewTrip.itineraryMeta?.approvedBy?.length > 0
   );
+  const usedPreferenceIds = new Set(itineraryMeta.preferenceMemberIds || []);
+  const generatedAt = itineraryMeta.generatedAt ? new Date(itineraryMeta.generatedAt).getTime() : 0;
+  const hasUnconsideredPreferences = groupPreferences.members.some((member) =>
+    member.submitted && (
+      !usedPreferenceIds.has(String(member.userId)) ||
+      (member.submittedAt && new Date(member.submittedAt).getTime() > generatedAt)
+    )
+  );
+  const itineraryNeedsGroupRefresh = Boolean(itinerary.length && itineraryStatus !== 'Finalized' && (
+    Number(itineraryMeta.groupSize || 1) !== acceptedCount || hasUnconsideredPreferences
+  ));
 
   return (
     <div className="space-y-6">
@@ -81,65 +204,134 @@ export default function TripItineraryTab({ trip }) {
             <Bot className="h-5 w-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-display text-lg font-bold text-[#172B4D]">
                 AI-Powered Day-Wise Itinerary
               </h3>
-              <span className="rounded-full bg-[#087E83]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#087E83]">
-                CrewAI Preview
+              <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                displayedMeta.status === 'Finalized'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : displayedMeta.status === 'Group Personalized'
+                  ? 'bg-[#087E83]/10 text-[#087E83]'
+                  : 'bg-amber-50 text-amber-700'
+              }`}>
+                {displayedMeta.status === 'Preliminary'
+                  ? 'Preliminary – Based on Trip Creator’s Preferences'
+                  : displayedMeta.status === 'Group Personalized'
+                  ? 'Group Personalized – Based on Available Group Preferences'
+                  : 'Finalized – Reviewed and Approved by the Group'}
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Organized by Morning, Afternoon &amp; Evening around {trip.destination} within{' '}
-              {formatCurrency(trip.budgetPerPerson)}/person.
+              {itinerary.length
+                ? `${displayedMeta.preferenceMemberCount || 0} of ${displayedGroupSize} accepted members’ preferences considered · ${displayedGroupSize} accepted member${displayedGroupSize === 1 ? '' : 's'} in the expense estimate.`
+                : `A preliminary itinerary will use ${trip.startingLocation || 'your starting location'} and the creator’s preferences.`}
             </p>
+            {displayedMeta.perPersonBudget > 0 && (
+              <p className="mt-1 text-xs font-medium text-[#087E83]">
+                Estimated total: {formatCurrency(displayedMeta.totalBudget)} / person · {formatCurrency((displayedMeta.totalBudget || 0) * displayedGroupSize)} for {displayedGroupSize} accepted · Cap: {formatCurrency(displayedMeta.perPersonBudget)} / person
+              </p>
+            )}
+            {displayedMeta.budgetBreakdown && (
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                {[
+                  ['Stay', displayedMeta.budgetBreakdown.accommodation],
+                  ['Food', displayedMeta.budgetBreakdown.food],
+                  ['Transport', displayedMeta.budgetBreakdown.transport],
+                  ['Activities', displayedMeta.budgetBreakdown.activities],
+                  ['Other', displayedMeta.budgetBreakdown.miscellaneous],
+                ].map(([label, amount]) => (
+                  <span key={label}>{label}: <strong className="text-[#42526E]">{formatCurrency(amount || 0)}</strong> / person</span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            iconLeft={<Plus className="h-4 w-4" />}
-            onClick={() => {
-              setForm((prev) => ({ ...prev, day: activeDay?.day || 1 }));
-              setAddModalOpen(true);
-            }}
-          >
-            Add Activity
-          </Button>
-          <Button
-            size="sm"
-            disabled={generating}
-            onClick={handleGenerateAI}
-            iconLeft={
-              generating ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4" />
-              )
-            }
-          >
-            {generating ? 'Researching Stops...' : 'Generate AI Itinerary'}
-          </Button>
+          {versionHistory.length > 0 && (
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+              <span className="sr-only">Itinerary version</span>
+              <select
+                value={selectedArchive ? String(selectedArchive.version) : 'current'}
+                onChange={(event) => {
+                  setSelectedVersion(event.target.value);
+                  setSelectedDay(1);
+                }}
+                className="max-w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#087E83] focus:outline-none"
+              >
+                <option value="current">Current itinerary</option>
+                {versionHistory.slice().reverse().map((version) => (
+                  <option key={version.version} value={String(version.version)}>
+                    Version {version.version} · {version.status} · {formatDate(version.savedAt)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
+            <Button
+              variant="outline"
+              size="sm"
+              iconLeft={<Plus className="h-4 w-4" />}
+              onClick={() => {
+                setForm((prev) => ({ ...prev, day: activeDay?.day || 1 }));
+                setAddModalOpen(true);
+              }}
+            >
+              Add Activity
+            </Button>
+          )}
+          {isCreator && !viewingArchive && itineraryStatus !== 'Finalized' && (
+            <Button
+              size="sm"
+              disabled={generating || loadingReview}
+              onClick={handleGenerateAI}
+              iconLeft={generating || loadingReview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            >
+              {generating ? 'Researching Places...' : loadingReview ? 'Refreshing Preferences...' : itinerary.length ? 'Regenerate for Group' : 'Generate Itinerary'}
+            </Button>
+          )}
+          {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && !hasApproved && (
+            <Button variant="outline" size="sm" disabled={approving} onClick={handleApprove}>
+              {approving ? 'Saving approval...' : `Approve Itinerary (${approvalCount}/${acceptedCount})`}
+            </Button>
+          )}
+          {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && hasApproved && (
+            <span className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+              Your approval is recorded ({approvalCount}/{acceptedCount})
+            </span>
+          )}
         </div>
       </div>
+
+      {itineraryNeedsGroupRefresh && !viewingArchive && (
+        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+          New accepted members or preference updates are available. This version still reflects the preferences listed above; the creator can regenerate for the group to include current preferences and group size. No preferences are assumed for members who have not submitted them.
+        </div>
+      )}
+
+      {viewingArchive && (
+        <div role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
+          You are viewing a saved itinerary version. It is read only; switch to the current itinerary to add activities, approve, or regenerate.
+        </div>
+      )}
 
       {itinerary.length === 0 ? (
         <EmptyState
           icon={Sparkles}
           title="No itinerary days yet"
-          description="Click Generate AI Itinerary to build a personalized day-by-day plan for your group."
-          actionLabel="Generate AI Itinerary"
-          onAction={handleGenerateAI}
+          description={trip.itineraryWarning || 'Generate a source-checked preliminary itinerary from the creator’s preferences. Group regeneration is available after members accept and submit preferences.'}
+          actionLabel={isCreator ? 'Generate Preliminary Itinerary' : undefined}
+          onAction={isCreator ? handleGenerateAI : undefined}
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Day Selector Sidebar */}
           <div className="lg:col-span-3 flex lg:flex-col gap-2 overflow-x-auto no-scrollbar pb-1">
-            {itinerary.map((day) => {
+            {displayedItinerary.map((day) => {
               const isSelected = day.day === activeDay?.day;
-              const dayCost = day.activities.reduce((s, a) => s + (Number(a.cost) || 0), 0);
+              const dayCost = Number(day.budgetBreakdown?.total) || day.activities.reduce((s, a) => s + (Number(a.cost) || 0), 0);
               return (
                 <button
                   key={day.day}
@@ -206,6 +398,23 @@ export default function TripItineraryTab({ trip }) {
                   </div>
                 </div>
 
+                {activeDay.budgetBreakdown && (
+                  <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-white p-4 sm:grid-cols-5">
+                    {[
+                      ['Stay', activeDay.budgetBreakdown.accommodation],
+                      ['Food', activeDay.budgetBreakdown.food],
+                      ['Transport', activeDay.budgetBreakdown.transport],
+                      ['Activities', activeDay.budgetBreakdown.activities],
+                      ['Other', activeDay.budgetBreakdown.miscellaneous],
+                    ].map(([label, amount]) => (
+                      <div key={label}>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+                        <p className="mt-1 text-xs font-bold text-[#172B4D]">{formatCurrency(amount || 0)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="space-y-4">
                   {activeDay.activities.map((activity) => {
                     const slotCfg = SLOT_CONFIG[activity.slot] || SLOT_CONFIG.Morning;
@@ -247,6 +456,9 @@ export default function TripItineraryTab({ trip }) {
                               <MapPin className="h-3.5 w-3.5 text-[#087E83]" />
                               {activity.location}
                             </p>
+                            {activity.description && (
+                              <p className="mt-2 text-sm leading-relaxed text-slate-600">{activity.description}</p>
+                            )}
                           </div>
 
                           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
@@ -254,6 +466,13 @@ export default function TripItineraryTab({ trip }) {
                               <Clock className="h-3.5 w-3.5 text-[#65B9D2]" />
                               {activity.duration}
                             </span>
+                            {activity.travelTimeMinutes > 0 && (
+                              <span className="text-xs text-slate-500">
+                                {activity.travelTimeMinutes < 60
+                                  ? `${activity.travelTimeMinutes} min from ${activity.travelFrom || 'previous stop'}`
+                                  : `${Math.floor(activity.travelTimeMinutes / 60)} hr ${activity.travelTimeMinutes % 60} min from ${activity.travelFrom || 'previous stop'}`}
+                              </span>
+                            )}
                             <span className="font-display text-sm font-bold text-[#172B4D]">
                               Est. {formatCurrency(activity.cost)}
                               <span className="font-sans text-xs font-normal text-slate-400">
@@ -261,17 +480,87 @@ export default function TripItineraryTab({ trip }) {
                                 / person
                               </span>
                             </span>
+                            {activity.sourceUrl && (
+                              <a href={activity.sourceUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#087E83] hover:underline">
+                                OpenStreetMap source
+                              </a>
+                            )}
                           </div>
                         </div>
                       </div>
                     );
                   })}
                 </div>
+
+                {activeDay.foodRecommendations?.length > 0 && (
+                  <section className="rounded-2xl border border-[#FFAA5C]/30 bg-[#FFF9F2] p-4 sm:p-5">
+                    <h5 className="font-display text-sm font-bold text-[#172B4D]">Food recommendations</h5>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      {activeDay.foodRecommendations.map((food) => (
+                        <div key={food.sourceId || food.name} className="rounded-xl border border-white bg-white p-3.5">
+                          <p className="text-sm font-semibold text-[#172B4D]">{food.name}</p>
+                          <p className="mt-1 text-xs text-slate-500">{food.location}</p>
+                          {food.recommendation && <p className="mt-2 text-xs leading-relaxed text-slate-600">{food.recommendation}</p>}
+                          {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-[#087E83] hover:underline">OpenStreetMap source</a>}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  Costs are estimates, not live prices. Place names and locations: OpenStreetMap contributors. Travel times use road routing when available and geographic estimates otherwise.
+                </p>
               </>
             )}
           </div>
         </div>
       )}
+
+      <Modal
+        isOpen={reviewOpen}
+        onClose={() => !generating && setReviewOpen(false)}
+        title="Review group preferences"
+        subtitle="This generation uses preferences already submitted by accepted trip members."
+      >
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-[#087E83]/15 bg-[#087E83]/5 p-4 text-sm text-[#42526E]">
+            <p className="font-semibold text-[#172B4D]">
+              {previewPreferences.submittedCount} of {previewAcceptedCount} accepted members’ preferences will be considered.
+            </p>
+            <p className="mt-1 text-xs leading-relaxed">
+              The plan uses the lowest submitted per-person budget to stay within every considered member’s limit. Invited people who have not accepted are excluded from group size and expenses.
+            </p>
+          </div>
+          <div className="max-h-64 space-y-2 overflow-y-auto">
+            {previewPreferences.members.map((member) => (
+              <div key={member.userId} className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-white p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#172B4D]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
+                  {member.submitted ? (
+                    <p className="mt-1 text-xs text-slate-500">{formatCurrency(member.budget)} / person · {member.travelVibe} · {(member.interests || []).join(', ')}</p>
+                  ) : (
+                    <p className="mt-1 text-xs text-slate-500">No preferences submitted; none will be assumed.</p>
+                  )}
+                </div>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${member.submitted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {member.submitted ? 'Included' : 'Waiting'}
+                </span>
+              </div>
+            ))}
+          </div>
+          {previewProtected && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+              The current itinerary has group edits, votes, or approvals. Confirming will keep it in version history before generating a new version.
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button variant="ghost" disabled={generating} onClick={() => setReviewOpen(false)}>Cancel</Button>
+            <Button disabled={generating || reviewTrip.itineraryMeta?.status === 'Finalized'} onClick={handleConfirmGenerate} iconLeft={generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}>
+              {generating ? 'Researching places…' : previewProtected ? 'Archive & Regenerate' : 'Regenerate for Group'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Add Activity Modal */}
       <Modal
@@ -289,7 +578,7 @@ export default function TripItineraryTab({ trip }) {
                 onChange={(e) => setForm({ ...form, day: Number(e.target.value) })}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
               >
-                {itinerary.map((d) => (
+                {displayedItinerary.map((d) => (
                   <option key={d.day} value={d.day}>
                     Day {d.day}
                   </option>
@@ -340,26 +629,39 @@ export default function TripItineraryTab({ trip }) {
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Description (optional)</label>
+            <textarea
+              rows={2}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="What does the group plan to do here?"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+            />
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#172B4D] mb-1">
-                Est. Cost ($ / person)
+                Est. Cost (₹ / person)
               </label>
               <input
                 type="number"
                 min="0"
+                step="1"
                 value={form.cost}
                 onChange={(e) => setForm({ ...form, cost: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Duration</label>
+              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Duration (minutes)</label>
               <input
-                type="text"
-                value={form.duration}
-                onChange={(e) => setForm({ ...form, duration: e.target.value })}
-                placeholder="2 hrs"
+                type="number"
+                min="15"
+                max="600"
+                value={form.visitDurationMinutes}
+                onChange={(e) => setForm({ ...form, visitDurationMinutes: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
               />
             </div>
@@ -371,7 +673,7 @@ export default function TripItineraryTab({ trip }) {
             <Button variant="ghost" onClick={() => setAddModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Add Stop</Button>
+            <Button type="submit" disabled={savingActivity}>{savingActivity ? 'Saving...' : 'Add Stop'}</Button>
           </div>
         </form>
       </Modal>

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import SmartImage from './SmartImage';
 import { MemberAvatarGroup } from './MemberAvatar';
 import { formatCurrency, formatDateRange } from '../utils/formatters';
+import { getGroupPreferences } from '../utils/preferences';
 
 const STATUS_STYLES = {
   Planning: 'bg-[#FFAA5C]/20 text-[#C96B16] border-[#FFAA5C]/30',
@@ -13,6 +14,7 @@ const STATUS_STYLES = {
 
 export default function TripCard({ trip }) {
   const memberCount = trip.members?.length || trip.expectedMembers || 1;
+  const groupPreferences = getGroupPreferences(trip);
 
   return (
     <Link
@@ -37,7 +39,7 @@ export default function TripCard({ trip }) {
             {trip.status}
           </span>
           <span className="rounded-full bg-[#172B4D]/70 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-white">
-            {trip.vibe}
+            {groupPreferences.submittedCount}/{memberCount} preferences
           </span>
         </div>
 
@@ -62,9 +64,9 @@ export default function TripCard({ trip }) {
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
               <Wallet className="h-4 w-4 text-[#65B9D2]" />
               <strong className="font-semibold text-[#172B4D]">
-                {formatCurrency(trip.budgetPerPerson)}
+                {formatCurrency(groupPreferences.totalGroupBudget)}
               </strong>{' '}
-              / person
+              group budget
             </span>
             <span className="inline-flex items-center gap-1 text-xs text-slate-500">
               <Users className="h-3.5 w-3.5 text-slate-400" />
