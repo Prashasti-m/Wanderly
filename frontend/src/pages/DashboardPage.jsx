@@ -114,7 +114,7 @@ export default function DashboardPage() {
         {/* Quick Stats */}
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <BudgetCard
-            label="Upcoming Trips"
+            label="Active & Upcoming Trips"
             value={upcomingTrips.length}
             subtext="Active & planning"
             icon={Compass}
@@ -166,7 +166,7 @@ export default function DashboardPage() {
               <div className="mb-4 flex items-center justify-between">
                 <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
                   <Calendar className="h-4.5 w-4.5 text-[#087E83]" />
-                  Upcoming Trips ({upcomingTrips.length})
+                  Active & Upcoming Trips ({upcomingTrips.length})
                 </h4>
               </div>
 

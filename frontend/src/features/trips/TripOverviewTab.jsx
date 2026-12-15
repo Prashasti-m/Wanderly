@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Users,
   Wallet,
   Calendar,
   CloudSun,
@@ -379,19 +378,6 @@ export default function TripOverviewTab({ trip, onSwitchTab, onEditTrip }) {
             </div>
           </div>
 
-          <div className="rounded-3xl bg-gradient-to-br from-[#087E83] to-[#066367] p-6 text-white shadow-soft">
-            <div className="flex items-center gap-2 text-[#FFAA5C]">
-              <Users className="h-4 w-4" />
-              <span className="text-xs font-bold uppercase tracking-wider">Future AI Sync</span>
-            </div>
-            <h4 className="mt-2 font-display text-lg font-bold">
-              CrewAI Multi-Agent Ready
-            </h4>
-            <p className="mt-1.5 text-xs leading-relaxed text-white/85">
-              This workspace structure is ready to connect with FastAPI + CrewAI agents for live
-              flight/hotel price checks and personalized daily pacing.
-            </p>
-          </div>
         </div>
       </div>
 

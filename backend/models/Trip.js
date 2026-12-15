@@ -89,6 +89,104 @@ const itineraryBudgetSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const transportationLegSchema = new mongoose.Schema(
+  {
+    mode: { type: String, default: '' },
+    operator: { type: String, default: '' },
+    departurePoint: { type: String, default: '' },
+    arrivalPoint: { type: String, default: '' },
+    durationMinutes: { type: Number, default: null, min: 0 },
+    distanceKm: { type: Number, default: null, min: 0 },
+    fareAmount: { type: Number, default: null, min: 0 },
+    fareCurrency: { type: String, default: '' },
+    groupFareAmount: { type: Number, default: null, min: 0 },
+    fareRangeMinINR: { type: Number, default: null, min: 0 },
+    fareRangeMaxINR: { type: Number, default: null, min: 0 },
+    farePerPersonINR: { type: Number, default: null, min: 0 },
+    fareStatus: { type: String, enum: ['live_quote', 'provider', 'estimated', 'unavailable'], default: 'unavailable' },
+    fareSource: { type: String, default: '' },
+    source: { type: String, default: '' },
+    sourceUrl: { type: String, default: '' },
+    departureAt: { type: String, default: '' },
+    arrivalAt: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+const transportationOptionSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    mode: { type: String, required: true },
+    modeLabel: { type: String, default: '' },
+    operator: { type: String, default: '' },
+    departurePoint: { type: String, default: '' },
+    arrivalPoint: { type: String, default: '' },
+    durationMinutes: { type: Number, default: null, min: 0 },
+    transferCount: { type: Number, default: 0, min: 0 },
+    fareAmount: { type: Number, default: null, min: 0 },
+    fareCurrency: { type: String, default: '' },
+    groupFareAmount: { type: Number, default: null, min: 0 },
+    fareRangeMinINR: { type: Number, default: null, min: 0 },
+    fareRangeMaxINR: { type: Number, default: null, min: 0 },
+    farePerPersonINR: { type: Number, default: null, min: 0 },
+    groupFareINR: { type: Number, default: null, min: 0 },
+    groupFareRangeMinINR: { type: Number, default: null, min: 0 },
+    groupFareRangeMaxINR: { type: Number, default: null, min: 0 },
+    flightFarePerPersonINR: { type: Number, default: null, min: 0 },
+    fareStatus: { type: String, enum: ['live_quote', 'provider', 'estimated', 'partial', 'unavailable'], default: 'unavailable' },
+    fareSource: { type: String, default: '' },
+    fareIncludesTransfers: { type: Boolean, default: false },
+    budgetImpactIncluded: { type: Boolean, default: false },
+    source: { type: String, default: '' },
+    sourceUrl: { type: String, default: '' },
+    bookingUrl: { type: String, default: '' },
+    legs: { type: [transportationLegSchema], default: [] },
+  },
+  { _id: false }
+);
+
+const transportationBudgetSummarySchema = new mongoose.Schema(
+  {
+    budgetCapPerPersonINR: { type: Number, default: 0, min: 0 },
+    baseTripEstimatePerPersonINR: { type: Number, default: 0, min: 0 },
+    outboundJourneyPerPersonINR: { type: Number, default: null, min: 0 },
+    localTransportPerPersonINR: { type: Number, default: 0, min: 0 },
+    returnJourneyPerPersonINR: { type: Number, default: null, min: 0 },
+    estimatedTransportPerPersonINR: { type: Number, default: 0, min: 0 },
+    estimatedTripTotalPerPersonINR: { type: Number, default: 0, min: 0 },
+    remainingBudgetPerPersonINR: { type: Number, default: 0 },
+    overBudget: { type: Boolean, default: false },
+    legacyTransportUnpacked: { type: Boolean, default: false },
+    incompleteFareDirections: { type: [String], default: [] },
+  },
+  { _id: false }
+);
+
+const transportationPlanSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: ['ready', 'partial', 'unavailable'], default: 'unavailable' },
+    origin: { type: String, default: '' },
+    destination: { type: String, default: '' },
+    firstLocation: { type: String, default: '' },
+    lastLocation: { type: String, default: '' },
+    firstPlaceId: { type: String, default: '' },
+    lastPlaceId: { type: String, default: '' },
+    itineraryVersion: { type: Number, default: 0 },
+    startDate: { type: String, default: '' },
+    endDate: { type: String, default: '' },
+    travelerCount: { type: Number, default: 1, min: 1 },
+    perPersonBudgetINR: { type: Number, default: 0, min: 0 },
+    outboundOptions: { type: [transportationOptionSchema], default: [] },
+    returnOptions: { type: [transportationOptionSchema], default: [] },
+    selectedOutboundOptionId: { type: String, default: '' },
+    selectedReturnOptionId: { type: String, default: '' },
+    notes: { type: [String], default: [] },
+    budgetSummary: { type: transportationBudgetSummarySchema, default: () => ({}) },
+    generatedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const itineraryDaySchema = new mongoose.Schema(
   {
     day: { type: Number, required: true },
@@ -299,6 +397,7 @@ const tripSchema = new mongoose.Schema(
       type: [itineraryDaySchema],
       default: [],
     },
+    transportationPlan: { type: transportationPlanSchema, default: () => ({}) },
     itineraryMeta: {
       status: { type: String, enum: ['Preliminary', 'Group Personalized', 'Finalized'], default: 'Preliminary' },
       generatedAt: { type: Date, default: null },
@@ -309,6 +408,7 @@ const tripSchema = new mongoose.Schema(
       perPersonBudget: { type: Number, default: 0 },
       totalBudget: { type: Number, default: 0 },
       budgetBreakdown: { type: itineraryBudgetSchema, default: () => ({}) },
+      transportCostBasis: { type: String, enum: ['', 'local_only'], default: '' },
       priceBasis: { type: String, default: 'Estimated only; prices are not live.' },
       sourceAttribution: { type: String, default: 'OpenStreetMap contributors' },
       version: { type: Number, default: 0 },

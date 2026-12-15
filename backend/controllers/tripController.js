@@ -90,6 +90,48 @@ function isValidIsoDate(dateStr) {
   );
 }
 
+function utcTodayIsoDate(now = new Date()) {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
+}
+
+function validateTripDateRange(startDate, endDate, today = utcTodayIsoDate()) {
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) return 'Please provide valid start and end dates (YYYY-MM-DD).';
+  if (startDate < today) return 'Starting date cannot be in the past.';
+  if (endDate < startDate) return 'Ending date cannot be earlier than starting date.';
+  return '';
+}
+
+function dateBasedTripStatus(trip, today = utcTodayIsoDate()) {
+  if (trip.status === 'Draft') return 'Draft';
+  if (trip.endDate < today) return 'Completed';
+  if (trip.startDate <= today && trip.endDate >= today) return 'Confirmed';
+  return 'Planning';
+}
+
+async function syncTripDateStatus(trip) {
+  const nextStatus = dateBasedTripStatus(trip);
+  if (trip.status !== nextStatus) {
+    trip.status = nextStatus;
+    await trip.save();
+  }
+  return trip;
+}
+
+function watchClientDisconnect(res) {
+  const controller = new AbortController();
+  if (typeof res.once !== 'function' || typeof res.removeListener !== 'function') {
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  const onClose = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  res.once('close', onClose);
+  return {
+    signal: controller.signal,
+    cleanup: () => res.removeListener('close', onClose),
+  };
+}
+
 function findDestinationPreset(destination) {
   const lower = destination.toLowerCase();
   return (
@@ -235,6 +277,7 @@ function buildGroupPreferences(trip) {
 
 function serializeTrip(trip, currentUserId = null) {
   const result = trip.toJSON();
+  result.status = dateBasedTripStatus(trip);
   const currentUserStr = currentUserId ? currentUserId.toString() : '';
   result.members = (result.members || []).map((member, index) => {
     const submitted = hasSubmittedPreferences(trip.members[index], trip);
@@ -321,12 +364,8 @@ async function createTrip(req, res, next, isDraft = false) {
     if (trimmedStartingLocation.length > MAX_TEXT_LENGTH) {
       return res.status(400).json({ message: `Starting location cannot exceed ${MAX_TEXT_LENGTH} characters.` });
     }
-    if (!isValidIsoDate(trimmedStartDate) || !isValidIsoDate(trimmedEndDate)) {
-      return res.status(400).json({ message: 'Please provide valid start and end dates (YYYY-MM-DD).' });
-    }
-    if (trimmedEndDate < trimmedStartDate) {
-      return res.status(400).json({ message: 'Ending date cannot be earlier than starting date.' });
-    }
+    const dateError = validateTripDateRange(trimmedStartDate, trimmedEndDate);
+    if (dateError) return res.status(400).json({ message: dateError });
 
     const rawMemberCount = memberCount !== undefined ? memberCount : expectedMembers;
     const parsedMembers = rawMemberCount !== undefined ? Number(rawMemberCount) : 1;
@@ -424,11 +463,11 @@ async function createTrip(req, res, next, isDraft = false) {
       endDate: trimmedEndDate,
       expectedMembers: parsedMembers,
       invitedEmails: normalizedEmails,
-      status: isDraft ? 'Draft' : 'Planning',
+      status: 'Draft',
       budgetPerPerson: isDraft ? undefined : parsedBudget,
       vibe: isDraft ? undefined : normalizedVibe,
       interests: isDraft ? [] : normalizedInterests,
-      draftExpiresAt: isDraft ? new Date(Date.now() + INVITATION_TTL_MS) : null,
+      draftExpiresAt: new Date(Date.now() + INVITATION_TTL_MS),
       coverImage: sanitizeCoverImageUrl(coverImage, preset?.image || DEFAULT_COVER_IMAGE),
       weatherSummary: 'Pleasant seasonal weather · 18°C – 24°C · Pack layers',
       centerCoords,
@@ -493,16 +532,27 @@ async function createTrip(req, res, next, isDraft = false) {
       return res.status(201).json({ trip: serializeTrip(trip), invitations: [] });
     }
 
-    let itineraryWarning = '';
+    const generationRequest = watchClientDisconnect(res);
     try {
-      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary' });
+      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary', signal: generationRequest.signal });
       if (generated?.trip) trip = generated.trip;
     } catch (error) {
-      const persistedTrip = await Trip.findById(trip._id);
-      if (persistedTrip) trip = persistedTrip;
-      itineraryWarning = error.message || 'The preliminary itinerary could not be generated. You can retry from the itinerary tab.';
+      await Trip.deleteOne({ _id: trip._id });
+      if (generationRequest.signal.aborted || res.destroyed) return undefined;
       console.error(`[Itinerary] Preliminary generation failed (${error.code || error.statusCode || 'ERROR'}).`);
+      return res.status(error.statusCode || 502).json({
+        message: error.message || 'The preliminary itinerary could not be generated. Please retry.',
+        ...(error.budgetRecommendation ? { budgetRecommendation: error.budgetRecommendation } : {}),
+      });
+    } finally {
+      generationRequest.cleanup();
     }
+
+    trip.status = dateBasedTripStatus(trip);
+    trip.draftExpiresAt = null;
+    await trip.save();
+
+    let itineraryWarning = '';
 
     try {
       await applyWeatherAndPacking(trip, { enrich: true });
@@ -571,6 +621,9 @@ function parseCoreTripDetails(body, currentTrip) {
   if (!startingLocation || startingLocation.length > MAX_TEXT_LENGTH) return { error: 'Starting location is required and must be 120 characters or fewer.' };
   if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) return { error: 'Please provide valid trip dates.' };
   if (endDate < startDate) return { error: 'Ending date cannot be earlier than starting date.' };
+  if (startDate < utcTodayIsoDate() && (currentTrip.status === 'Draft' || startDate !== currentTrip.startDate)) {
+    return { error: 'Starting date cannot be in the past.' };
+  }
   if (!Number.isInteger(memberCount) || memberCount < 1 || memberCount > 30) {
     return { error: 'Number of members must be between 1 and 30.' };
   }
@@ -655,7 +708,7 @@ function applyTripSettings(trip, settings, submitCreatorPreferences = false) {
   return basicDetailsChanged;
 }
 
-async function getOwnedDraft(req, res) {
+async function getOwnedDraft(req, res, { allowFinalized = false } = {}) {
   if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
     res.status(400).json({ message: 'Invalid trip ID.' });
     return null;
@@ -669,7 +722,7 @@ async function getOwnedDraft(req, res) {
     res.status(403).json({ message: 'Only the trip organizer can update this draft.' });
     return null;
   }
-  if (trip.status !== 'Draft') {
+  if (trip.status !== 'Draft' && !allowFinalized) {
     res.status(409).json({ message: 'This trip has already been finalized.' });
     return null;
   }
@@ -704,25 +757,38 @@ async function updateTripDraft(req, res, next) {
 async function finalizeTripDraft(req, res, next) {
   try {
     if (!ensureDbConnected(res)) return undefined;
-    let trip = await getOwnedDraft(req, res);
+    let trip = await getOwnedDraft(req, res, { allowFinalized: true });
     if (!trip) return undefined;
+    if (trip.status !== 'Draft') {
+      if (!trip.itinerary?.length) {
+        return res.status(409).json({ message: 'This trip is already finalized. Retry itinerary generation from its trip workspace.' });
+      }
+      const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
+      return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
+    }
     const parsed = parseTripSettings(req.body || {}, trip);
     if (parsed.error) return res.status(400).json({ message: parsed.error });
 
     applyTripSettings(trip, parsed.settings, true);
-    trip.status = 'Planning';
-    trip.draftExpiresAt = null;
+    trip.draftExpiresAt = new Date(Date.now() + INVITATION_TTL_MS);
     await trip.save();
-    let itineraryWarning = '';
+    const generationRequest = watchClientDisconnect(res);
     try {
-      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary' });
+      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary', signal: generationRequest.signal });
       if (generated?.trip) trip = generated.trip;
     } catch (error) {
-      const persistedTrip = await Trip.findById(trip._id);
-      if (persistedTrip) trip = persistedTrip;
-      itineraryWarning = error.message || 'The preliminary itinerary could not be generated. You can retry from the itinerary tab.';
+      if (generationRequest.signal.aborted || res.destroyed) return undefined;
       console.error(`[Itinerary] Draft finalization generation failed (${error.code || error.statusCode || 'ERROR'}).`);
+      return res.status(error.statusCode || 502).json({
+        message: error.message || 'The preliminary itinerary could not be generated. Please retry.',
+        ...(error.budgetRecommendation ? { budgetRecommendation: error.budgetRecommendation } : {}),
+      });
+    } finally {
+      generationRequest.cleanup();
     }
+    trip.status = dateBasedTripStatus(trip);
+    trip.draftExpiresAt = null;
+    await trip.save();
     try {
       await applyWeatherAndPacking(trip, { enrich: true });
       if (typeof trip.save === 'function') await trip.save();
@@ -730,7 +796,7 @@ async function finalizeTripDraft(req, res, next) {
       console.warn(`[Packing] Draft finalization packing generation failed: ${weatherError.message}`);
     }
     const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
-    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning });
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
   } catch (error) {
     return next(error);
   }
@@ -769,6 +835,7 @@ async function getTrips(req, res, next) {
         { 'members.id': req.user._id.toString() },
       ],
     }).sort({ createdAt: -1 });
+    await Promise.all(trips.map(syncTripDateStatus));
     return res.status(200).json({ trips: trips.map((trip) => serializeTrip(trip, req.user._id)) });
   } catch (error) {
     return next(error);
@@ -800,6 +867,8 @@ async function getTripById(req, res, next) {
     if (!isOrganizer && !isMember) {
       return res.status(403).json({ message: 'You do not have permission to access this trip.' });
     }
+
+    await syncTripDateStatus(trip);
 
     const invitations = isOrganizer
       ? (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation)
@@ -1160,4 +1229,6 @@ module.exports = {
   saveTripPreferences,
   markTripNotificationsRead,
   serializeTrip,
+  watchClientDisconnect,
+  _testOnly: { utcTodayIsoDate, validateTripDateRange, dateBasedTripStatus, syncTripDateStatus },
 };

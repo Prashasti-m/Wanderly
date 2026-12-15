@@ -3,6 +3,7 @@ import { Loader2, Sparkles, AlertTriangle } from 'lucide-react';
 import Modal from '../../components/Modal';
 import Button from '../../components/Button';
 import BudgetSelector, { MAX_BUDGET } from '../../components/BudgetSelector';
+import { getUtcTodayIsoDate } from '../../utils/formatters';
 
 export default function EditTripModal({
   isOpen,
@@ -81,6 +82,9 @@ export default function EditTripModal({
     }
     if (!form.startDate || !form.endDate) {
       return 'Start and end dates are required.';
+    }
+    if (form.startDate < getUtcTodayIsoDate() && form.startDate !== trip.startDate) {
+      return 'Starting date cannot be in the past.';
     }
     if (form.endDate < form.startDate) {
       return 'End date cannot be earlier than start date.';
@@ -194,8 +198,13 @@ export default function EditTripModal({
             <input
               id="edit-trip-start"
               type="date"
+              min={getUtcTodayIsoDate()}
               value={form.startDate}
-              onChange={(e) => setForm((prev) => ({ ...prev, startDate: e.target.value }))}
+              onChange={(e) => setForm((prev) => ({
+                ...prev,
+                startDate: e.target.value,
+                endDate: prev.endDate < e.target.value ? e.target.value : prev.endDate,
+              }))}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
             />
           </div>

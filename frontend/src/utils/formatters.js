@@ -10,17 +10,31 @@ export function formatCurrency(amount) {
   }).format(num);
 }
 
+function parseIsoDateOnly(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) return null;
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
+    ? parsed
+    : null;
+}
+
+export function getUtcTodayIsoDate(now = new Date()) {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
+}
+
 /**
  * Formats an ISO date string into a readable short format, e.g., "May 14, 2027".
  */
 export function formatDate(dateStr) {
   if (!dateStr) return '';
-  const date = new Date(`${dateStr}T00:00:00`);
+  const date = parseIsoDateOnly(dateStr) || new Date(dateStr);
   if (Number.isNaN(date.getTime())) return dateStr;
   return date.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    timeZone: 'UTC',
   });
 }
 
@@ -29,22 +43,24 @@ export function formatDate(dateStr) {
  */
 export function formatDateRange(startDate, endDate) {
   if (!startDate || !endDate) return 'Dates TBD';
-  const start = new Date(`${startDate}T00:00:00`);
-  const end = new Date(`${endDate}T00:00:00`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+  const start = parseIsoDateOnly(startDate);
+  const end = parseIsoDateOnly(endDate);
+  if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
     return `${startDate} - ${endDate}`;
   }
 
-  const sameYear = start.getFullYear() === end.getFullYear();
+  const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
   const startFmt = start.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
   });
   const endFmt = end.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    timeZone: 'UTC',
   });
   return `${startFmt} – ${endFmt}`;
 }
@@ -54,8 +70,9 @@ export function formatDateRange(startDate, endDate) {
  */
 export function getTripDurationDays(startDate, endDate) {
   if (!startDate || !endDate) return 1;
-  const start = new Date(`${startDate}T00:00:00`);
-  const end = new Date(`${endDate}T00:00:00`);
+  const start = parseIsoDateOnly(startDate);
+  const end = parseIsoDateOnly(endDate);
+  if (!start || !end) return 1;
   const diff = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
   return Math.max(1, diff);
 }

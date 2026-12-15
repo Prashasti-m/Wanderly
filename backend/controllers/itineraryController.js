@@ -7,7 +7,7 @@ const {
   reopenFinalizedItinerary,
   durationLabel,
 } = require('../services/itineraryService');
-const { serializeTrip } = require('./tripController');
+const { serializeTrip, watchClientDisconnect } = require('./tripController');
 
 function ensureDbConnected(res) {
   if (mongoose.connection.readyState !== 1) {
@@ -51,14 +51,24 @@ async function generateItinerary(req, res, next) {
     }
     const preserveCurrentVersion = req.body?.preserveCurrentVersion === true;
     const reopenFinalized = req.body?.reopenFinalized === true;
-    const generated = await generateAndSaveItinerary(trip, {
-      mode,
-      preserveCurrentVersion,
-      reopenFinalized,
-      expectedReview: req.body?.expectedReview,
-      actorUserId: req.user._id,
-      actorName: req.user.name,
-    });
+    const generationRequest = watchClientDisconnect(res);
+    let generated;
+    try {
+      generated = await generateAndSaveItinerary(trip, {
+        mode,
+        preserveCurrentVersion,
+        reopenFinalized,
+        expectedReview: req.body?.expectedReview,
+        actorUserId: req.user._id,
+        actorName: req.user.name,
+        signal: generationRequest.signal,
+      });
+    } catch (error) {
+      generationRequest.cleanup();
+      if (generationRequest.signal.aborted || res.destroyed) return undefined;
+      throw error;
+    }
+    generationRequest.cleanup();
     return res.status(200).json({
       trip: serializeTrip(generated.trip, req.user._id),
       summary: generated.summary,

@@ -60,6 +60,22 @@ export const tripService = {
     return data.trip;
   },
 
+  async searchTransportation(tripId, { refresh = false } = {}) {
+    const data = await request(`/trips/${tripId}/transportation/search`, {
+      method: 'POST',
+      body: JSON.stringify({ refresh }),
+    });
+    return { transportationPlan: data.transportationPlan, trip: data.trip };
+  },
+
+  async selectTransportationOption(tripId, direction, optionId) {
+    const data = await request(`/trips/${tripId}/transportation/selection`, {
+      method: 'PUT',
+      body: JSON.stringify({ direction, optionId }),
+    });
+    return { transportationPlan: data.transportationPlan, trip: data.trip };
+  },
+
   async voteOnPlace(tripId, placeId, vote) {
     const data = await request(`/trips/${tripId}/voting-places/${encodeURIComponent(placeId)}/vote`, {
       method: 'POST',
@@ -76,11 +92,12 @@ export const tripService = {
     return data.trip;
   },
 
-  async createTrip(formData) {
+  async createTrip(formData, { signal } = {}) {
     if (formData.draftId) {
       const data = await request(`/trips/${formData.draftId}/finalize`, {
         method: 'POST',
         body: JSON.stringify(formData),
+        signal,
       });
       return {
         ...data.trip,
@@ -92,6 +109,7 @@ export const tripService = {
     const data = await request('/trips', {
       method: 'POST',
       body: JSON.stringify(formData),
+      signal,
     });
     return {
       ...data.trip,

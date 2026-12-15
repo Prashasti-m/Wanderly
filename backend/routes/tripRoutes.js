@@ -29,6 +29,10 @@ const {
   voteOnPlace,
 } = require('../controllers/itineraryController');
 const {
+  searchTransportation,
+  selectTransportationOption,
+} = require('../controllers/transportationController');
+const {
   addPackingItem,
   togglePackingItem,
   removePackingItem,
@@ -53,6 +57,8 @@ router.post('/:tripId/itinerary/generate', itineraryGenerationLimiter, generateI
 router.post('/:tripId/itinerary/reopen', reopenItinerary);
 router.post('/:tripId/itinerary/approve', approveItinerary);
 router.post('/:tripId/itinerary/activities', addItineraryActivity);
+router.post('/:tripId/transportation/search', itineraryGenerationLimiter, searchTransportation);
+router.put('/:tripId/transportation/selection', selectTransportationOption);
 router.post('/:tripId/voting-places', addVotingPlace);
 router.post('/:tripId/voting-places/:placeId/vote', voteOnPlace);
 router.post('/:tripId/packing', addPackingItem);

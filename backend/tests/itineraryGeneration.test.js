@@ -278,6 +278,21 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
         itineraryInternals.requestGemini('test prompt'),
         (error) => error instanceof ItineraryError && error.statusCode === 504 && /took too long/i.test(error.message)
       );
+
+      const controller = new AbortController();
+      global.fetch = async (_input, options) => new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          const error = new Error('aborted by caller');
+          error.name = 'AbortError';
+          reject(error);
+        }, { once: true });
+      });
+      const cancelledRequest = itineraryInternals.requestGemini('test prompt', { signal: controller.signal });
+      setTimeout(() => controller.abort(), 0);
+      await assert.rejects(
+        cancelledRequest,
+        (error) => error instanceof ItineraryError && error.statusCode === 499 && error.code === 'GENERATION_CANCELLED'
+      );
     });
 
     await t.test('G: rejects negative costs, unknown places, and over-budget Gemini itineraries', async () => {
@@ -294,7 +309,39 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       overBudget.days[0].accommodationCostPerPersonINR = 500; // total becomes 1200 > 950
       assert.throws(
         () => itineraryInternals.validateAndNormalize(overBudget, trip, 'group', prefs, research, new Map()),
-        (error) => error instanceof ItineraryError && error.statusCode === 422 && /exceeds/i.test(error.message)
+        (error) => error instanceof ItineraryError && error.statusCode === 422 &&
+          error.code === 'TRIP_BUDGET_EXCEEDED' &&
+          error.budgetRecommendation.enteredBudgetINR === 950 &&
+          error.budgetRecommendation.estimatedMinimumRequiredBudgetINR === 1200 &&
+          error.budgetRecommendation.recommendedBudgetINR > 950
+      );
+
+      const unevenPlan = validGeminiPlan();
+      unevenPlan.days[0].accommodationCostPerPersonINR = 400;
+      unevenPlan.days.push({
+        ...JSON.parse(JSON.stringify(unevenPlan.days[0])),
+        dayNumber: 2,
+        date: '2027-03-11',
+        title: 'Low-cost local day',
+        foodCostPerPersonINR: 100,
+        accommodationCostPerPersonINR: 100,
+        transportCostPerPersonINR: 50,
+        miscellaneousCostPerPersonINR: 50,
+      });
+      const twoDayTrip = { ...trip, endDate: '2027-03-11' };
+      const unevenResult = itineraryInternals.validateAndNormalize(
+        unevenPlan,
+        twoDayTrip,
+        'group',
+        { ...prefs, perPersonBudget: 2000 },
+        research,
+        new Map()
+      );
+      assert.ok(unevenResult.days[0].budgetBreakdown.total > 1000);
+      assert.equal(unevenResult.budgetBreakdown.total, 1600);
+      assert.equal(
+        unevenResult.days.reduce((sum, day) => sum + day.budgetBreakdown.total, 0),
+        unevenResult.budgetBreakdown.total
       );
 
       const negativeCost = validGeminiPlan();
@@ -310,6 +357,77 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
         () => itineraryInternals.validateAndNormalize(unknownPlace, trip, 'group', prefs, research, new Map()),
         (error) => error instanceof ItineraryError && error.statusCode === 502 && /unknown or duplicate/i.test(error.message)
       );
+    });
+
+    await t.test('retries an over-budget itinerary with cheaper generation instructions before saving', async () => {
+      const creatorId = new mongoose.Types.ObjectId();
+      const tripDoc = new Trip({
+        _id: new mongoose.Types.ObjectId(),
+        createdBy: creatorId,
+        name: 'Budget Escape',
+        destination: 'Hyderabad',
+        startingLocation: 'Hyderabad',
+        startDate: '2027-03-10',
+        endDate: '2027-03-10',
+        expectedMembers: 1,
+        status: 'Draft',
+        members: [{
+          id: creatorId.toString(),
+          userId: creatorId,
+          name: 'Traveler',
+          email: 'traveler@gmail.com',
+          role: 'Organizer',
+          budget: 1000,
+          vibe: 'Budget Friendly',
+          interests: ['Street Food'],
+          preferencesSubmitted: true,
+        }],
+      });
+      tripDoc.save = async () => tripDoc;
+      Trip.findById = async () => tripDoc;
+      Trip.updateOne = async () => ({ acknowledged: true });
+      researchInternals.resetCache();
+      let geminiCalls = 0;
+      let retryPrompt = '';
+      global.fetch = async (input, options = {}) => {
+        const url = new URL(input);
+        if (url.hostname === 'nominatim.test') {
+          return jsonResponse([{ lat: '17.385', lon: '78.4867', address: { country_code: 'in', country: 'India' } }]);
+        }
+        if (url.hostname === 'overpass-primary.test') {
+          const fixture = makeResearchFixture('Hyderabad');
+          return jsonResponse({
+            elements: [
+              ...fixture.attractions.map((place) => ({
+                type: place.id.split('/')[0], id: Number(place.id.split('/')[1]), lat: place.lat, lon: place.lon,
+                tags: { tourism: 'attraction', name: place.name },
+              })),
+              ...fixture.food.map((place) => ({
+                type: 'node', id: Number(place.id.split('/')[1]), lat: place.lat, lon: place.lon,
+                tags: { amenity: 'restaurant', name: place.name },
+              })),
+            ],
+          });
+        }
+        if (url.hostname === 'osrm.test') {
+          return jsonResponse({ code: 'Ok', durations: [[0, 300, 300, 300], [300, 0, 300, 300], [300, 300, 0, 300], [300, 300, 300, 0]], distances: [[0, 2000, 2000, 2000], [2000, 0, 2000, 2000], [2000, 2000, 0, 2000], [2000, 2000, 2000, 0]] });
+        }
+        if (url.hostname === 'generativelanguage.googleapis.com') {
+          geminiCalls += 1;
+          const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+          if (geminiCalls === 2) retryPrompt = prompt;
+          const plan = validGeminiPlan();
+          if (geminiCalls === 1) plan.days[0].accommodationCostPerPersonINR = 800;
+          return jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] } }] });
+        }
+        throw new Error(`Unexpected test request: ${url.hostname}`);
+      };
+
+      const generated = await generateAndSaveItinerary(tripDoc, { mode: 'preliminary' });
+      assert.equal(geminiCalls, 2);
+      assert.match(retryPrompt, /prior plan estimated/i);
+      assert.equal(generated.trip.itineraryMeta.totalBudget, 950);
+      assert.ok(generated.trip.itineraryMeta.totalBudget <= 1000);
     });
 
     await t.test('C & H: group regeneration uses submitted preferences only and enforces lowest budget', async () => {

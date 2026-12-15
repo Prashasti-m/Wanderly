@@ -90,8 +90,8 @@ export function TripProvider({ children }) {
     [user]
   );
 
-  const createTrip = async (formData) => {
-    const newTrip = await tripService.createTrip(formData);
+  const createTrip = async (formData, options = {}) => {
+    const newTrip = await tripService.createTrip(formData, options);
     setTrips((prev) => [newTrip, ...prev.filter((t) => t.id !== newTrip.id)]);
     prependActivity('created a new group trip', newTrip.destination, newTrip.name, 'trip');
     return newTrip;

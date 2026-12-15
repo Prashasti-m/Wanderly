@@ -15,6 +15,26 @@ class ItineraryError extends Error {
   }
 }
 
+class BudgetExceededError extends ItineraryError {
+  constructor(perPersonBudget, estimatedTotal, durationDays, breakdown = {}) {
+    const estimate = Number(estimatedTotal) || 0;
+    const recommendation = Math.min(1000000, Math.ceil((estimate * 1.2) / 500) * 500);
+    super(
+      `We tried a lower-cost itinerary, but its estimated total is ₹${estimate.toLocaleString('en-IN')} per person for ${durationDays} days, above your ₹${perPersonBudget.toLocaleString('en-IN')} budget.`,
+      422
+    );
+    this.code = 'TRIP_BUDGET_EXCEEDED';
+    this.budgetRecommendation = {
+      enteredBudgetINR: perPersonBudget,
+      estimatedMinimumRequiredBudgetINR: estimate,
+      recommendedBudgetINR: Math.max(perPersonBudget, recommendation),
+      durationDays,
+      breakdownPerPersonINR: breakdown,
+      explanation: `The most affordable itinerary generated still estimates ₹${estimate.toLocaleString('en-IN')} per person across ${durationDays} days. This includes accommodation, food, transport, activities, and miscellaneous costs. Estimates are indicative and may change with live prices.`,
+    };
+  }
+}
+
 function isMemberPreferenceSubmitted(member, trip) {
   if (member.preferencesSubmitted === true) return true;
   const isCreator = member.userId?.toString() === trip.createdBy?.toString() ||
@@ -181,7 +201,7 @@ function responseSchema() {
   };
 }
 
-function promptFor(trip, mode, preferences, research) {
+function promptFor(trip, mode, preferences, research, optimizationFeedback = '') {
   const candidates = [
     ...research.attractions.map((place) => ({
       id: place.id, name: place.name, kind: place.kind, category: place.category,
@@ -210,7 +230,8 @@ function promptFor(trip, mode, preferences, research) {
     'Create a realistic, source-constrained, day-wise travel itinerary as JSON.',
     'Attractions and food venues MUST be selected only by exact id from the supplied OpenStreetMap candidate list. Never invent, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.',
     'Use exactly three distinct attraction candidates per day, one for each of Morning, Afternoon, Evening. Choose nearby places on the same day. Keep total planned visit time plus travel within about 10 hours/day. Use at least one verified food venue per day and no more than two.',
-    'Include estimated per-person amounts in Indian Rupees only. These are estimates, not live prices. Keep every day total at or below its supplied daily cap, including accommodation, food, transport, activities, and miscellaneous. Avoid costly activities. Set zero when a cost is unknown rather than guessing a high price.',
+    'The per-person budget is a hard maximum for the complete trip, not a per-day budget. Estimate the full trip total across every date and keep its sum at or below perPersonBudgetINR. Daily allocations are planning targets that sum to the whole-trip budget; costs may be higher on some days and lower on others as long as the complete trip total stays within the cap.',
+    'Include per-person estimates in Indian Rupees for accommodation, food, local in-destination transport only, activity fees, and miscellaneous expenses. Do not include travel from the starting location to the destination, airport/station transfers for that main journey, or the return journey; those costs are planned separately by Wanderly transportation options. Divide shared group expenses by accepted group size. These are estimates, not live prices. Prefer free attractions, affordable local food, and public transport when needed to fit the whole-trip cap. Avoid costly activities. Use zero only for genuinely free costs, not to hide unknown costs; make a reasonable conservative estimate for unknown local expenses.',
     'For group plans balance the supplied members interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
     'Return exactly one day for every date, in order, from the trip start through end date. Use short, useful activity descriptions and meal guidance. No markdown.',
     JSON.stringify({
@@ -226,10 +247,11 @@ function promptFor(trip, mode, preferences, research) {
         expectedTravellers: Number(trip.expectedMembers) || preferences.groupSize,
         acceptedGroupSize: preferences.groupSize,
         perPersonBudgetINR: preferences.perPersonBudget,
-        dailyBudgetCapsINR: dailyCaps,
+        dailyBudgetTargetsINR: dailyCaps,
       },
       consideredMemberPreferences: memberProfiles,
       verifiedOpenStreetMapCandidates: candidates,
+      optimizationFeedback,
     }),
   ].join('\n\n');
 }
@@ -279,9 +301,12 @@ async function verifyGeminiConfiguration() {
   }
 }
 
-async function requestGeminiOnce(prompt, model, apiKey) {
+async function requestGeminiOnce(prompt, model, apiKey, signal) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener('abort', abortFromCaller, { once: true });
   const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
   let response;
   try {
@@ -301,6 +326,11 @@ async function requestGeminiOnce(prompt, model, apiKey) {
     });
   } catch (error) {
     if (error.name === 'AbortError') {
+      if (signal?.aborted) {
+        const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
+        cancelled.code = 'GENERATION_CANCELLED';
+        throw cancelled;
+      }
       const timeoutError = new ItineraryError('Gemini took too long to respond. Try generating the itinerary again.', 504);
       timeoutError.retryable = true;
       throw timeoutError;
@@ -312,6 +342,7 @@ async function requestGeminiOnce(prompt, model, apiKey) {
     throw networkError;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', abortFromCaller);
   }
 
   if (!response.ok) {
@@ -356,7 +387,7 @@ async function requestGeminiOnce(prompt, model, apiKey) {
   }
 }
 
-async function requestGemini(prompt) {
+async function requestGemini(prompt, { signal } = {}) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
   const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
@@ -365,11 +396,16 @@ async function requestGemini(prompt) {
 
   let lastError;
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    if (signal?.aborted) {
+      const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
+      cancelled.code = 'GENERATION_CANCELLED';
+      throw cancelled;
+    }
     try {
-      return await requestGeminiOnce(prompt, model, apiKey);
+      return await requestGeminiOnce(prompt, model, apiKey, signal);
     } catch (error) {
       lastError = error;
-      if (!error.retryable || attempt >= maxRetries) throw error;
+      if (signal?.aborted || !error.retryable || attempt >= maxRetries) throw error;
       const delayMs = Number.isFinite(error.retryAfterMs) ? error.retryAfterMs : 800 * (attempt + 1);
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
@@ -452,9 +488,6 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
         throw new ItineraryError(`Gemini returned invalid activity details for day ${index + 1}. No changes were saved.`, 502);
       }
       const cost = ensureNonNegativeWhole(activity.estimatedCostPerPersonINR, 'activity cost');
-      if (cost > preferences.perPersonBudget) {
-        throw new ItineraryError('Gemini suggested an activity over the per-person budget. No changes were saved; try again.', 422);
-      }
       activitySlots.add(activity.slot);
       dayPlaceIds.add(place.id);
       dayActivitiesCost += cost;
@@ -489,11 +522,6 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       miscellaneous: ensureNonNegativeWhole(plannedDay.miscellaneousCostPerPersonINR, 'miscellaneous'),
     };
     const total = Object.values(categoryCosts).reduce((sum, amount) => sum + amount, 0);
-    const dailyCap = Math.floor(preferences.perPersonBudget / durationDays) +
-      (index < preferences.perPersonBudget % durationDays ? 1 : 0);
-    if (total > dailyCap) {
-      throw new ItineraryError(`Day ${index + 1} exceeds its per-person budget allocation. No changes were saved; try again.`, 422);
-    }
     Object.entries(categoryCosts).forEach(([category, amount]) => { budgetBreakdown[category] += amount; });
     budgetBreakdown.total += total;
 
@@ -529,7 +557,12 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
   });
 
   if (budgetBreakdown.total > preferences.perPersonBudget) {
-    throw new ItineraryError('The itinerary exceeds the total per-person budget. No changes were saved; try again.', 422);
+    throw new BudgetExceededError(
+      preferences.perPersonBudget,
+      budgetBreakdown.total,
+      durationDays,
+      Object.fromEntries(Object.entries(budgetBreakdown).filter(([category]) => category !== 'total'))
+    );
   }
 
   const center = { id: 'destination-center', lat: research.destinationPoint.lat, lon: research.destinationPoint.lon };
@@ -561,10 +594,10 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       activity,
       place: research.attractions.find((item) => item.id === activity.sourceId),
     }));
-    const origin = research.originPoint && geographicDistanceKm(research.originPoint, center) <= 80
-      ? { ...research.originPoint, id: 'trip-start' }
-      : center;
-    let previous = day.day === 1 ? origin : center;
+    // The journey from the actual trip origin is planned separately in the
+    // transportation comparison. Daily itinerary routing starts in-destination
+    // so a long-distance origin never distorts day-one pacing.
+    let previous = center;
     while (pending.length) {
       pending.sort((left, right) => legMetric(previous, left.place).durationMinutes - legMetric(previous, right.place).durationMinutes);
       const next = pending.shift();
@@ -573,9 +606,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       next.activity.travelDistanceKm = leg.distanceKm;
       next.activity.travelEstimateSource = leg.source;
       next.activity.travelFrom = ordered.length === 0
-        ? (day.day === 1 && research.originPoint && geographicDistanceKm(research.originPoint, center) <= 80
-          ? trip.startingLocation || 'Starting location'
-          : 'Destination center')
+        ? 'Destination center'
         : ordered[ordered.length - 1].title;
       next.activity.slot = DAY_SLOTS[ordered.length];
       ordered.push(next.activity);
@@ -640,6 +671,7 @@ async function generateAndSaveItinerary(trip, {
   expectedReview,
   actorUserId = null,
   actorName = '',
+  signal,
 } = {}) {
   if (expectedReview) verifyReviewSnapshot(trip, expectedReview);
   if (!['preliminary', 'group'].includes(mode)) throw new ItineraryError('Choose a valid itinerary generation mode.', 400);
@@ -679,34 +711,66 @@ async function generateAndSaveItinerary(trip, {
     if (error instanceof ResearchError) throw new ItineraryError(error.message, error.statusCode);
     throw error;
   }
-  const plan = await requestGemini(promptFor(trip, mode, preferenceData, research));
-  const planDays = Array.isArray(plan?.days) ? plan.days : [];
-  const selectedActivityIds = [...new Set(planDays.flatMap((day) =>
-    Array.isArray(day?.activities) ? day.activities.map((activity) => activity?.placeId) : []
-  ).filter(Boolean))];
-  const selectedIds = [...new Set(planDays.flatMap((day) => [
-    ...(Array.isArray(day?.activities) ? day.activities.map((activity) => activity?.placeId) : []),
-    ...(Array.isArray(day?.foodRecommendations) ? day.foodRecommendations.map((recommendation) => recommendation?.placeId) : []),
-  ]).filter(Boolean))];
-  const selectedPlaces = selectedActivityIds.map((id) => research.attractions.find((place) => place.id === id)).filter(Boolean);
-  const placeById = new Map([...research.attractions, ...research.food].map((place) => [place.id, place]));
-  console.info(`[Itinerary generation] Gemini selected OSM candidates=${JSON.stringify(selectedIds.map((id) => {
-    const place = placeById.get(id);
-    return { id, lat: place?.lat ?? null, lon: place?.lon ?? null, verified: Boolean(place) };
-  }))}`);
-  const destinationCenter = {
-    id: 'destination-center',
-    lat: research.destinationPoint.lat,
-    lon: research.destinationPoint.lon,
-  };
-  const routePlaces = [
-    destinationCenter,
-    ...selectedPlaces,
-    ...(research.originPoint ? [{ ...research.originPoint, id: 'trip-start' }] : []),
-  ];
-  const routeTimes = await estimateTravelRoutes(routePlaces);
-  const normalized = validateAndNormalize(plan, trip, mode, preferenceData, research, routeTimes);
+  let normalized;
+  let previousBudgetFailure = null;
+  const durationDays = Math.round((Date.parse(`${trip.endDate}T00:00:00Z`) - Date.parse(`${trip.startDate}T00:00:00Z`)) / 86400000) + 1;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (signal?.aborted) {
+      const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
+      cancelled.code = 'GENERATION_CANCELLED';
+      throw cancelled;
+    }
+    const optimizationFeedback = previousBudgetFailure
+      ? `The prior plan estimated ${previousBudgetFailure.budgetRecommendation.estimatedMinimumRequiredBudgetINR} INR per person, which exceeded the hard total cap of ${preferenceData.perPersonBudget} INR. Regenerate the complete trip with cheaper/free attractions, lower-cost meals and public transport. Reduce total costs across all days; do not merely move them between days.`
+      : '';
+    const plan = await requestGemini(promptFor(trip, mode, preferenceData, research, optimizationFeedback), { signal });
+    const planDays = Array.isArray(plan?.days) ? plan.days : [];
+    const selectedActivityIds = [...new Set(planDays.flatMap((day) =>
+      Array.isArray(day?.activities) ? day.activities.map((activity) => activity?.placeId) : []
+    ).filter(Boolean))];
+    const selectedIds = [...new Set(planDays.flatMap((day) => [
+      ...(Array.isArray(day?.activities) ? day.activities.map((activity) => activity?.placeId) : []),
+      ...(Array.isArray(day?.foodRecommendations) ? day.foodRecommendations.map((recommendation) => recommendation?.placeId) : []),
+    ]).filter(Boolean))];
+    const selectedPlaces = selectedActivityIds.map((id) => research.attractions.find((place) => place.id === id)).filter(Boolean);
+    const placeById = new Map([...research.attractions, ...research.food].map((place) => [place.id, place]));
+    console.info(`[Itinerary generation] Gemini selected OSM candidates=${JSON.stringify(selectedIds.map((id) => {
+      const place = placeById.get(id);
+      return { id, lat: place?.lat ?? null, lon: place?.lon ?? null, verified: Boolean(place) };
+    }))}`);
+    const destinationCenter = {
+      id: 'destination-center',
+      lat: research.destinationPoint.lat,
+      lon: research.destinationPoint.lon,
+    };
+    const routePlaces = [
+      destinationCenter,
+      ...selectedPlaces,
+    ];
+    const routeTimes = await estimateTravelRoutes(routePlaces);
+    if (signal?.aborted) {
+      const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
+      cancelled.code = 'GENERATION_CANCELLED';
+      throw cancelled;
+    }
+    try {
+      normalized = validateAndNormalize(plan, trip, mode, preferenceData, research, routeTimes);
+      break;
+    } catch (error) {
+      if (!(error instanceof BudgetExceededError)) throw error;
+      if (!previousBudgetFailure || error.budgetRecommendation.estimatedMinimumRequiredBudgetINR < previousBudgetFailure.budgetRecommendation.estimatedMinimumRequiredBudgetINR) {
+        previousBudgetFailure = error;
+      }
+      if (attempt === 1) throw previousBudgetFailure;
+    }
+  }
+  if (!normalized) throw previousBudgetFailure || new ItineraryError('Unable to build a valid itinerary. Try again.', 502);
 
+  if (signal?.aborted) {
+    const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
+    cancelled.code = 'GENERATION_CANCELLED';
+    throw cancelled;
+  }
   const latestTrip = await Trip.findById(trip._id);
   if (!latestTrip || generationFingerprint(latestTrip, mode) !== startingFingerprint) {
     throw new ItineraryError('Trip preferences or itinerary changed while this version was being generated. Reload the trip and try again.', 409);
@@ -733,6 +797,7 @@ async function generateAndSaveItinerary(trip, {
     perPersonBudget: preferenceData.perPersonBudget,
     totalBudget: normalized.budgetBreakdown.total,
     budgetBreakdown: normalized.budgetBreakdown,
+    transportCostBasis: 'local_only',
     priceBasis: 'Estimated only; prices are not live.',
     sourceAttribution: 'Place names, locations, and coordinates from OpenStreetMap contributors.',
     version,
@@ -760,6 +825,7 @@ async function generateAndSaveItinerary(trip, {
 
 module.exports = {
   ItineraryError,
+  BudgetExceededError,
   generateAndSaveItinerary,
   reopenFinalizedItinerary,
   snapshotCurrent,
@@ -767,6 +833,7 @@ module.exports = {
   durationLabel,
   _testOnly: {
     validateAndNormalize,
+    BudgetExceededError,
     selectPreferences,
     verifyReviewSnapshot,
     requestGemini,

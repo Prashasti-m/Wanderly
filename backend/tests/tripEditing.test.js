@@ -19,6 +19,7 @@ const {
 const { _testOnly: itineraryInternals } = require('../services/itineraryService');
 const { _testOnly: researchInternals } = require('../services/itineraryResearchService');
 const { appendTripNotifications } = require('../services/notificationService');
+const { _testOnly: tripDateInternals } = require('../controllers/tripController');
 
 function mockRes() {
   return {
@@ -41,6 +42,23 @@ function jsonResponse(payload, status = 200) {
     headers: { 'content-type': 'application/json' },
   });
 }
+
+test('trip dates reject past starts and inverted ranges, and derive active/completed status from date-only values', () => {
+  assert.equal(
+    tripDateInternals.validateTripDateRange('2027-01-09', '2027-01-12', '2027-01-10'),
+    'Starting date cannot be in the past.'
+  );
+  assert.equal(
+    tripDateInternals.validateTripDateRange('2027-01-10', '2027-01-09', '2027-01-10'),
+    'Ending date cannot be earlier than starting date.'
+  );
+  assert.equal(tripDateInternals.validateTripDateRange('2027-01-10', '2027-01-10', '2027-01-10'), '');
+
+  assert.equal(tripDateInternals.dateBasedTripStatus({ status: 'Planning', startDate: '2027-01-10', endDate: '2027-01-12' }, '2027-01-10'), 'Confirmed');
+  assert.equal(tripDateInternals.dateBasedTripStatus({ status: 'Planning', startDate: '2027-01-01', endDate: '2027-01-09' }, '2027-01-10'), 'Completed');
+  assert.equal(tripDateInternals.dateBasedTripStatus({ status: 'Draft', startDate: '2027-01-01', endDate: '2027-01-09' }, '2027-01-10'), 'Draft');
+  assert.equal(tripDateInternals.utcTodayIsoDate(new Date('2027-01-01T02:00:00+05:30')), '2026-12-31');
+});
 
 function makeTripDoc({ creatorId, friendId, status = 'Planning', itineraryStatus = 'Preliminary' } = {}) {
   const doc = new Trip({

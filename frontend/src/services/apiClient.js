@@ -22,6 +22,8 @@ export async function request(endpoint, options = {}) {
     const err = await response.json().catch(() => ({ message: 'Request failed' }));
     const requestError = new Error(err.message || `HTTP ${response.status}`);
     requestError.status = response.status;
+    requestError.payload = err;
+    if (err && typeof err === 'object') Object.assign(requestError, err);
     throw requestError;
   }
   return response.json();

@@ -635,6 +635,14 @@ async function geocodeDestination(destination) {
   return point;
 }
 
+async function geocodeLocation(location) {
+  const point = await geocode(location, true);
+  if (!isValidCoordinates(point?.lat, point?.lon)) {
+    throw new ResearchError('OpenStreetMap could not verify the starting location coordinates. Check the starting location and try again.', 422);
+  }
+  return point;
+}
+
 async function fetchDestinationResearch(destination, startingLocation, knownDestinationPoint = null) {
   const destinationPoint = knownDestinationPoint || await geocodeDestination(destination);
   const originPoint = startingLocation ? await geocode(startingLocation) : null;
@@ -696,6 +704,29 @@ async function estimateTravelRoutes(places) {
   return routes;
 }
 
+async function estimateDrivingRoute(from, to) {
+  if (!isValidCoordinates(from?.lat, from?.lon) || !isValidCoordinates(to?.lat, to?.lon)) return null;
+  const timeoutValue = Number(process.env.OSRM_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(timeoutValue) ? Math.max(3000, Math.min(15000, timeoutValue)) : 9000;
+  try {
+    const base = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
+    const url = `${base}/route/v1/driving/${Number(from.lon)},${Number(from.lat)};${Number(to.lon)},${Number(to.lat)}?overview=false&steps=false`;
+    const result = await fetchJson(url, {
+      headers: { 'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (transport planning)' },
+    }, timeoutMs);
+    const route = result.code === 'Ok' ? result.routes?.[0] : null;
+    if (!route || !Number.isFinite(route.distance) || !Number.isFinite(route.duration)) return null;
+    return {
+      distanceKm: Number((route.distance / 1000).toFixed(1)),
+      durationMinutes: Math.ceil(route.duration / 60),
+      source: 'osrm',
+    };
+  } catch (error) {
+    console.warn(`[Transportation] OSRM driving route unavailable: ${String(error.message || 'failed').slice(0, 160)}`);
+    return null;
+  }
+}
+
 async function estimateTravelTimes(places) {
   const routes = await estimateTravelRoutes(places);
   const times = new Map();
@@ -709,6 +740,8 @@ module.exports = {
   ResearchError,
   fetchDestinationResearch,
   geocodeDestination,
+  geocodeLocation,
+  estimateDrivingRoute,
   estimateTravelRoutes,
   estimateTravelTimes,
   validateCandidate,
