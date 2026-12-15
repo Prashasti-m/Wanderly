@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MapPin,
@@ -20,7 +20,7 @@ import BudgetSelector, { MAX_BUDGET } from '../components/BudgetSelector';
 import { POPULAR_DESTINATIONS, TRAVEL_INTERESTS, TRAVEL_VIBES } from '../data/mockData';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, formatDateRange } from '../utils/formatters';
+import { formatCurrency, formatDateRange, getUtcTodayIsoDate } from '../utils/formatters';
 import { isValidGmailAddress, normalizeEmail } from '../utils/validators';
 import { useAuth } from '../context/AuthContext';
 import { tripService } from '../services/tripService';
@@ -31,6 +31,11 @@ const STEPS = [
   { id: 3, title: 'Your Preferences', desc: 'Your budget & travel vibe' },
   { id: 4, title: 'Review & Create', desc: 'Confirm workspace' },
 ];
+
+function addDaysToIsoDate(date, days) {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
 
 export default function CreateTripPage() {
   const [searchParams] = useSearchParams();
@@ -55,16 +60,23 @@ export default function CreateTripPage() {
   const [emailInput, setEmailInput] = useState('');
   const [stepError, setStepError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [generationStatus, setGenerationStatus] = useState('');
+  const [budgetRecommendation, setBudgetRecommendation] = useState(null);
+  const [hasGenerationFailed, setHasGenerationFailed] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
   const [draftTripId, setDraftTripId] = useState(savedDraft?.draftTripId || '');
   const [invitationStatuses, setInvitationStatuses] = useState([]);
+  const submissionLockRef = useRef(false);
+  const submissionIdRef = useRef(0);
+  const generationControllerRef = useRef(null);
+  const todayIso = getUtcTodayIsoDate();
 
   const defaultFormData = {
     name: initialDest ? `${initialDest.split(',')[0]} Group Escape` : '',
     destination: initialDest,
     startingLocation: '',
-    startDate: '2027-05-14',
-    endDate: '2027-05-19',
+    startDate: todayIso,
+    endDate: addDaysToIsoDate(todayIso, 5),
     memberCount: 4,
     invitedEmails: [],
     budgetPerPerson: 8000,
@@ -72,6 +84,8 @@ export default function CreateTripPage() {
     interests: ['Street Food', 'Photography', 'Local Markets'],
   };
   const [formData, setFormData] = useState(savedDraft?.formData || defaultFormData);
+
+  useEffect(() => () => generationControllerRef.current?.abort(), []);
 
   useEffect(() => {
     if (!initialDraftId) return undefined;
@@ -124,6 +138,27 @@ export default function CreateTripPage() {
     }
   }, [draftStorageKey, draftTripId, formData, step, user?.id]);
 
+  const selectedVibes = Array.isArray(formData.vibe)
+    ? formData.vibe
+    : String(formData.vibe || '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+  const toggleVibe = (vibe) => {
+    setFormData((prev) => {
+      const current = Array.isArray(prev.vibe)
+        ? prev.vibe
+        : String(prev.vibe || '')
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean);
+      const exists = current.includes(vibe);
+      const next = exists ? current.filter((item) => item !== vibe) : [...current, vibe];
+      return { ...prev, vibe: next.join(', ') };
+    });
+  };
+
   const validateCurrentStep = () => {
     if (step === 1) {
       if (!formData.name.trim()) {
@@ -142,6 +177,10 @@ export default function CreateTripPage() {
         setStepError('Please select both starting and ending dates.');
         return false;
       }
+      if (formData.startDate < todayIso) {
+        setStepError('Starting date cannot be in the past. Choose today or a future date.');
+        return false;
+      }
       if (formData.endDate < formData.startDate) {
         setStepError('Ending date cannot be earlier than starting date.');
         return false;
@@ -157,8 +196,8 @@ export default function CreateTripPage() {
         setStepError('Enter a whole-rupee budget from ₹1 to ₹10,00,000.');
         return false;
       }
-      if (!formData.vibe) {
-        setStepError('Choose your preferred travel vibe.');
+      if (!selectedVibes.length) {
+        setStepError('Select at least one preferred travel vibe.');
         return false;
       }
       if (!formData.interests.length) {
@@ -174,13 +213,13 @@ export default function CreateTripPage() {
     setInvitationStatuses(items || []);
   };
 
-  const ensureDraftTrip = async () => {
+  const ensureDraftTrip = async (draftFormData = formData) => {
     if (!draftTripId) {
-      const draft = await tripService.createTripDraft(formData);
+      const draft = await tripService.createTripDraft(draftFormData);
       setDraftTripId(draft.id);
       return draft.id;
     }
-    const updated = await tripService.updateTripDraft(draftTripId, formData);
+    const updated = await tripService.updateTripDraft(draftTripId, draftFormData);
     updateInvitationStatuses(updated.invitations);
     return draftTripId;
   };
@@ -188,7 +227,7 @@ export default function CreateTripPage() {
   const handleNext = async () => {
     if (!validateCurrentStep()) return;
     setStepError('');
-    if (step === 1 && draftTripId) {
+    if ((step === 1 && draftTripId) || step === 3) {
       setIsSubmitting(true);
       try {
         await ensureDraftTrip();
@@ -203,7 +242,17 @@ export default function CreateTripPage() {
   };
 
   const handleBack = () => {
+    if (step === 4 && submissionLockRef.current) {
+      submissionIdRef.current += 1;
+      submissionLockRef.current = false;
+      generationControllerRef.current?.abort();
+      generationControllerRef.current = null;
+      setIsSubmitting(false);
+      setGenerationStatus('');
+    }
     setStepError('');
+    setBudgetRecommendation(null);
+    setHasGenerationFailed(false);
     setStep((prev) => Math.max(1, prev - 1));
   };
 
@@ -301,27 +350,43 @@ export default function CreateTripPage() {
     });
   };
 
-  const handleCreateTrip = async () => {
-    if (isSubmitting) return;
+  const handleCreateTrip = async (tripFormData = formData) => {
+    if (submissionLockRef.current) return;
+    submissionLockRef.current = true;
+    const requestId = ++submissionIdRef.current;
+    const controller = new AbortController();
+    generationControllerRef.current = controller;
     setStepError('');
+    setBudgetRecommendation(null);
+    setHasGenerationFailed(false);
+    setGenerationStatus('Researching verified local places, generating your itinerary, and checking the total per-person budget. This can take a couple of minutes.');
     setIsSubmitting(true);
     try {
-      const created = await createTrip({ ...formData, ...(draftTripId ? { draftId: draftTripId } : {}) });
-      if (draftTripId) sessionStorage.removeItem(draftStorageKey);
+      const activeDraftId = draftTripId || await ensureDraftTrip(tripFormData);
+      if (requestId !== submissionIdRef.current || controller.signal.aborted) return;
+      const created = await createTrip(
+        { ...tripFormData, draftId: activeDraftId },
+        { signal: controller.signal }
+      );
+      if (requestId !== submissionIdRef.current || controller.signal.aborted) return;
+      sessionStorage.removeItem(draftStorageKey);
       showToast(`"${created.name}" created and saved!`);
       if (created.invitationWarnings?.length) {
         showToast(created.invitationWarnings[0], 'error');
       }
-      if (created.itineraryWarning) {
-        showToast(created.itineraryWarning, 'error');
-      }
       navigate(`/trips/${created.id}`);
     } catch (error) {
-      const message = error.message || 'Unable to create trip. Please try again.';
-      setStepError(message);
-      showToast(message, 'error');
+      if (controller.signal.aborted || requestId !== submissionIdRef.current) return;
+      if (error.budgetRecommendation) setBudgetRecommendation(error.budgetRecommendation);
+      setHasGenerationFailed(true);
+      setStepError(error.message || 'Unable to create the trip. Please retry.');
     } finally {
-      setIsSubmitting(false);
+      if (requestId === submissionIdRef.current) {
+        submissionLockRef.current = false;
+        generationControllerRef.current = null;
+        setIsSubmitting(false);
+        setGenerationStatus('');
+      }
     }
   };
 
@@ -487,8 +552,17 @@ export default function CreateTripPage() {
                   </label>
                   <input
                     type="date"
+                    min={todayIso}
                     value={formData.startDate}
-                    onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                    onChange={(e) => {
+                      const startDate = e.target.value;
+                      setFormData((previous) => ({
+                        ...previous,
+                        startDate,
+                        endDate: previous.endDate < startDate ? startDate : previous.endDate,
+                      }));
+                      setStepError('');
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
                   />
                 </div>
@@ -498,8 +572,12 @@ export default function CreateTripPage() {
                   </label>
                   <input
                     type="date"
+                    min={formData.startDate || todayIso}
                     value={formData.endDate}
-                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, endDate: e.target.value });
+                      setStepError('');
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
                   />
                 </div>
@@ -644,24 +722,32 @@ export default function CreateTripPage() {
               />
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-2">
-                  Preferred Travel Vibe
-                </label>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-[#172B4D]">
+                    Preferred Travel Vibe
+                  </label>
+                  <span className="text-[11px] text-slate-400">Select one or more</span>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {TRAVEL_VIBES.map((vibe) => (
-                    <button
-                      key={vibe}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, vibe })}
-                      className={`rounded-2xl border px-3.5 py-2.5 text-xs font-semibold text-left transition-all ${
-                        formData.vibe === vibe
-                          ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
-                          : 'border-slate-200 bg-[#F8FAFC] text-[#172B4D] hover:border-[#087E83]/40'
-                      }`}
-                    >
-                      {vibe}
-                    </button>
-                  ))}
+                  {TRAVEL_VIBES.map((vibe) => {
+                    const active = selectedVibes.includes(vibe);
+                    return (
+                      <button
+                        key={vibe}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleVibe(vibe)}
+                        className={`inline-flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold text-left transition-all ${
+                          active
+                            ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
+                            : 'border-slate-200 bg-[#F8FAFC] text-[#172B4D] hover:border-[#087E83]/40'
+                        }`}
+                      >
+                        <span>{vibe}</span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -779,10 +865,76 @@ export default function CreateTripPage() {
             </div>
           )}
 
-          {stepError && (
+          {step === 4 && isSubmitting && (
+            <div role="status" aria-live="polite" className="mt-5 flex items-start gap-3 rounded-2xl border border-[#087E83]/20 bg-[#087E83]/5 px-4 py-3.5">
+              <div className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+              <p className="text-sm leading-5 text-[#42526E]">{generationStatus}</p>
+            </div>
+          )}
+
+          {stepError && !budgetRecommendation && (
             <p className="mt-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-600">
               {stepError}
             </p>
+          )}
+
+          {budgetRecommendation && (
+            <div role="alert" className="mt-5 space-y-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950">
+              <div>
+                <p className="font-bold">This trip needs a higher budget</p>
+                <p className="mt-1 text-xs leading-5 text-amber-900">{stepError}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl bg-white/80 px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Entered budget / person</p>
+                  <p className="mt-1 font-semibold">{formatCurrency(budgetRecommendation.enteredBudgetINR)}</p>
+                </div>
+                <div className="rounded-xl bg-white/80 px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Estimated minimum / person</p>
+                  <p className="mt-1 font-semibold">{formatCurrency(budgetRecommendation.estimatedMinimumRequiredBudgetINR)}</p>
+                </div>
+                <div className="rounded-xl bg-white/80 px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Recommended budget / person</p>
+                  <p className="mt-1 font-semibold">{formatCurrency(budgetRecommendation.recommendedBudgetINR)}</p>
+                </div>
+              </div>
+              <p className="text-xs leading-5 text-amber-900">{budgetRecommendation.explanation}</p>
+              {budgetRecommendation.breakdownPerPersonINR && (
+                <p className="text-[11px] text-amber-900">
+                  Estimated total includes {Object.entries(budgetRecommendation.breakdownPerPersonINR)
+                    .map(([category, amount]) => `${category}: ${formatCurrency(amount)}`)
+                    .join(' · ')} per person.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {budgetRecommendation.recommendedBudgetINR > budgetRecommendation.enteredBudgetINR &&
+                budgetRecommendation.recommendedBudgetINR <= MAX_BUDGET ? (
+                  <>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        const updatedFormData = {
+                          ...formData,
+                          budgetPerPerson: budgetRecommendation.recommendedBudgetINR,
+                        };
+                        setFormData(updatedFormData);
+                        setBudgetRecommendation(null);
+                        handleCreateTrip(updatedFormData);
+                      }}
+                      disabled={isSubmitting}
+                      iconLeft={<RotateCw className="h-4 w-4" />}
+                    >
+                      Increase budget and retry
+                    </Button>
+                    <p className="text-[11px] text-amber-900">Your budget only changes if you choose this option.</p>
+                  </>
+                ) : (
+                  <p className="text-xs font-medium text-amber-950">
+                    This estimate is at or above Wanderly’s maximum supported budget. Shorten the trip or choose a less costly destination, then retry.
+                  </p>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Footer Controls */}
@@ -791,7 +943,7 @@ export default function CreateTripPage() {
               <Button
                 variant="outline"
                 onClick={handleBack}
-                disabled={isSubmitting}
+                disabled={isSubmitting && step !== 4}
                 iconLeft={<ArrowLeft className="h-4 w-4" />}
               >
                 Back
@@ -813,7 +965,7 @@ export default function CreateTripPage() {
                 disabled={isSubmitting}
                 iconLeft={<Sparkles className="h-4 w-4" />}
               >
-                {isSubmitting ? 'Creating Trip...' : 'Create Trip Workspace'}
+                {isSubmitting ? 'Creating Trip...' : hasGenerationFailed ? 'Retry Generation' : 'Create Trip Workspace'}
               </Button>
             )}
           </div>

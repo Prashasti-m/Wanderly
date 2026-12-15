@@ -7,6 +7,7 @@ let overpassQueue = Promise.resolve();
 let geocodeQueue = Promise.resolve();
 
 const PRIVATE_COFFEE_OVERPASS = 'https://overpass.private.coffee/api/interpreter';
+const OVERPASS_API_DE = 'https://overpass-api.de/api/interpreter';
 const REGIONAL_OVERPASS = {
   europe: 'https://ovp.dresel.systems/api/interpreter',
   northAmerica: 'https://ovp.dresel.systems/api-na/interpreter',
@@ -16,6 +17,13 @@ const REGIONAL_OVERPASS = {
   africa: 'https://ovp.dresel.systems/api-af/interpreter',
   oceania: 'https://ovp.dresel.systems/api-oc/interpreter',
 };
+const FOOD_AMENITY_TAGS = new Set(['restaurant', 'cafe', 'fast_food', 'food_court', 'pub', 'bar']);
+const ATTRACTION_TAGS = new Set([
+  'attraction', 'museum', 'artwork', 'zoo', 'theme_park', 'viewpoint', 'gallery',
+  'monument', 'memorial', 'castle', 'archaeological_site', 'fort', 'ruins', 'palace',
+  'park', 'garden', 'nature_reserve', 'beach', 'peak', 'waterfall',
+]);
+const NOMINATIM_ATTRACTION_TYPES = new Set([...ATTRACTION_TAGS, 'national_park']);
 
 class ResearchError extends Error {
   constructor(message, statusCode = 503) {
@@ -214,28 +222,27 @@ async function geocode(query, required = false) {
   }
 }
 
+function isNonTouristName(name) {
+  return /\b(graveyard|cemetery|crematorium|burial ground)\b/i.test(String(name || ''));
+}
+
 function poiFromElement(element) {
   const tags = element.tags || {};
   if (!['node', 'way', 'relation'].includes(element.type) || !Number.isSafeInteger(Number(element.id)) || Number(element.id) <= 0) return null;
   const name = tags['name:en'] || tags.name;
-  if (!name || !String(name).trim()) return null;
+  if (!name || !String(name).trim() || isNonTouristName(name)) return null;
   const lat = Number(element.lat ?? element.center?.lat);
   const lon = Number(element.lon ?? element.center?.lon);
   if (!isValidCoordinates(lat, lon)) return null;
 
   const amenity = (tags.amenity || '').toLowerCase();
-  const isFood = ['restaurant', 'cafe', 'fast_food', 'food_court', 'pub', 'bar'].includes(amenity);
+  const isFood = FOOD_AMENITY_TAGS.has(amenity);
   const tourism = (tags.tourism || '').toLowerCase();
   const leisure = (tags.leisure || '').toLowerCase();
   const historic = (tags.historic || '').toLowerCase();
   const natural = (tags.natural || '').toLowerCase();
-  const attractionTags = new Set([
-    'attraction', 'museum', 'artwork', 'zoo', 'theme_park', 'viewpoint', 'gallery',
-    'monument', 'memorial', 'castle', 'archaeological_site', 'fort', 'ruins', 'palace',
-    'park', 'garden', 'nature_reserve', 'beach', 'peak', 'waterfall',
-  ]);
-  const isAttraction = attractionTags.has(tourism) || attractionTags.has(leisure) ||
-    attractionTags.has(historic) || attractionTags.has(natural);
+  const isAttraction = ATTRACTION_TAGS.has(tourism) || ATTRACTION_TAGS.has(leisure) ||
+    ATTRACTION_TAGS.has(historic) || ATTRACTION_TAGS.has(natural);
   if (!isFood && !isAttraction) return null;
 
   const id = `${element.type}/${element.id}`;
@@ -285,8 +292,22 @@ function validateCandidate(place, destinationPoint, radiusMeters, countryBoundar
   return { ok: true, distanceKm: Number(distance.toFixed(2)) };
 }
 
+function boundingBoxForRadius(point, radiusMeters) {
+  const km = radiusMeters / 1000;
+  const dLat = km / 111.32;
+  const cosLat = Math.max(0.1, Math.cos(point.lat * Math.PI / 180));
+  const dLon = km / (111.32 * cosLat);
+  return {
+    south: Math.max(-90, point.lat - dLat).toFixed(4),
+    west: Math.max(-180, point.lon - dLon).toFixed(4),
+    north: Math.min(90, point.lat + dLat).toFixed(4),
+    east: Math.min(180, point.lon + dLon).toFixed(4),
+  };
+}
+
 function overpassQuery(destinationPoint, radiusMeters, useCountryBoundary) {
   const location = `${destinationPoint.lat},${destinationPoint.lon}`;
+  const bbox = boundingBoxForRadius(destinationPoint, radiusMeters);
   const countryFilter = useCountryBoundary ? '(area.destinationCountry)' : '';
   const attractions = [
     `[tourism~"attraction|museum|artwork|zoo|theme_park|viewpoint|gallery"][name]`,
@@ -295,11 +316,11 @@ function overpassQuery(destinationPoint, radiusMeters, useCountryBoundary) {
     `[natural~"beach|peak|waterfall"][name]`,
   ];
   const attractionQueries = attractions.map((filter) =>
-    `nwr(around:${radiusMeters},${location})${countryFilter}${filter};`
+    `nw(around:${radiusMeters},${location})${countryFilter}${filter};`
   );
-  const foodQuery = `nwr(around:${radiusMeters},${location})${countryFilter}[amenity~"restaurant|cafe|fast_food|food_court|pub|bar"][name];`;
+  const foodQuery = `nw(around:${radiusMeters},${location})${countryFilter}[amenity~"restaurant|cafe|fast_food|food_court|pub|bar"][name];`;
   return [
-    `[out:json][timeout:${destinationPoint.queryTimeoutSeconds || 12}];`,
+    `[out:json][timeout:${destinationPoint.queryTimeoutSeconds || 12}][bbox:${bbox.south},${bbox.west},${bbox.north},${bbox.east}];`,
     ...(useCountryBoundary ? [`area["ISO3166-1"="${destinationPoint.countryCode.toUpperCase()}"]["admin_level"="2"]->.destinationCountry;`] : []),
     '(', ...attractionQueries, ');',
     'out center tags 120;',
@@ -321,6 +342,137 @@ function retryDelayMs(error, attempt) {
   return Math.min(4000, base * (2 ** attempt) + Math.floor(Math.random() * 100));
 }
 
+function poiFromNominatim(result) {
+  if (!result || !['node', 'way', 'relation'].includes(result.osm_type)) return null;
+  if (!Number.isSafeInteger(Number(result.osm_id)) || Number(result.osm_id) <= 0) return null;
+  const name = String(result.name || '').trim();
+  if (!name || isNonTouristName(name)) return null;
+  if (!isValidCoordinates(result.lat, result.lon)) return null;
+
+  const category = String(result.category || '').toLowerCase();
+  const type = String(result.type || '').toLowerCase();
+  const isFood = category === 'amenity' && FOOD_AMENITY_TAGS.has(type);
+  const isAttraction = ['tourism', 'historic', 'leisure', 'natural', 'boundary'].includes(category) &&
+    NOMINATIM_ATTRACTION_TYPES.has(type);
+  if (!isFood && !isAttraction) return null;
+
+  const address = result.address || {};
+  const location = [
+    address.suburb,
+    address.neighbourhood || address.city_district,
+    address.city || address.town || address.village,
+  ].filter(Boolean).slice(0, 2).join(', ');
+  const id = `${result.osm_type}/${result.osm_id}`;
+  return {
+    id,
+    name: name.slice(0, 160),
+    kind: isFood ? 'food' : 'attraction',
+    category: (type || category || 'attraction').replaceAll('_', ' '),
+    location,
+    lat: Number(result.lat),
+    lon: Number(result.lon),
+    countryCode: normalizeCountryCode(address.country_code),
+    countryName: String(address.country || '').trim(),
+    sourceUrl: `https://www.openstreetmap.org/${result.osm_type}/${result.osm_id}`,
+    description: '',
+  };
+}
+
+async function queryNominatimPois(destinationPoint, radiusMeters, tagQuery) {
+  const endpoint = (process.env.OSM_NOMINATIM_URL || 'https://nominatim.openstreetmap.org/search').trim();
+  const bbox = boundingBoxForRadius(destinationPoint, radiusMeters);
+  const url = new URL(endpoint);
+  url.searchParams.set('q', tagQuery);
+  url.searchParams.set('viewbox', `${bbox.west},${bbox.north},${bbox.east},${bbox.south}`);
+  url.searchParams.set('bounded', '1');
+  url.searchParams.set('format', 'jsonv2');
+  url.searchParams.set('limit', '25');
+  url.searchParams.set('addressdetails', '1');
+  url.searchParams.set('accept-language', 'en');
+
+  return withGeocodeSlot(() => fetchJson(url, {
+    headers: {
+      'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (itinerary planning; configure OSM_USER_AGENT)',
+      Accept: 'application/json',
+    },
+  }));
+}
+
+async function getPlacesFromNominatim(destinationPoint, radiusMeters) {
+  const attractionQueries = [
+    '[tourism=attraction]',
+    '[tourism=museum]',
+    '[tourism=viewpoint]',
+    '[leisure=park]',
+    '[historic=monument]',
+    '[natural=waterfall]',
+    '[natural=beach]',
+  ];
+  const foodQueries = ['[amenity=restaurant]', '[amenity=cafe]'];
+
+  const attractionsById = new Map();
+  const foodById = new Map();
+  const rejectionCounts = {};
+  let validResponseCount = 0;
+  let sawRateLimit = false;
+  let fetchedCount = 0;
+
+  const collect = (rows) => {
+    if (!Array.isArray(rows)) return;
+    validResponseCount += 1;
+    fetchedCount += rows.length;
+    for (const row of rows) {
+      const place = poiFromNominatim(row);
+      if (!place) continue;
+      const validation = validateCandidate(place, destinationPoint, radiusMeters, false);
+      if (!validation.ok) {
+        rejectionCounts[validation.reason] = (rejectionCounts[validation.reason] || 0) + 1;
+        continue;
+      }
+      const enriched = {
+        ...place,
+        distanceFromDestinationKm: validation.distanceKm,
+        countryBoundaryVerified: false,
+      };
+      if (enriched.kind === 'food') foodById.set(enriched.id, enriched);
+      else attractionsById.set(enriched.id, enriched);
+    }
+  };
+
+  for (let index = 0; index < attractionQueries.length; index += 1) {
+    if (attractionsById.size >= 15 || (index >= 4 && attractionsById.size >= 6)) break;
+    try {
+      const rows = await queryNominatimPois(destinationPoint, radiusMeters, attractionQueries[index]);
+      collect(rows);
+    } catch (error) {
+      if (Number(error.statusCode) === 429) sawRateLimit = true;
+      console.warn(`[Itinerary research] Nominatim fallback ${attractionQueries[index]} failed (HTTP ${error.statusCode || 'network'}): ${String(error.message || 'failed').slice(0, 180)}`);
+    }
+  }
+
+  for (const tagQuery of foodQueries) {
+    if (foodById.size >= 10) break;
+    try {
+      const rows = await queryNominatimPois(destinationPoint, radiusMeters, tagQuery);
+      collect(rows);
+    } catch (error) {
+      if (Number(error.statusCode) === 429) sawRateLimit = true;
+      console.warn(`[Itinerary research] Nominatim fallback ${tagQuery} failed (HTTP ${error.statusCode || 'network'}): ${String(error.message || 'failed').slice(0, 180)}`);
+    }
+  }
+
+  const attractions = [...attractionsById.values()].slice(0, 60);
+  const food = [...foodById.values()].slice(0, 30);
+  console.info(`[Itinerary research] Nominatim fallback destination=${destinationPoint.lat.toFixed(5)},${destinationPoint.lon.toFixed(5)} country=${destinationPoint.countryCode || 'unknown'} fetched=${fetchedCount} attractions=${attractions.length} food=${food.length} rejected=${JSON.stringify(rejectionCounts)}`);
+  return {
+    attractions,
+    food,
+    validResponse: validResponseCount > 0 && fetchedCount > 0,
+    sawRateLimit,
+    rejectionCounts,
+  };
+}
+
 async function getPlaces(destinationPoint) {
   const configuredRadius = Number(process.env.OSM_SEARCH_RADIUS_METERS);
   const radius = Math.min(30000, Math.max(12000, Number.isFinite(configuredRadius) && configuredRadius > 0 ? configuredRadius : 18000));
@@ -340,7 +492,7 @@ async function getPlaces(destinationPoint) {
     const configuredFallbacks = process.env.OSM_OVERPASS_FALLBACK_URLS?.trim();
     const fallbackEndpoints = configuredFallbacks
       ? configuredFallbacks.split(',').map((endpoint) => endpoint.trim()).filter(Boolean)
-      : [PRIVATE_COFFEE_OVERPASS];
+      : [PRIVATE_COFFEE_OVERPASS, OVERPASS_API_DE];
     const endpoints = [...new Set([primaryEndpoint, ...fallbackEndpoints])];
     const countryBoundaryVerified = Boolean(destinationPoint.countryCode);
     const timeoutValue = Number(process.env.OSM_OVERPASS_REQUEST_TIMEOUT_MS);
@@ -430,6 +582,26 @@ async function getPlaces(destinationPoint) {
       console.warn(`[Itinerary research] Verified OSM place count was too low at ${host}; trying the next endpoint.`);
     }
 
+    if (process.env.OSM_NOMINATIM_POI_FALLBACK !== 'false') {
+      console.warn('[Itinerary research] Overpass endpoints did not return enough verified places; falling back to bounded Nominatim POI search.');
+      const nominatimResult = await getPlacesFromNominatim(destinationPoint, radius);
+      if (nominatimResult.attractions.length >= 3 && nominatimResult.food.length >= 1) {
+        return cache(key, {
+          attractions: nominatimResult.attractions,
+          food: nominatimResult.food,
+        });
+      }
+      if (nominatimResult.sawRateLimit) sawRateLimit = true;
+      if (nominatimResult.validResponse && (nominatimResult.attractions.length + nominatimResult.food.length) > (bestCounts.attractions + bestCounts.food)) {
+        validResponse = true;
+        bestCounts = {
+          attractions: nominatimResult.attractions.length,
+          food: nominatimResult.food.length,
+        };
+        bestRejections = nominatimResult.rejectionCounts;
+      }
+    }
+
     if (validResponse) {
       console.warn(`[Itinerary research] Destination ${destinationPoint.lat.toFixed(5)},${destinationPoint.lon.toFixed(5)} best verified counts=${JSON.stringify(bestCounts)} rejects=${JSON.stringify(bestRejections)}`);
       if (bestCounts.attractions < 3) {
@@ -463,6 +635,14 @@ async function geocodeDestination(destination) {
   return point;
 }
 
+async function geocodeLocation(location) {
+  const point = await geocode(location, true);
+  if (!isValidCoordinates(point?.lat, point?.lon)) {
+    throw new ResearchError('OpenStreetMap could not verify the starting location coordinates. Check the starting location and try again.', 422);
+  }
+  return point;
+}
+
 async function fetchDestinationResearch(destination, startingLocation, knownDestinationPoint = null) {
   const destinationPoint = knownDestinationPoint || await geocodeDestination(destination);
   const originPoint = startingLocation ? await geocode(startingLocation) : null;
@@ -471,40 +651,87 @@ async function fetchDestinationResearch(destination, startingLocation, knownDest
 }
 
 function haversineMinutes(from, to) {
-  const radians = (degrees) => degrees * Math.PI / 180;
-  const earthKm = 6371;
-  const dLat = radians(to.lat - from.lat);
-  const dLon = radians(to.lon - from.lon);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(from.lat)) * Math.cos(radians(to.lat)) * Math.sin(dLon / 2) ** 2;
-  const distanceKm = earthKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.max(5, Math.ceil(distanceKm * 1.3 / 22 * 60));
+  const km = distanceKm(from, to);
+  return Math.max(5, Math.ceil(km * 1.3 / 22 * 60));
 }
 
-async function estimateTravelTimes(places) {
-  const times = new Map();
-  if (!places.length) return times;
+async function estimateTravelRoutes(places) {
+  const routes = new Map();
+  if (!places.length) return routes;
   const unique = [...new Map(places.map((place) => [place.id, place])).values()];
-  const coordinates = unique.map((place) => `${place.lon},${place.lat}`).join(';');
-  try {
-    const base = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
-    const url = `${base}/table/v1/driving/${coordinates}?annotations=duration`;
-    const routeTable = await fetchJson(url, {
-      headers: { 'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (itinerary planning)' },
-    }, 12000);
-    if (routeTable.code === 'Ok' && Array.isArray(routeTable.durations)) {
-      unique.forEach((from, i) => unique.forEach((to, j) => {
-        const seconds = routeTable.durations[i]?.[j];
-        if (Number.isFinite(seconds)) times.set(`${from.id}|${to.id}`, Math.max(0, Math.ceil(seconds / 60)));
-      }));
+  if (unique.length >= 2) {
+    const coordinates = unique.map((place) => `${place.lon},${place.lat}`).join(';');
+    const timeoutValue = Number(process.env.OSRM_TIMEOUT_MS);
+    const timeoutMs = Number.isFinite(timeoutValue) ? Math.max(3000, Math.min(15000, timeoutValue)) : 9000;
+    try {
+      const base = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
+      const url = `${base}/table/v1/driving/${coordinates}?annotations=duration,distance`;
+      const routeTable = await fetchJson(url, {
+        headers: { 'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (itinerary planning)' },
+      }, timeoutMs);
+      if (routeTable.code === 'Ok' && Array.isArray(routeTable.durations)) {
+        unique.forEach((from, i) => unique.forEach((to, j) => {
+          const seconds = routeTable.durations[i]?.[j];
+          const meters = routeTable.distances?.[i]?.[j];
+          if (Number.isFinite(seconds)) {
+            const fallbackKm = Number((distanceKm(from, to) * 1.3).toFixed(1));
+            routes.set(`${from.id}|${to.id}`, {
+              durationMinutes: Math.max(0, Math.ceil(seconds / 60)),
+              distanceKm: Number.isFinite(meters) ? Number((meters / 1000).toFixed(1)) : fallbackKm,
+              source: 'osrm',
+            });
+          }
+        }));
+      }
+    } catch (error) {
+      console.warn(`[Itinerary research] OSRM routing unavailable, using geographic estimates: ${String(error.message || 'failed').slice(0, 160)}`);
     }
-  } catch {
-    // A geographic estimate is retained if the optional public router is unavailable.
   }
   for (const from of unique) {
     for (const to of unique) {
       const key = `${from.id}|${to.id}`;
-      if (!times.has(key)) times.set(key, from.id === to.id ? 0 : haversineMinutes(from, to));
+      if (!routes.has(key)) {
+        routes.set(key, from.id === to.id
+          ? { durationMinutes: 0, distanceKm: 0, source: 'geographic' }
+          : {
+              durationMinutes: haversineMinutes(from, to),
+              distanceKm: Number((distanceKm(from, to) * 1.3).toFixed(1)),
+              source: 'geographic',
+            });
+      }
     }
+  }
+  return routes;
+}
+
+async function estimateDrivingRoute(from, to) {
+  if (!isValidCoordinates(from?.lat, from?.lon) || !isValidCoordinates(to?.lat, to?.lon)) return null;
+  const timeoutValue = Number(process.env.OSRM_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(timeoutValue) ? Math.max(3000, Math.min(15000, timeoutValue)) : 9000;
+  try {
+    const base = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
+    const url = `${base}/route/v1/driving/${Number(from.lon)},${Number(from.lat)};${Number(to.lon)},${Number(to.lat)}?overview=false&steps=false`;
+    const result = await fetchJson(url, {
+      headers: { 'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (transport planning)' },
+    }, timeoutMs);
+    const route = result.code === 'Ok' ? result.routes?.[0] : null;
+    if (!route || !Number.isFinite(route.distance) || !Number.isFinite(route.duration)) return null;
+    return {
+      distanceKm: Number((route.distance / 1000).toFixed(1)),
+      durationMinutes: Math.ceil(route.duration / 60),
+      source: 'osrm',
+    };
+  } catch (error) {
+    console.warn(`[Transportation] OSRM driving route unavailable: ${String(error.message || 'failed').slice(0, 160)}`);
+    return null;
+  }
+}
+
+async function estimateTravelTimes(places) {
+  const routes = await estimateTravelRoutes(places);
+  const times = new Map();
+  for (const [key, metric] of routes.entries()) {
+    times.set(key, metric.durationMinutes);
   }
   return times;
 }
@@ -513,6 +740,9 @@ module.exports = {
   ResearchError,
   fetchDestinationResearch,
   geocodeDestination,
+  geocodeLocation,
+  estimateDrivingRoute,
+  estimateTravelRoutes,
   estimateTravelTimes,
   validateCandidate,
   _testOnly: {
@@ -520,6 +750,8 @@ module.exports = {
     distanceKm,
     validateCandidate,
     overpassQuery,
+    poiFromNominatim,
+    getPlacesFromNominatim,
     resetCache() {
       researchCache.clear();
       researchInFlight.clear();

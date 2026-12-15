@@ -21,6 +21,38 @@ export const TRAVEL_INTERESTS = [
   'Wellness & Spa',
 ];
 
+export const FOOD_PREFERENCES = [
+  'Local Street Food',
+  'Vegetarian',
+  'Vegan',
+  'Seafood',
+  'Fine Dining',
+  'Cafes & Bakeries',
+  'Halal',
+  'Budget Eats',
+];
+
+export const ACCOMMODATION_PREFERENCES = [
+  'Boutique Hotel',
+  'Budget Stay',
+  'Homestay',
+  'Hostel',
+  'Resort',
+  'City Center',
+  'Quiet Retreat',
+];
+
+export const ACTIVITY_PREFERENCES = [
+  'Heritage Walks',
+  'Museum Tours',
+  'Nature & Parks',
+  'Food Crawls',
+  'Adventure Sports',
+  'Sunrise & Sunset Spots',
+  'Shopping & Crafts',
+  'Boat & Lake Tours',
+];
+
 export const EXPENSE_CATEGORIES = [
   'Accommodation',
   'Food & Dining',

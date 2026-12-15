@@ -60,6 +60,22 @@ export const tripService = {
     return data.trip;
   },
 
+  async searchTransportation(tripId, { refresh = false } = {}) {
+    const data = await request(`/trips/${tripId}/transportation/search`, {
+      method: 'POST',
+      body: JSON.stringify({ refresh }),
+    });
+    return { transportationPlan: data.transportationPlan, trip: data.trip };
+  },
+
+  async selectTransportationOption(tripId, direction, optionId) {
+    const data = await request(`/trips/${tripId}/transportation/selection`, {
+      method: 'PUT',
+      body: JSON.stringify({ direction, optionId }),
+    });
+    return { transportationPlan: data.transportationPlan, trip: data.trip };
+  },
+
   async voteOnPlace(tripId, placeId, vote) {
     const data = await request(`/trips/${tripId}/voting-places/${encodeURIComponent(placeId)}/vote`, {
       method: 'POST',
@@ -76,11 +92,12 @@ export const tripService = {
     return data.trip;
   },
 
-  async createTrip(formData) {
+  async createTrip(formData, { signal } = {}) {
     if (formData.draftId) {
       const data = await request(`/trips/${formData.draftId}/finalize`, {
         method: 'POST',
         body: JSON.stringify(formData),
+        signal,
       });
       return {
         ...data.trip,
@@ -92,6 +109,7 @@ export const tripService = {
     const data = await request('/trips', {
       method: 'POST',
       body: JSON.stringify(formData),
+      signal,
     });
     return {
       ...data.trip,
@@ -109,6 +127,32 @@ export const tripService = {
     return data.trip;
   },
 
+  async updateTripDetails(tripId, payload) {
+    const data = await request(`/trips/${tripId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return {
+      trip: { ...data.trip, invitations: data.invitations || [] },
+      itineraryAffectingChanged: Boolean(data.itineraryAffectingChanged),
+      regenerated: Boolean(data.regenerated),
+      itineraryWarning: data.itineraryWarning || '',
+    };
+  },
+
+  async reopenItinerary(tripId) {
+    const data = await request(`/trips/${tripId}/itinerary/reopen`, { method: 'POST' });
+    return data.trip;
+  },
+
+  async markTripNotificationsRead(tripId, notificationId = '') {
+    const data = await request(`/trips/${tripId}/notifications/read`, {
+      method: 'POST',
+      body: JSON.stringify(notificationId ? { notificationId } : {}),
+    });
+    return data.trip;
+  },
+
   async updateTripDraft(tripId, formData) {
     const data = await request(`/trips/${tripId}/draft`, {
       method: 'PATCH',
@@ -119,6 +163,37 @@ export const tripService = {
 
   async deleteTripDraft(tripId) {
     return request(`/trips/${tripId}/draft`, { method: 'DELETE' });
+  },
+
+  async addPackingItem(tripId, payload) {
+    const data = await request(`/trips/${tripId}/packing`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return data.trip;
+  },
+
+  async togglePackingItem(tripId, itemId, packed) {
+    const data = await request(`/trips/${tripId}/packing/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ packed }),
+    });
+    return data.trip;
+  },
+
+  async removePackingItem(tripId, itemId) {
+    const data = await request(`/trips/${tripId}/packing/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    });
+    return data.trip;
+  },
+
+  async refreshPackingList(tripId, options = { enrich: true }) {
+    const data = await request(`/trips/${tripId}/packing/refresh`, {
+      method: 'POST',
+      body: JSON.stringify(options),
+    });
+    return data.trip;
   },
 
   async inviteMemberToTrip(tripId, email) {

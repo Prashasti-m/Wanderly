@@ -1,0 +1,329 @@
+const { geocodeDestination } = require('./itineraryResearchService');
+
+const WEATHER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const FORECAST_HORIZON_DAYS = 16;
+const HISTORICAL_YEARS_COUNT = 3;
+const ARCHIVE_LAG_DAYS = 5;
+const WEATHER_TIMEOUT_MS = 9000;
+
+const weatherCache = new Map();
+const weatherInFlight = new Map();
+
+function addDaysIso(isoDate, deltaDays) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
+function enumerateDates(startDate, endDate, maxDays = 31) {
+  const dates = [];
+  let cursor = startDate;
+  while (cursor <= endDate && dates.length < maxDays) {
+    dates.push(cursor);
+    cursor = addDaysIso(cursor, 1);
+  }
+  return dates;
+}
+
+function shiftIsoYear(isoDate, targetYear) {
+  const [, month, day] = isoDate.split('-').map(Number);
+  // Clamp Feb 29 safely to Feb 28 in non-leap years.
+  const maxDay = new Date(Date.UTC(targetYear, month, 0)).getUTCDate();
+  const safeDay = Math.min(day, maxDay);
+  return new Date(Date.UTC(targetYear, month - 1, safeDay)).toISOString().slice(0, 10);
+}
+
+function priorYearsForRange(startIso, endIso, todayIso, count = HISTORICAL_YEARS_COUNT) {
+  const cutoffIso = addDaysIso(todayIso, -ARCHIVE_LAG_DAYS);
+  const startYear = Number(startIso.slice(0, 4));
+  const todayYear = Number(todayIso.slice(0, 4));
+  const years = [];
+  let candidateYear = Math.min(startYear, todayYear);
+  while (years.length < count && candidateYear >= 1950) {
+    const shiftedEnd = shiftIsoYear(endIso, candidateYear);
+    if (shiftedEnd <= cutoffIso) {
+      years.push(candidateYear);
+    }
+    candidateYear -= 1;
+  }
+  return years;
+}
+
+async function fetchWeatherJson(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEATHER_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (weather planning)',
+        Accept: 'application/json',
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`Weather API HTTP ${response.status}`);
+    }
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function aggregateDailyRows(daily) {
+  if (!daily || !Array.isArray(daily.time) || !daily.time.length) return null;
+  const mins = (daily.temperature_2m_min || []).filter(Number.isFinite);
+  const maxs = (daily.temperature_2m_max || []).filter(Number.isFinite);
+  const precips = (daily.precipitation_sum || []).filter(Number.isFinite);
+  const probs = (daily.precipitation_probability_max || []).filter(Number.isFinite);
+  const uvs = (daily.uv_index_max || []).filter(Number.isFinite);
+  const winds = (daily.wind_speed_10m_max || []).filter(Number.isFinite);
+  if (!mins.length || !maxs.length) return null;
+
+  const wetDays = precips.filter((mm) => mm >= 1).length;
+  return {
+    days: daily.time.length,
+    tempMinC: Math.min(...mins),
+    tempMaxC: Math.max(...maxs),
+    avgMinC: mins.reduce((a, b) => a + b, 0) / mins.length,
+    avgMaxC: maxs.reduce((a, b) => a + b, 0) / maxs.length,
+    avgDailyPrecipMm: precips.length ? precips.reduce((a, b) => a + b, 0) / precips.length : 0,
+    totalPrecipMm: precips.length ? precips.reduce((a, b) => a + b, 0) : 0,
+    wetDayRatio: precips.length ? wetDays / precips.length : 0,
+    rainProbabilityMax: probs.length ? Math.max(...probs) : null,
+    uvIndexMax: uvs.length ? Math.max(...uvs) : null,
+    windSpeedMaxKmh: winds.length ? Math.max(...winds) : null,
+  };
+}
+
+function formatWeatherSummary(meta) {
+  if (!meta || meta.source === 'unavailable' || !Number.isFinite(meta.tempMinC) || !Number.isFinite(meta.tempMaxC)) {
+    return 'Weather unavailable · Pack versatile layers for your trip dates';
+  }
+  const minStr = `${Math.round(meta.tempMinC)}°C`;
+  const maxStr = `${Math.round(meta.tempMaxC)}°C`;
+  const cues = [];
+  if (meta.rainProbabilityMax !== null && meta.rainProbabilityMax >= 35) {
+    cues.push(`Rain risk ${Math.round(meta.rainProbabilityMax)}%`);
+  } else if (meta.precipitationMm !== null && meta.precipitationMm >= 2) {
+    cues.push('Rain expected');
+  } else {
+    cues.push('Mostly dry');
+  }
+  if (meta.tempMinC < 12) cues.push('Cold layers needed');
+  else if (meta.tempMaxC >= 30) cues.push('Warm & sunny');
+  if (meta.uvIndexMax !== null && meta.uvIndexMax >= 6) cues.push(`High UV (${Math.round(meta.uvIndexMax)})`);
+  return `${meta.label} · ${minStr} – ${maxStr} · ${cues.join(' · ')}`;
+}
+
+async function fetchForecastSegment(lat, lon, startDate, endDate) {
+  const base = (process.env.OPEN_METEO_FORECAST_URL || 'https://api.open-meteo.com/v1/forecast').trim();
+  const url = new URL(base);
+  url.searchParams.set('latitude', String(lat));
+  url.searchParams.set('longitude', String(lon));
+  url.searchParams.set('start_date', startDate);
+  url.searchParams.set('end_date', endDate);
+  url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,wind_speed_10m_max,weather_code');
+  url.searchParams.set('timezone', 'auto');
+  const payload = await fetchWeatherJson(url);
+  return aggregateDailyRows(payload?.daily);
+}
+
+async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
+  const base = (process.env.OPEN_METEO_ARCHIVE_URL || 'https://archive-api.open-meteo.com/v1/archive').trim();
+  const years = priorYearsForRange(startDate, endDate, todayIso, HISTORICAL_YEARS_COUNT);
+  if (!years.length) return null;
+
+  const samples = await Promise.allSettled(years.map((year) => {
+    const shiftedStart = shiftIsoYear(startDate, year);
+    const shiftedEnd = shiftIsoYear(endDate, year);
+    const url = new URL(base);
+    url.searchParams.set('latitude', String(lat));
+    url.searchParams.set('longitude', String(lon));
+    url.searchParams.set('start_date', shiftedStart);
+    url.searchParams.set('end_date', shiftedEnd);
+    url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code');
+    url.searchParams.set('timezone', 'auto');
+    return fetchWeatherJson(url).then((payload) => aggregateDailyRows(payload?.daily));
+  }));
+
+  const valid = samples
+    .filter((entry) => entry.status === 'fulfilled' && entry.value)
+    .map((entry) => entry.value);
+  if (!valid.length) return null;
+
+  const avgMinC = valid.reduce((sum, item) => sum + item.avgMinC, 0) / valid.length;
+  const avgMaxC = valid.reduce((sum, item) => sum + item.avgMaxC, 0) / valid.length;
+  const avgTotalPrecip = valid.reduce((sum, item) => sum + item.totalPrecipMm, 0) / valid.length;
+  const avgWetRatio = valid.reduce((sum, item) => sum + item.wetDayRatio, 0) / valid.length;
+  const maxWinds = valid.map((item) => item.windSpeedMaxKmh).filter(Number.isFinite);
+  return {
+    days: valid[0].days,
+    yearsSampled: valid.length,
+    tempMinC: Number(avgMinC.toFixed(1)),
+    tempMaxC: Number(avgMaxC.toFixed(1)),
+    precipitationMm: Number(avgTotalPrecip.toFixed(1)),
+    wetDayRatio: avgWetRatio,
+    rainProbabilityMax: Math.round(avgWetRatio * 100),
+    uvIndexMax: avgMaxC >= 27 ? 7 : null,
+    windSpeedMaxKmh: maxWinds.length ? Number((maxWinds.reduce((a, b) => a + b, 0) / maxWinds.length).toFixed(1)) : null,
+  };
+}
+
+async function resolveCoordinates(destination, knownCoords = []) {
+  if (Array.isArray(knownCoords) && knownCoords.length === 2 &&
+      Number.isFinite(Number(knownCoords[0])) && Number.isFinite(Number(knownCoords[1]))) {
+    return { lat: Number(knownCoords[0]), lon: Number(knownCoords[1]) };
+  }
+  const point = await geocodeDestination(destination);
+  return { lat: point.lat, lon: point.lon };
+}
+
+async function getTripWeather({ destination, startDate, endDate, knownCoords = [], todayIso = new Date().toISOString().slice(0, 10) }) {
+  const unavailable = {
+    weatherSummary: 'Weather unavailable · Pack versatile layers for your trip dates',
+    weatherMeta: {
+      source: 'unavailable',
+      label: 'Weather unavailable',
+      tempMinC: null,
+      tempMaxC: null,
+      precipitationMm: null,
+      rainProbabilityMax: null,
+      uvIndexMax: null,
+      windSpeedMaxKmh: null,
+      forecastDays: 0,
+      historicalDays: 0,
+      historicalYearsSampled: 0,
+      fetchedAt: new Date(),
+      attribution: 'Open-Meteo',
+    },
+    coords: Array.isArray(knownCoords) && knownCoords.length === 2 ? knownCoords : [],
+  };
+
+  if (!destination || !startDate || !endDate || endDate < startDate) {
+    return unavailable;
+  }
+
+  let coords;
+  try {
+    coords = await resolveCoordinates(destination, knownCoords);
+  } catch {
+    return unavailable;
+  }
+
+  const cacheKey = `${coords.lat.toFixed(2)}:${coords.lon.toFixed(2)}:${startDate}:${endDate}:${todayIso}`;
+  const cachedEntry = weatherCache.get(cacheKey);
+  if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+    return cachedEntry.value;
+  }
+  if (weatherInFlight.has(cacheKey)) {
+    return weatherInFlight.get(cacheKey);
+  }
+
+  const promise = (async () => {
+    const horizonEnd = addDaysIso(todayIso, FORECAST_HORIZON_DAYS - 1);
+    const allDates = enumerateDates(startDate, endDate);
+    const forecastDates = allDates.filter((d) => d >= todayIso && d <= horizonEnd);
+    const historicalDates = allDates.filter((d) => d < todayIso || d > horizonEnd);
+
+    let forecastStats = null;
+    if (forecastDates.length) {
+      try {
+        forecastStats = await fetchForecastSegment(
+          coords.lat,
+          coords.lon,
+          forecastDates[0],
+          forecastDates[forecastDates.length - 1]
+        );
+      } catch (error) {
+        console.warn(`[Weather] Open-Meteo forecast failed: ${String(error.message || 'failed').slice(0, 140)}`);
+      }
+    }
+
+    // If forecast failed for near-term dates, treat them as historical seasonal fallback.
+    const effectiveHistoricalDates = forecastDates.length && !forecastStats
+      ? allDates
+      : historicalDates;
+
+    let historicalStats = null;
+    if (effectiveHistoricalDates.length) {
+      try {
+        historicalStats = await fetchHistoricalSegment(
+          coords.lat,
+          coords.lon,
+          effectiveHistoricalDates[0],
+          effectiveHistoricalDates[effectiveHistoricalDates.length - 1],
+          todayIso
+        );
+      } catch (error) {
+        console.warn(`[Weather] Open-Meteo archive failed: ${String(error.message || 'failed').slice(0, 140)}`);
+      }
+    }
+
+    if (!forecastStats && !historicalStats) {
+      return { ...unavailable, coords: [coords.lat, coords.lon] };
+    }
+
+    let source;
+    let label;
+    if (forecastStats && historicalStats) {
+      source = 'mixed_forecast_and_seasonal';
+      label = `Live forecast + ${historicalStats.yearsSampled}-yr seasonal average`;
+    } else if (forecastStats) {
+      source = 'live_forecast';
+      label = 'Live forecast';
+    } else {
+      source = 'historical_seasonal_average';
+      label = `Historical seasonal average (${historicalStats.yearsSampled}-yr)`;
+    }
+
+    const mins = [forecastStats?.tempMinC, historicalStats?.tempMinC].filter(Number.isFinite);
+    const maxs = [forecastStats?.tempMaxC, historicalStats?.tempMaxC].filter(Number.isFinite);
+    const precips = [forecastStats?.totalPrecipMm, historicalStats?.precipitationMm].filter(Number.isFinite);
+    const probs = [forecastStats?.rainProbabilityMax, historicalStats?.rainProbabilityMax].filter(Number.isFinite);
+    const uvs = [forecastStats?.uvIndexMax, historicalStats?.uvIndexMax].filter(Number.isFinite);
+    const winds = [forecastStats?.windSpeedMaxKmh, historicalStats?.windSpeedMaxKmh].filter(Number.isFinite);
+
+    const weatherMeta = {
+      source,
+      label,
+      tempMinC: Number(Math.min(...mins).toFixed(1)),
+      tempMaxC: Number(Math.max(...maxs).toFixed(1)),
+      precipitationMm: precips.length ? Number(precips.reduce((a, b) => a + b, 0).toFixed(1)) : 0,
+      rainProbabilityMax: probs.length ? Math.round(Math.max(...probs)) : null,
+      uvIndexMax: uvs.length ? Number(Math.max(...uvs).toFixed(1)) : null,
+      windSpeedMaxKmh: winds.length ? Number(Math.max(...winds).toFixed(1)) : null,
+      forecastDays: forecastStats ? forecastDates.length : 0,
+      historicalDays: historicalStats ? effectiveHistoricalDates.length : 0,
+      historicalYearsSampled: historicalStats ? historicalStats.yearsSampled : 0,
+      fetchedAt: new Date(),
+      attribution: 'Open-Meteo',
+    };
+    const result = {
+      weatherSummary: formatWeatherSummary(weatherMeta),
+      weatherMeta,
+      coords: [coords.lat, coords.lon],
+    };
+    weatherCache.set(cacheKey, { value: result, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS });
+    return result;
+  })();
+
+  weatherInFlight.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (weatherInFlight.get(cacheKey) === promise) weatherInFlight.delete(cacheKey);
+  }
+}
+
+module.exports = {
+  getTripWeather,
+  _testOnly: {
+    enumerateDates,
+    priorYearsForRange,
+    shiftIsoYear,
+    formatWeatherSummary,
+    resetCache() {
+      weatherCache.clear();
+      weatherInFlight.clear();
+    },
+  },
+};

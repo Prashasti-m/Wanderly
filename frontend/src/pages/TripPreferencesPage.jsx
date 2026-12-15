@@ -40,6 +40,9 @@ export default function TripPreferencesPage() {
     budget: currentMember.budget,
     travelVibe: currentMember.vibe,
     interests: currentMember.interests || [],
+    foodPreferences: currentMember.foodPreferences || [],
+    accommodationPreferences: currentMember.accommodationPreferences || [],
+    activityPreferences: currentMember.activityPreferences || [],
   }) : null, [currentMember]);
 
   const handleSubmit = async (preferences) => {

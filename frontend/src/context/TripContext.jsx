@@ -90,8 +90,8 @@ export function TripProvider({ children }) {
     [user]
   );
 
-  const createTrip = async (formData) => {
-    const newTrip = await tripService.createTrip(formData);
+  const createTrip = async (formData, options = {}) => {
+    const newTrip = await tripService.createTrip(formData, options);
     setTrips((prev) => [newTrip, ...prev.filter((t) => t.id !== newTrip.id)]);
     prependActivity('created a new group trip', newTrip.destination, newTrip.name, 'trip');
     return newTrip;
@@ -235,6 +235,31 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
+  const updateTripDetails = async (tripId, payload) => {
+    const result = await tripService.updateTripDetails(tripId, payload);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...result.trip } : item));
+    if (result.regenerated) {
+      prependActivity('updated trip details & regenerated itinerary for', result.trip.destination, result.trip.name, 'itinerary');
+    } else {
+      prependActivity('updated trip details for', result.trip.destination, result.trip.name, 'trip');
+    }
+    return result;
+  };
+
+  const reopenItinerary = async (tripId) => {
+    const updatedTrip = await tripService.reopenItinerary(tripId);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    const trip = getTripById(tripId);
+    if (trip) prependActivity('reopened finalized itinerary for', trip.name, trip.name, 'itinerary');
+    return updatedTrip;
+  };
+
+  const markTripNotificationsRead = async (tripId, notificationId = '') => {
+    const updatedTrip = await tripService.markTripNotificationsRead(tripId, notificationId);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    return updatedTrip;
+  };
+
   const approveItinerary = async (tripId) => {
     const updatedTrip = await tripService.approveItinerary(tripId);
     setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
@@ -258,33 +283,65 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
-  const togglePackingItem = (tripId, itemId) => {
+  const mergeTripPreservingInvites = (tripId, updatedTrip) => {
+    setTrips((prev) =>
+      prev.map((item) =>
+        item.id === tripId
+          ? { ...updatedTrip, invitations: item.invitations || [] }
+          : item
+      )
+    );
+  };
+
+  const togglePackingItem = async (tripId, itemId, nextPacked) => {
+    const currentTrip = trips.find((t) => t.id === tripId);
+    const currentItem = currentTrip?.packingList?.find((i) => i.id === itemId);
+    const targetPacked = typeof nextPacked === 'boolean' ? nextPacked : !currentItem?.packed;
+
+    // Optimistic toggle with rollback on failure
     updateTrip(tripId, (t) => ({
       ...t,
-      packingList: t.packingList.map((item) =>
-        item.id === itemId ? { ...item, packed: !item.packed } : item
+      packingList: (t.packingList || []).map((item) =>
+        item.id === itemId ? { ...item, packed: targetPacked } : item
       ),
     }));
+
+    try {
+      const updated = await tripService.togglePackingItem(tripId, itemId, targetPacked);
+      mergeTripPreservingInvites(tripId, updated);
+      return updated;
+    } catch (error) {
+      if (currentItem) {
+        updateTrip(tripId, (t) => ({
+          ...t,
+          packingList: (t.packingList || []).map((item) =>
+            item.id === itemId ? { ...item, packed: currentItem.packed } : item
+          ),
+        }));
+      }
+      throw error;
+    }
   };
 
-  const addPackingItem = (tripId, { name, category }) => {
-    const newItem = {
-      id: `pack-${Date.now()}`,
+  const addPackingItem = async (tripId, { name, category }) => {
+    const updated = await tripService.addPackingItem(tripId, {
       name: name.trim(),
       category,
-      packed: false,
-    };
-    updateTrip(tripId, (t) => ({
-      ...t,
-      packingList: [...t.packingList, newItem],
-    }));
+    });
+    mergeTripPreservingInvites(tripId, updated);
+    return updated;
   };
 
-  const removePackingItem = (tripId, itemId) => {
-    updateTrip(tripId, (t) => ({
-      ...t,
-      packingList: t.packingList.filter((item) => item.id !== itemId),
-    }));
+  const removePackingItem = async (tripId, itemId) => {
+    const updated = await tripService.removePackingItem(tripId, itemId);
+    mergeTripPreservingInvites(tripId, updated);
+    return updated;
+  };
+
+  const refreshPackingList = async (tripId, options = { enrich: true }) => {
+    const updated = await tripService.refreshPackingList(tripId, options);
+    mergeTripPreservingInvites(tripId, updated);
+    return updated;
   };
 
   const submitMemberPreferences = async (tripId, preferences) => {
@@ -324,11 +381,15 @@ export function TripProvider({ children }) {
         addExpense,
         deleteExpense,
         regenerateItinerary,
+        updateTripDetails,
+        reopenItinerary,
+        markTripNotificationsRead,
         approveItinerary,
         addItineraryActivity,
         togglePackingItem,
         addPackingItem,
         removePackingItem,
+        refreshPackingList,
         submitMemberPreferences,
       }}
     >

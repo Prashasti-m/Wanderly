@@ -2,16 +2,21 @@ const mongoose = require('mongoose');
 const Trip = require('../models/Trip');
 const Invitation = require('../models/Invitation');
 const { createAndSendInvitation, deliverInvitation, serializeInvitation, INVITATION_TTL_MS } = require('../services/invitationService');
-const { generateAndSaveItinerary } = require('../services/itineraryService');
+const { generateAndSaveItinerary, reopenFinalizedItinerary } = require('../services/itineraryService');
+const { appendTripNotifications } = require('../services/notificationService');
+const { applyWeatherAndPacking } = require('../services/packingService');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const GMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$/i;
 const DEFAULT_COVER_IMAGE =
   'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=1400&q=80';
 const MAX_TEXT_LENGTH = 120;
+const MAX_DESCRIPTION_LENGTH = 1000;
 const MAX_BUDGET = 1000000;
 const MAX_INVITED_EMAILS = 30;
 const MAX_INTERESTS = 20;
+const MAX_EXTENDED_PREFS = 15;
+const MAX_PREF_TAG_LENGTH = 40;
 const MAX_COVER_IMAGE_LENGTH = 2048;
 const TRAVEL_VIBES = [
   'Adventure',
@@ -85,6 +90,48 @@ function isValidIsoDate(dateStr) {
   );
 }
 
+function utcTodayIsoDate(now = new Date()) {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
+}
+
+function validateTripDateRange(startDate, endDate, today = utcTodayIsoDate()) {
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) return 'Please provide valid start and end dates (YYYY-MM-DD).';
+  if (startDate < today) return 'Starting date cannot be in the past.';
+  if (endDate < startDate) return 'Ending date cannot be earlier than starting date.';
+  return '';
+}
+
+function dateBasedTripStatus(trip, today = utcTodayIsoDate()) {
+  if (trip.status === 'Draft') return 'Draft';
+  if (trip.endDate < today) return 'Completed';
+  if (trip.startDate <= today && trip.endDate >= today) return 'Confirmed';
+  return 'Planning';
+}
+
+async function syncTripDateStatus(trip) {
+  const nextStatus = dateBasedTripStatus(trip);
+  if (trip.status !== nextStatus) {
+    trip.status = nextStatus;
+    await trip.save();
+  }
+  return trip;
+}
+
+function watchClientDisconnect(res) {
+  const controller = new AbortController();
+  if (typeof res.once !== 'function' || typeof res.removeListener !== 'function') {
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  const onClose = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  res.once('close', onClose);
+  return {
+    signal: controller.signal,
+    cleanup: () => res.removeListener('close', onClose),
+  };
+}
+
 function findDestinationPreset(destination) {
   const lower = destination.toLowerCase();
   return (
@@ -132,6 +179,74 @@ function hasSubmittedPreferences(member, trip) {
   );
 }
 
+function normalizeVibeSelection(rawVibe, { presetsOnly = false, fallback = '' } = {}) {
+  const rawItems = Array.isArray(rawVibe)
+    ? rawVibe
+    : typeof rawVibe === 'string'
+      ? rawVibe.split(',')
+      : [];
+  const seen = new Set();
+  const values = [];
+  for (const item of rawItems) {
+    if (typeof item !== 'string') continue;
+    const clean = item.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    if (presetsOnly && !TRAVEL_VIBES.includes(clean)) {
+      return { error: 'Choose valid travel vibes.' };
+    }
+    if (!presetsOnly && (clean.length < 2 || clean.length > MAX_PREF_TAG_LENGTH || /[\x00-\x1f\x7f]/.test(clean))) {
+      return { error: 'Choose or enter valid travel styles (2–40 characters each).' };
+    }
+    const key = clean.toLocaleLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      values.push(clean);
+    }
+  }
+  if (!values.length && fallback) {
+    return { value: fallback };
+  }
+  if (!values.length) {
+    return { error: 'Choose at least one preferred travel vibe.' };
+  }
+  if (values.length > 10) {
+    return { error: 'You can select at most 10 travel vibes.' };
+  }
+  return { value: values.join(', ') };
+}
+
+function normalizePreferenceList(raw, { label, min = 0, max = MAX_EXTENDED_PREFS } = {}) {
+  if (raw === undefined) {
+    if (min > 0) return { error: `Select at least ${min} ${label}.` };
+    return { values: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { error: `${label} must be a list.` };
+  }
+  const seen = new Set();
+  const values = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    if (clean.length < 2 || clean.length > MAX_PREF_TAG_LENGTH || /[\x00-\x1f\x7f]/.test(clean)) {
+      return { error: `Each ${label} item must be 2–${MAX_PREF_TAG_LENGTH} characters.` };
+    }
+    const key = clean.toLocaleLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      values.push(clean);
+    }
+  }
+  if (values.length < min) {
+    return { error: `Select at least ${min} ${label}.` };
+  }
+  if (values.length > max) {
+    return { error: `You can choose at most ${max} ${label} items.` };
+  }
+  return { values };
+}
+
 function buildGroupPreferences(trip) {
   const members = (trip.members || []).map((member) => {
     const submitted = hasSubmittedPreferences(member, trip);
@@ -142,6 +257,9 @@ function buildGroupPreferences(trip) {
       budget: submitted ? member.budget : null,
       travelVibe: submitted ? member.vibe : null,
       interests: submitted ? member.interests || [] : [],
+      foodPreferences: submitted ? member.foodPreferences || [] : [],
+      accommodationPreferences: submitted ? member.accommodationPreferences || [] : [],
+      activityPreferences: submitted ? member.activityPreferences || [] : [],
       submitted,
       submittedAt: submitted ? member.preferencesSubmittedAt || null : null,
     };
@@ -159,6 +277,8 @@ function buildGroupPreferences(trip) {
 
 function serializeTrip(trip, currentUserId = null) {
   const result = trip.toJSON();
+  result.status = dateBasedTripStatus(trip);
+  const currentUserStr = currentUserId ? currentUserId.toString() : '';
   result.members = (result.members || []).map((member, index) => {
     const submitted = hasSubmittedPreferences(trip.members[index], trip);
     return {
@@ -166,6 +286,9 @@ function serializeTrip(trip, currentUserId = null) {
       budget: submitted ? member.budget : null,
       vibe: submitted ? member.vibe : '',
       interests: submitted ? member.interests || [] : [],
+      foodPreferences: submitted ? member.foodPreferences || [] : [],
+      accommodationPreferences: submitted ? member.accommodationPreferences || [] : [],
+      activityPreferences: submitted ? member.activityPreferences || [] : [],
       preferencesSubmitted: submitted,
     };
   });
@@ -173,11 +296,18 @@ function serializeTrip(trip, currentUserId = null) {
     const votes = trip.votingPlaces[index]?.votes || [];
     return {
       ...place,
-      userVote: currentUserId
-        ? votes.find((entry) => entry.userId?.toString() === currentUserId.toString())?.vote || null
+      userVote: currentUserStr
+        ? votes.find((entry) => entry.userId?.toString() === currentUserStr)?.vote || null
         : null,
     };
   });
+  const userNotifications = currentUserStr
+    ? (result.notifications || [])
+        .filter((entry) => entry.recipientUserId?.toString() === currentUserStr)
+        .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
+    : [];
+  result.notifications = userNotifications;
+  result.unreadNotificationCount = userNotifications.filter((entry) => !entry.readAt).length;
   result.groupPreferences = buildGroupPreferences(trip);
   return result;
 }
@@ -190,6 +320,7 @@ async function createTrip(req, res, next, isDraft = false) {
   try {
     const {
       name,
+      description,
       destination,
       startingLocation,
       startDate,
@@ -204,6 +335,7 @@ async function createTrip(req, res, next, isDraft = false) {
     } = req.body || {};
 
     const trimmedName = typeof name === 'string' ? name.trim() : '';
+    const trimmedDescription = typeof description === 'string' ? description.trim() : '';
     const trimmedDestination = typeof destination === 'string' ? destination.trim() : '';
     const trimmedStartingLocation = typeof startingLocation === 'string' ? startingLocation.trim() : '';
     const trimmedStartDate = typeof startDate === 'string' ? startDate.trim() : '';
@@ -214,6 +346,9 @@ async function createTrip(req, res, next, isDraft = false) {
     }
     if (trimmedName.length > MAX_TEXT_LENGTH) {
       return res.status(400).json({ message: `Trip name cannot exceed ${MAX_TEXT_LENGTH} characters.` });
+    }
+    if (trimmedDescription.length > MAX_DESCRIPTION_LENGTH) {
+      return res.status(400).json({ message: `Trip description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters.` });
     }
     if (!trimmedDestination) {
       return res.status(400).json({ message: 'Please choose or type a destination.' });
@@ -229,12 +364,8 @@ async function createTrip(req, res, next, isDraft = false) {
     if (trimmedStartingLocation.length > MAX_TEXT_LENGTH) {
       return res.status(400).json({ message: `Starting location cannot exceed ${MAX_TEXT_LENGTH} characters.` });
     }
-    if (!isValidIsoDate(trimmedStartDate) || !isValidIsoDate(trimmedEndDate)) {
-      return res.status(400).json({ message: 'Please provide valid start and end dates (YYYY-MM-DD).' });
-    }
-    if (trimmedEndDate < trimmedStartDate) {
-      return res.status(400).json({ message: 'Ending date cannot be earlier than starting date.' });
-    }
+    const dateError = validateTripDateRange(trimmedStartDate, trimmedEndDate);
+    if (dateError) return res.status(400).json({ message: dateError });
 
     const rawMemberCount = memberCount !== undefined ? memberCount : expectedMembers;
     const parsedMembers = rawMemberCount !== undefined ? Number(rawMemberCount) : 1;
@@ -272,10 +403,14 @@ async function createTrip(req, res, next, isDraft = false) {
       }
     }
 
-    const normalizedVibe = typeof vibe === 'string' && vibe.trim() ? vibe.trim() : 'Food and Culture';
-    if (!TRAVEL_VIBES.includes(normalizedVibe)) {
-      return res.status(400).json({ message: 'Choose a valid travel vibe.' });
+    const parsedVibe = normalizeVibeSelection(vibe, {
+      presetsOnly: true,
+      fallback: (vibe === undefined || vibe === '') ? 'Food and Culture' : '',
+    });
+    if (parsedVibe.error) {
+      return res.status(400).json({ message: parsedVibe.error });
     }
+    const normalizedVibe = parsedVibe.value;
     if (interests !== undefined && !Array.isArray(interests)) {
       return res.status(400).json({ message: 'Interests must be a list.' });
     }
@@ -321,17 +456,18 @@ async function createTrip(req, res, next, isDraft = false) {
     let trip = await Trip.create({
       createdBy: req.user._id,
       name: trimmedName,
+      description: trimmedDescription,
       destination: trimmedDestination,
       startingLocation: trimmedStartingLocation,
       startDate: trimmedStartDate,
       endDate: trimmedEndDate,
       expectedMembers: parsedMembers,
       invitedEmails: normalizedEmails,
-      status: isDraft ? 'Draft' : 'Planning',
+      status: 'Draft',
       budgetPerPerson: isDraft ? undefined : parsedBudget,
       vibe: isDraft ? undefined : normalizedVibe,
       interests: isDraft ? [] : normalizedInterests,
-      draftExpiresAt: isDraft ? new Date(Date.now() + INVITATION_TTL_MS) : null,
+      draftExpiresAt: new Date(Date.now() + INVITATION_TTL_MS),
       coverImage: sanitizeCoverImageUrl(coverImage, preset?.image || DEFAULT_COVER_IMAGE),
       weatherSummary: 'Pleasant seasonal weather · 18°C – 24°C · Pack layers',
       centerCoords,
@@ -345,36 +481,48 @@ async function createTrip(req, res, next, isDraft = false) {
           name: 'Comfortable walking shoes',
           category: 'Clothing',
           packed: false,
+          source: 'default',
+          reason: 'Baseline default item',
         },
         {
           id: `p-${nowSeed}-2`,
           name: 'Weather-ready outer jacket',
           category: 'Clothing',
           packed: false,
+          source: 'default',
+          reason: 'Baseline default item',
         },
         {
           id: `p-${nowSeed}-3`,
           name: 'Universal travel adapter & powerbank',
           category: 'Electronics',
           packed: false,
+          source: 'default',
+          reason: 'Baseline default item',
         },
         {
           id: `p-${nowSeed}-4`,
           name: 'Reusable water bottle & daypack',
           category: 'Travel Essentials',
           packed: false,
+          source: 'default',
+          reason: 'Baseline default item',
         },
         {
           id: `p-${nowSeed}-5`,
           name: 'Sunscreen & personal medications',
           category: 'Personal Care',
           packed: false,
+          source: 'default',
+          reason: 'Baseline default item',
         },
         {
           id: `p-${nowSeed}-6`,
           name: 'Passport / ID & booking confirmations',
           category: 'Documents',
           packed: false,
+          source: 'default',
+          reason: 'Baseline default item',
         },
       ],
       itinerary: [],
@@ -384,14 +532,33 @@ async function createTrip(req, res, next, isDraft = false) {
       return res.status(201).json({ trip: serializeTrip(trip), invitations: [] });
     }
 
-    let itineraryWarning = '';
+    const generationRequest = watchClientDisconnect(res);
     try {
-      await generateAndSaveItinerary(trip, { mode: 'preliminary' });
+      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary', signal: generationRequest.signal });
+      if (generated?.trip) trip = generated.trip;
     } catch (error) {
-      const persistedTrip = await Trip.findById(trip._id);
-      if (persistedTrip) trip = persistedTrip;
-      itineraryWarning = error.message || 'The preliminary itinerary could not be generated. You can retry from the itinerary tab.';
+      await Trip.deleteOne({ _id: trip._id });
+      if (generationRequest.signal.aborted || res.destroyed) return undefined;
       console.error(`[Itinerary] Preliminary generation failed (${error.code || error.statusCode || 'ERROR'}).`);
+      return res.status(error.statusCode || 502).json({
+        message: error.message || 'The preliminary itinerary could not be generated. Please retry.',
+        ...(error.budgetRecommendation ? { budgetRecommendation: error.budgetRecommendation } : {}),
+      });
+    } finally {
+      generationRequest.cleanup();
+    }
+
+    trip.status = dateBasedTripStatus(trip);
+    trip.draftExpiresAt = null;
+    await trip.save();
+
+    let itineraryWarning = '';
+
+    try {
+      await applyWeatherAndPacking(trip, { enrich: true });
+      if (typeof trip.save === 'function') await trip.save();
+    } catch (weatherError) {
+      console.warn(`[Packing] Initial weather packing generation failed: ${weatherError.message}`);
     }
 
     const invitationResults = await Promise.all(normalizedEmails.map(async (email) => {
@@ -425,32 +592,65 @@ function createTripDraft(req, res, next) {
   return createTrip(req, res, next, true);
 }
 
-function parseTripSettings(body, currentTrip) {
+function parseCoreTripDetails(body, currentTrip) {
   const name = typeof body.name === 'string' ? body.name.trim() : currentTrip.name;
+  const description = typeof body.description === 'string'
+    ? body.description.trim()
+    : (currentTrip.description || '');
   const destination = typeof body.destination === 'string' ? body.destination.trim() : currentTrip.destination;
   const startingLocation = typeof body.startingLocation === 'string'
     ? body.startingLocation.trim()
     : currentTrip.startingLocation;
   const startDate = typeof body.startDate === 'string' ? body.startDate.trim() : currentTrip.startDate;
   const endDate = typeof body.endDate === 'string' ? body.endDate.trim() : currentTrip.endDate;
-  const memberCount = body.memberCount !== undefined ? Number(body.memberCount) : currentTrip.expectedMembers;
+  const rawMemberCount = body.memberCount !== undefined ? body.memberCount : body.expectedMembers;
+  const memberCount = rawMemberCount !== undefined ? Number(rawMemberCount) : currentTrip.expectedMembers;
+  const creatorMember = (currentTrip.members || []).find(
+    (member) => member.userId?.toString() === currentTrip.createdBy?.toString() || member.id === currentTrip.createdBy?.toString()
+  );
+  const fallbackBudget = currentTrip.budgetPerPerson ?? creatorMember?.budget;
   const budgetPerPerson = body.budgetPerPerson !== undefined
     ? Number(body.budgetPerPerson)
-    : currentTrip.budgetPerPerson;
-  const vibe = typeof body.vibe === 'string' && body.vibe.trim() ? body.vibe.trim() : currentTrip.vibe;
-  const interests = body.interests !== undefined ? body.interests : currentTrip.interests;
+    : Number(fallbackBudget);
 
   if (!name || name.length > MAX_TEXT_LENGTH) return { error: 'Trip name is required and must be 120 characters or fewer.' };
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    return { error: `Trip description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters.` };
+  }
   if (!destination || destination.length > MAX_TEXT_LENGTH) return { error: 'Destination is required and must be 120 characters or fewer.' };
   if (!startingLocation || startingLocation.length > MAX_TEXT_LENGTH) return { error: 'Starting location is required and must be 120 characters or fewer.' };
   if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) return { error: 'Please provide valid trip dates.' };
   if (endDate < startDate) return { error: 'Ending date cannot be earlier than starting date.' };
+  if (startDate < utcTodayIsoDate() && (currentTrip.status === 'Draft' || startDate !== currentTrip.startDate)) {
+    return { error: 'Starting date cannot be in the past.' };
+  }
   if (!Number.isInteger(memberCount) || memberCount < 1 || memberCount > 30) {
     return { error: 'Number of members must be between 1 and 30.' };
   }
   if (!Number.isSafeInteger(budgetPerPerson) || budgetPerPerson <= 0 || budgetPerPerson > MAX_BUDGET) {
     return { error: 'Enter a whole-rupee budget greater than zero (up to ₹10,00,000).' };
   }
+
+  return {
+    details: {
+      name,
+      description,
+      destination,
+      startingLocation,
+      startDate,
+      endDate,
+      expectedMembers: memberCount,
+      budgetPerPerson,
+    },
+  };
+}
+
+function parseTripSettings(body, currentTrip) {
+  const core = parseCoreTripDetails(body, currentTrip);
+  if (core.error) return core;
+  const rawVibe = body.vibes !== undefined ? body.vibes : (body.vibe !== undefined ? body.vibe : currentTrip.vibe);
+  const interests = body.interests !== undefined ? body.interests : currentTrip.interests;
+
   if (!Array.isArray(interests)) return { error: 'Interests must be a list.' };
   const normalizedInterests = interests
     .filter((item) => typeof item === 'string' && item.trim())
@@ -460,19 +660,13 @@ function parseTripSettings(body, currentTrip) {
   if (normalizedInterests.some((interest) => !TRAVEL_INTERESTS.includes(interest))) {
     return { error: 'Choose valid travel interests.' };
   }
-  const normalizedVibe = typeof vibe === 'string' && vibe.trim() ? vibe.trim() : '';
-  if (!TRAVEL_VIBES.includes(normalizedVibe)) return { error: 'Choose a valid travel vibe.' };
+  const parsedVibe = normalizeVibeSelection(rawVibe, { presetsOnly: true });
+  if (parsedVibe.error) return { error: parsedVibe.error };
 
   return {
     settings: {
-      name,
-      destination,
-      startingLocation,
-      startDate,
-      endDate,
-      expectedMembers: memberCount,
-      budgetPerPerson,
-      vibe: normalizedVibe,
+      ...core.details,
+      vibe: parsedVibe.value,
       interests: normalizedInterests,
     },
   };
@@ -487,6 +681,7 @@ function applyTripSettings(trip, settings, submitCreatorPreferences = false) {
     trip.endDate !== settings.endDate;
 
   trip.name = settings.name;
+  trip.description = settings.description ?? trip.description ?? '';
   trip.destination = settings.destination;
   trip.startingLocation = settings.startingLocation;
   trip.startDate = settings.startDate;
@@ -513,7 +708,7 @@ function applyTripSettings(trip, settings, submitCreatorPreferences = false) {
   return basicDetailsChanged;
 }
 
-async function getOwnedDraft(req, res) {
+async function getOwnedDraft(req, res, { allowFinalized = false } = {}) {
   if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
     res.status(400).json({ message: 'Invalid trip ID.' });
     return null;
@@ -527,7 +722,7 @@ async function getOwnedDraft(req, res) {
     res.status(403).json({ message: 'Only the trip organizer can update this draft.' });
     return null;
   }
-  if (trip.status !== 'Draft') {
+  if (trip.status !== 'Draft' && !allowFinalized) {
     res.status(409).json({ message: 'This trip has already been finalized.' });
     return null;
   }
@@ -562,26 +757,46 @@ async function updateTripDraft(req, res, next) {
 async function finalizeTripDraft(req, res, next) {
   try {
     if (!ensureDbConnected(res)) return undefined;
-    let trip = await getOwnedDraft(req, res);
+    let trip = await getOwnedDraft(req, res, { allowFinalized: true });
     if (!trip) return undefined;
+    if (trip.status !== 'Draft') {
+      if (!trip.itinerary?.length) {
+        return res.status(409).json({ message: 'This trip is already finalized. Retry itinerary generation from its trip workspace.' });
+      }
+      const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
+      return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
+    }
     const parsed = parseTripSettings(req.body || {}, trip);
     if (parsed.error) return res.status(400).json({ message: parsed.error });
 
     applyTripSettings(trip, parsed.settings, true);
-    trip.status = 'Planning';
+    trip.draftExpiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+    await trip.save();
+    const generationRequest = watchClientDisconnect(res);
+    try {
+      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary', signal: generationRequest.signal });
+      if (generated?.trip) trip = generated.trip;
+    } catch (error) {
+      if (generationRequest.signal.aborted || res.destroyed) return undefined;
+      console.error(`[Itinerary] Draft finalization generation failed (${error.code || error.statusCode || 'ERROR'}).`);
+      return res.status(error.statusCode || 502).json({
+        message: error.message || 'The preliminary itinerary could not be generated. Please retry.',
+        ...(error.budgetRecommendation ? { budgetRecommendation: error.budgetRecommendation } : {}),
+      });
+    } finally {
+      generationRequest.cleanup();
+    }
+    trip.status = dateBasedTripStatus(trip);
     trip.draftExpiresAt = null;
     await trip.save();
-    let itineraryWarning = '';
     try {
-      await generateAndSaveItinerary(trip, { mode: 'preliminary' });
-    } catch (error) {
-      const persistedTrip = await Trip.findById(trip._id);
-      if (persistedTrip) trip = persistedTrip;
-      itineraryWarning = error.message || 'The preliminary itinerary could not be generated. You can retry from the itinerary tab.';
-      console.error(`[Itinerary] Draft finalization generation failed (${error.code || error.statusCode || 'ERROR'}).`);
+      await applyWeatherAndPacking(trip, { enrich: true });
+      if (typeof trip.save === 'function') await trip.save();
+    } catch (weatherError) {
+      console.warn(`[Packing] Draft finalization packing generation failed: ${weatherError.message}`);
     }
     const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
-    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning });
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
   } catch (error) {
     return next(error);
   }
@@ -620,6 +835,7 @@ async function getTrips(req, res, next) {
         { 'members.id': req.user._id.toString() },
       ],
     }).sort({ createdAt: -1 });
+    await Promise.all(trips.map(syncTripDateStatus));
     return res.status(200).json({ trips: trips.map((trip) => serializeTrip(trip, req.user._id)) });
   } catch (error) {
     return next(error);
@@ -652,6 +868,8 @@ async function getTripById(req, res, next) {
       return res.status(403).json({ message: 'You do not have permission to access this trip.' });
     }
 
+    await syncTripDateStatus(trip);
+
     const invitations = isOrganizer
       ? (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation)
       : [];
@@ -683,6 +901,162 @@ async function getTripPreferences(req, res, next) {
   }
 }
 
+async function updateTripDetails(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await Trip.findById(tripId);
+    if (!trip) return res.status(404).json({ message: 'Trip not found.' });
+    if (trip.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the trip organizer can edit trip details.' });
+    }
+
+    if (typeof req.body?.expectedUpdatedAt === 'string' && req.body.expectedUpdatedAt.trim()) {
+      const currentUpdatedAt = trip.updatedAt ? new Date(trip.updatedAt).toISOString() : '';
+      if (currentUpdatedAt && req.body.expectedUpdatedAt.trim() !== currentUpdatedAt) {
+        return res.status(409).json({ message: 'This trip was updated elsewhere. Reload the latest trip before saving your changes.' });
+      }
+    }
+
+    const parsed = parseCoreTripDetails(req.body || {}, trip);
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+    const nextDetails = parsed.details;
+
+    const acceptedCount = Math.max(1, (trip.members || []).length);
+    if (nextDetails.expectedMembers < acceptedCount) {
+      return res.status(400).json({
+        message: `Number of travellers cannot be less than the ${acceptedCount} accepted trip member${acceptedCount === 1 ? '' : 's'}.`,
+      });
+    }
+
+    const creatorMember = (trip.members || []).find(
+      (member) => member.userId?.toString() === trip.createdBy.toString() || member.id === trip.createdBy.toString()
+    );
+    const previousBudget = Number(trip.budgetPerPerson ?? creatorMember?.budget ?? 0);
+    const destinationChanged = trip.destination !== nextDetails.destination;
+    const budgetChanged = previousBudget !== nextDetails.budgetPerPerson;
+    const itineraryAffectingChanged = destinationChanged ||
+      trip.startingLocation !== nextDetails.startingLocation ||
+      trip.startDate !== nextDetails.startDate ||
+      trip.endDate !== nextDetails.endDate ||
+      budgetChanged;
+    const anyChanged = itineraryAffectingChanged ||
+      trip.name !== nextDetails.name ||
+      (trip.description || '') !== nextDetails.description ||
+      Number(trip.expectedMembers || 1) !== nextDetails.expectedMembers;
+
+    const shouldRegenerate = req.body?.regenerate === true;
+    const reopenFinalized = req.body?.reopenFinalized === true;
+
+    if (!anyChanged && !shouldRegenerate) {
+      const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
+      return res.status(200).json({
+        trip: serializeTrip(trip, req.user._id),
+        invitations,
+        itineraryAffectingChanged: false,
+        regenerated: false,
+      });
+    }
+
+    if (trip.itineraryMeta?.status === 'Finalized' && (itineraryAffectingChanged || shouldRegenerate) && !reopenFinalized) {
+      return res.status(409).json({
+        message: 'This itinerary is finalized. Confirm reopening it to apply itinerary changes while preserving the finalized version.',
+      });
+    }
+
+    const hasItinerary = Array.isArray(trip.itinerary) && trip.itinerary.length > 0;
+    if (trip.itineraryMeta?.status === 'Finalized' && (itineraryAffectingChanged || shouldRegenerate) && reopenFinalized) {
+      reopenFinalizedItinerary(trip, 'Reopened from finalized itinerary for trip detail updates');
+    }
+
+    const previousStartDate = trip.startDate;
+    const previousEndDate = trip.endDate;
+    applyTripSettings(trip, nextDetails, false);
+    const datesChanged = previousStartDate !== nextDetails.startDate || previousEndDate !== nextDetails.endDate;
+    trip.budgetPerPerson = nextDetails.budgetPerPerson;
+    if (budgetChanged && creatorMember && creatorMember.preferencesSubmitted) {
+      creatorMember.budget = nextDetails.budgetPerPerson;
+      creatorMember.preferencesSubmittedAt = new Date();
+    }
+    const updatedAtStamp = new Date();
+    trip.detailsUpdatedAt = updatedAtStamp;
+
+    if (hasItinerary && itineraryAffectingChanged && !shouldRegenerate) {
+      trip.itineraryMeta.approvedBy = [];
+      trip.itineraryMeta.modifiedAt = updatedAtStamp;
+      trip.itineraryMeta.needsRegeneration = true;
+      trip.itineraryMeta.staleReason = destinationChanged
+        ? 'Destination changed'
+        : budgetChanged
+          ? 'Trip budget updated'
+          : 'Trip dates or starting location updated';
+      if (trip.members.length > 1) {
+        appendTripNotifications(trip, {
+          actorUserId: req.user._id,
+          actorName: req.user.name,
+          type: 'trip_updated',
+          title: 'Trip details updated',
+          message: `${req.user.name} updated trip details (${trip.itineraryMeta.staleReason.toLowerCase()}). Previous approvals were cleared and the itinerary needs regeneration.`,
+          version: Number(trip.itineraryMeta?.version) || 0,
+          dedupePrefix: `trip-updated-${updatedAtStamp.getTime()}`,
+          sendEmail: false,
+        });
+      }
+    }
+
+    await trip.save();
+
+    let regenerated = false;
+    let itineraryWarning = '';
+    let resultTrip = trip;
+    if (shouldRegenerate) {
+      try {
+        const mode = trip.members.length > 1 ? 'group' : 'preliminary';
+        const generated = await generateAndSaveItinerary(trip, {
+          mode,
+          preserveCurrentVersion: true,
+          reopenFinalized,
+          actorUserId: req.user._id,
+          actorName: req.user.name,
+        });
+        resultTrip = generated.trip;
+        regenerated = true;
+      } catch (error) {
+        const reloaded = await Trip.findById(trip._id);
+        if (reloaded) resultTrip = reloaded;
+        itineraryWarning = error.message || 'Trip details were saved, but itinerary regeneration failed. You can retry from the itinerary tab.';
+      }
+    }
+
+    if (destinationChanged || datesChanged) {
+      try {
+        await applyWeatherAndPacking(resultTrip, { enrich: false });
+        if (typeof resultTrip.save === 'function') await resultTrip.save();
+      } catch (weatherError) {
+        console.warn(`[Packing] Packing refresh after trip edit failed: ${weatherError.message}`);
+      }
+    }
+
+    const invitations = (await Invitation.find({ tripId: resultTrip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
+    return res.status(200).json({
+      trip: serializeTrip(resultTrip, req.user._id),
+      invitations,
+      itineraryAffectingChanged,
+      regenerated,
+      itineraryWarning,
+    });
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'This trip was updated concurrently. Reload the latest trip and try again.' });
+    }
+    return next(error);
+  }
+}
+
 async function saveTripPreferences(req, res, next) {
   try {
     const { tripId } = req.params;
@@ -703,24 +1077,73 @@ async function saveTripPreferences(req, res, next) {
       return res.status(400).json({ message: 'Enter a whole-rupee budget greater than zero (up to ₹10,00,000).' });
     }
 
-    const vibe = typeof req.body?.vibe === 'string' ? req.body.vibe.trim() : '';
-    if (!TRAVEL_VIBES.includes(vibe)) {
-      return res.status(400).json({ message: 'Choose a valid travel vibe.' });
+    const rawVibeInput = req.body?.vibes !== undefined ? req.body.vibes : req.body?.vibe;
+    const parsedVibe = normalizeVibeSelection(rawVibeInput, { presetsOnly: false });
+    if (parsedVibe.error) {
+      return res.status(400).json({ message: parsedVibe.error });
     }
-    if (!Array.isArray(req.body?.interests)) {
-      return res.status(400).json({ message: 'Select at least one travel interest.' });
-    }
-    const interests = [...new Set(req.body.interests
-      .filter((item) => typeof item === 'string')
-      .map((item) => item.trim())
-      .filter(Boolean))];
-    if (!interests.length || interests.length > MAX_INTERESTS ||
-        interests.some((interest) => !TRAVEL_INTERESTS.includes(interest))) {
-      return res.status(400).json({ message: 'Choose one or more valid travel interests.' });
-    }
+    const vibe = parsedVibe.value;
+    const parsedInterests = normalizePreferenceList(req.body?.interests, {
+      label: 'travel interest',
+      min: 1,
+      max: MAX_INTERESTS,
+    });
+    if (parsedInterests.error) return res.status(400).json({ message: parsedInterests.error });
+
+    const parsedFood = normalizePreferenceList(req.body?.foodPreferences, { label: 'food preference' });
+    if (parsedFood.error) return res.status(400).json({ message: parsedFood.error });
+
+    const parsedAccommodation = normalizePreferenceList(req.body?.accommodationPreferences, { label: 'accommodation preference' });
+    if (parsedAccommodation.error) return res.status(400).json({ message: parsedAccommodation.error });
+
+    const parsedActivities = normalizePreferenceList(req.body?.activityPreferences, { label: 'activity preference' });
+    if (parsedActivities.error) return res.status(400).json({ message: parsedActivities.error });
+
     if (!ensureDbConnected(res)) return undefined;
 
+    const existingTrip = await Trip.findById(tripId);
+    if (!existingTrip) return res.status(404).json({ message: 'Trip not found.' });
+
+    const existingMember = existingTrip.members.find(
+      (member) => member.userId?.toString() === req.user._id.toString() || member.id === req.user._id.toString()
+    );
+    if (!existingMember) {
+      return res.status(403).json({ message: 'Only trip members can submit or update preferences.' });
+    }
+
+    if (typeof req.body?.expectedUpdatedAt === 'string' && req.body.expectedUpdatedAt.trim()) {
+      const currentUpdatedAt = existingTrip.updatedAt ? new Date(existingTrip.updatedAt).toISOString() : '';
+      if (currentUpdatedAt && req.body.expectedUpdatedAt.trim() !== currentUpdatedAt) {
+        return res.status(409).json({ message: 'The trip changed while you were editing. Reload and try again.' });
+      }
+    }
+
+    const prefsChanged = !existingMember.preferencesSubmitted ||
+      Number(existingMember.budget) !== budget ||
+      (existingMember.vibe || '') !== vibe ||
+      JSON.stringify(existingMember.interests || []) !== JSON.stringify(parsedInterests.values) ||
+      JSON.stringify(existingMember.foodPreferences || []) !== JSON.stringify(parsedFood.values) ||
+      JSON.stringify(existingMember.accommodationPreferences || []) !== JSON.stringify(parsedAccommodation.values) ||
+      JSON.stringify(existingMember.activityPreferences || []) !== JSON.stringify(parsedActivities.values);
+
     const submittedAt = new Date();
+    const setFields = {
+      'members.$.userId': req.user._id,
+      'members.$.id': req.user._id.toString(),
+      'members.$.budget': budget,
+      'members.$.vibe': vibe,
+      'members.$.interests': parsedInterests.values,
+      'members.$.foodPreferences': parsedFood.values,
+      'members.$.accommodationPreferences': parsedAccommodation.values,
+      'members.$.activityPreferences': parsedActivities.values,
+      'members.$.preferencesSubmitted': true,
+      'members.$.preferencesSubmittedAt': submittedAt,
+    };
+    if (prefsChanged && existingTrip.itinerary?.length > 0 && existingTrip.itineraryMeta?.status !== 'Finalized') {
+      setFields['itineraryMeta.needsRegeneration'] = true;
+      setFields['itineraryMeta.staleReason'] = 'Member preferences updated';
+    }
+
     const trip = await Trip.findOneAndUpdate(
       {
         _id: tripId,
@@ -733,23 +1156,19 @@ async function saveTripPreferences(req, res, next) {
           },
         },
       },
-      {
-        $set: {
-          'members.$.userId': req.user._id,
-          'members.$.id': req.user._id.toString(),
-          'members.$.budget': budget,
-          'members.$.vibe': vibe,
-          'members.$.interests': interests,
-          'members.$.preferencesSubmitted': true,
-          'members.$.preferencesSubmittedAt': submittedAt,
-        },
-      },
+      { $set: setFields },
       { new: true, runValidators: true }
     );
     if (!trip) {
-      const exists = await Trip.exists({ _id: tripId });
-      if (!exists) return res.status(404).json({ message: 'Trip not found.' });
       return res.status(403).json({ message: 'Only trip members can submit or update preferences.' });
+    }
+    if (prefsChanged && Array.isArray(trip.packingList)) {
+      try {
+        await applyWeatherAndPacking(trip, { enrich: false, reuseExistingWeather: true });
+        if (typeof trip.save === 'function') await trip.save();
+      } catch (packingError) {
+        console.warn(`[Packing] Preference packing sync failed: ${packingError.message}`);
+      }
     }
     return res.status(200).json({
       trip: serializeTrip(trip, req.user._id),
@@ -760,14 +1179,56 @@ async function saveTripPreferences(req, res, next) {
   }
 }
 
+async function markTripNotificationsRead(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await Trip.findById(tripId);
+    if (!trip) return res.status(404).json({ message: 'Trip not found.' });
+
+    const isMember = trip.members.some(
+      (member) => member.userId?.toString() === req.user._id.toString() || member.id === req.user._id.toString()
+    );
+    if (!isMember) {
+      return res.status(403).json({ message: 'Only trip members can manage notifications.' });
+    }
+
+    const targetId = typeof req.body?.notificationId === 'string' ? req.body.notificationId.trim() : '';
+    const userIdStr = req.user._id.toString();
+    const now = new Date();
+    let changed = false;
+    for (const entry of trip.notifications || []) {
+      if (entry.recipientUserId?.toString() !== userIdStr) continue;
+      if (targetId && entry.id !== targetId) continue;
+      if (!entry.readAt) {
+        entry.readAt = now;
+        changed = true;
+      }
+    }
+    if (changed) await trip.save();
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   createTrip,
   createTripDraft,
   updateTripDraft,
+  updateTripDetails,
   finalizeTripDraft,
   deleteTripDraft,
   getTrips,
   getTripById,
   getTripPreferences,
   saveTripPreferences,
+  markTripNotificationsRead,
+  serializeTrip,
+  watchClientDisconnect,
+  _testOnly: { utcTodayIsoDate, validateTripDateRange, dateBasedTripStatus, syncTripDateStatus },
 };
