@@ -207,7 +207,6 @@ async function resendTripInvitation(req, res, next) {
       invitation.deliveryError = error.code === 'EMAIL_NOT_CONFIGURED'
         ? 'Email service is not configured.'
         : 'Email delivery failed.';
-      console.error(`[Invitations] Email resend failed (${error.code || 'SMTP_ERROR'}).`);
     }
     await invitation.save();
     return res.status(200).json({ invitation: serializeInvitation(invitation) });
