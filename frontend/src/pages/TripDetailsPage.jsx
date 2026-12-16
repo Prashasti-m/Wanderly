@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -60,6 +60,7 @@ export default function TripDetailsPage() {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('overview');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingTrip, setDeletingTrip] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
@@ -67,19 +68,28 @@ export default function TripDetailsPage() {
 
   const trip = getTripById(tripId);
   const groupPreferences = trip ? getGroupPreferences(trip) : null;
+  const hasTripRef = useRef(false);
+  hasTripRef.current = Boolean(trip);
 
   useEffect(() => {
     let cancelled = false;
-    if (trip || tripsLoading || !tripId) {
+    if (tripsLoading || !tripId) {
       return undefined;
     }
 
-    setFetchingTrip(true);
-    setFetchError('');
+    if (!hasTripRef.current) {
+      setFetchingTrip(true);
+      setFetchError('');
+    }
 
     fetchTripById(tripId)
-      .catch((error) => {
+      .then(() => {
         if (!cancelled) {
+          setFetchError('');
+        }
+      })
+      .catch((error) => {
+        if (!cancelled && !hasTripRef.current) {
           setFetchError(error.message || "We couldn't find that trip.");
         }
       })
@@ -92,7 +102,29 @@ export default function TripDetailsPage() {
     return () => {
       cancelled = true;
     };
-  }, [tripId, trip, tripsLoading, fetchTripById]);
+  }, [tripId, tripsLoading, activeTab, fetchTripById]);
+
+  useEffect(() => {
+    if (tripsLoading || !tripId) return undefined;
+    const syncLatestTrip = () => {
+      if (document.visibilityState === 'visible') {
+        fetchTripById(tripId).catch(() => {});
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchTripById(tripId).catch(() => {});
+      }
+    };
+    window.addEventListener('focus', syncLatestTrip);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const intervalId = setInterval(syncLatestTrip, 20000);
+    return () => {
+      window.removeEventListener('focus', syncLatestTrip);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      clearInterval(intervalId);
+    };
+  }, [tripId, tripsLoading, fetchTripById]);
 
   if (!trip && (tripsLoading || fetchingTrip)) {
     return (
@@ -120,11 +152,18 @@ export default function TripDetailsPage() {
     );
   }
 
-  const handleDeleteTrip = () => {
-    deleteTrip(trip.id);
-    showToast(`Removed "${trip.name}" from your current view`, 'info');
-    setConfirmDeleteOpen(false);
-    navigate('/dashboard');
+  const handleDeleteTrip = async () => {
+    setDeletingTrip(true);
+    try {
+      await deleteTrip(trip.id);
+      showToast(`Permanently deleted "${trip.name}".`, 'info');
+      setConfirmDeleteOpen(false);
+      navigate('/dashboard');
+    } catch (error) {
+      showToast(error.message || 'Unable to delete this trip.', 'error');
+    } finally {
+      setDeletingTrip(false);
+    }
   };
 
   const tripOwnerId = typeof trip.createdBy === 'object'
@@ -195,23 +234,25 @@ export default function TripDetailsPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {isOrganizer && (
-                  <button
-                    type="button"
-                    onClick={() => setEditOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#087E83] transition-colors backdrop-blur-sm"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit Trip
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setEditOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#087E83] transition-colors backdrop-blur-sm"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit Trip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-rose-600 hover:text-white transition-colors backdrop-blur-sm"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Trip
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-rose-600 hover:text-white transition-colors backdrop-blur-sm"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Trip
-                </button>
               </div>
             </div>
 
@@ -344,17 +385,17 @@ export default function TripDetailsPage() {
       {/* Confirm Delete Modal */}
       <Modal
         isOpen={confirmDeleteOpen}
-        onClose={() => setConfirmDeleteOpen(false)}
-        title="Remove Trip from View?"
-        subtitle="This removes the trip from your current session view only. Permanent trip deletion is not enabled yet."
+        onClose={() => !deletingTrip && setConfirmDeleteOpen(false)}
+        title="Delete Trip Permanently?"
+        subtitle="This permanently deletes the trip, its itinerary, votes, packing list, and invitations for all members. This action cannot be undone."
         size="sm"
       >
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={() => setConfirmDeleteOpen(false)}>
+          <Button variant="ghost" disabled={deletingTrip} onClick={() => setConfirmDeleteOpen(false)}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={handleDeleteTrip}>
-            Remove from View
+          <Button variant="danger" disabled={deletingTrip} onClick={handleDeleteTrip}>
+            {deletingTrip ? 'Deleting...' : 'Delete Permanently'}
           </Button>
         </div>
       </Modal>

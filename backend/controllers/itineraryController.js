@@ -7,6 +7,7 @@ const {
   reopenFinalizedItinerary,
   durationLabel,
 } = require('../services/itineraryService');
+const { verifyActivityLocation } = require('../services/itineraryResearchService');
 const { serializeTrip, watchClientDisconnect } = require('./tripController');
 
 function ensureDbConnected(res) {
@@ -159,6 +160,12 @@ async function addItineraryActivity(req, res, next) {
     if (budgetCap > 0 && nextTotalBudget > budgetCap) {
       return res.status(422).json({ message: 'This activity would exceed the itinerary per-person budget.' });
     }
+    const verifiedLocation = await verifyActivityLocation({
+      title,
+      location,
+      destination: trip.destination,
+      centerCoords: trip.centerCoords,
+    });
     day.activities.push({
       id: `manual-${crypto.randomUUID()}`,
       slot,
@@ -174,7 +181,9 @@ async function addItineraryActivity(req, res, next) {
       travelFrom: '',
       aiRecommended: false,
       image: '',
-      coords: [],
+      coords: verifiedLocation?.coords || [],
+      sourceId: verifiedLocation?.sourceId || '',
+      sourceUrl: verifiedLocation?.sourceUrl || '',
     });
     trip.itineraryMeta.modifiedAt = new Date();
     trip.itineraryMeta.approvedBy = [];

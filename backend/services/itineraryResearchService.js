@@ -168,7 +168,7 @@ async function fetchJson(url, options = {}, timeoutMs = 15000) {
   }
 }
 
-async function geocode(query, required = false) {
+async function geocode(query, required = false, timeoutMs = 15000) {
   const cleanQuery = String(query || '').trim();
   if (!cleanQuery) return null;
   const key = `geocode:${cleanQuery.toLocaleLowerCase()}`;
@@ -190,7 +190,7 @@ async function geocode(query, required = false) {
           'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (itinerary planning; configure OSM_USER_AGENT)',
           Accept: 'application/json',
         },
-      }));
+      }, timeoutMs));
       const result = response?.[0];
       if (!result || !isValidCoordinates(result.lat, result.lon)) return null;
       return cache(key, {
@@ -200,6 +200,7 @@ async function geocode(query, required = false) {
         countryCode: normalizeCountryCode(result.address?.country_code),
         countryName: String(result.address?.country || '').trim(),
         boundingBox: Array.isArray(result.boundingbox) ? result.boundingbox.map(Number) : [],
+        sourceId: result.osm_type && result.osm_id ? `${result.osm_type}/${result.osm_id}` : '',
         sourceUrl: result.osm_type && result.osm_id
           ? `https://www.openstreetmap.org/${result.osm_type}/${result.osm_id}`
           : 'https://www.openstreetmap.org/',
@@ -736,11 +737,58 @@ async function estimateTravelTimes(places) {
   return times;
 }
 
+async function verifyActivityLocation({ title = '', location = '', destination = '', centerCoords = [] } = {}) {
+  const cleanLocation = String(location || '').trim();
+  const cleanTitle = String(title || '').trim();
+  const cleanDestination = String(destination || '').trim();
+  if (!cleanLocation && !cleanTitle) return null;
+
+  let destinationPoint = cleanDestination ? await geocode(cleanDestination, false, 5000) : null;
+  if (!destinationPoint && Array.isArray(centerCoords) && centerCoords.length === 2 && isValidCoordinates(centerCoords[0], centerCoords[1])) {
+    destinationPoint = {
+      lat: Number(centerCoords[0]),
+      lon: Number(centerCoords[1]),
+      countryCode: '',
+      countryName: '',
+    };
+  }
+  if (!destinationPoint || !isValidCoordinates(destinationPoint.lat, destinationPoint.lon)) {
+    return null;
+  }
+
+  const radiusMeters = 35000;
+  const queries = [];
+  if (cleanLocation && cleanDestination && !cleanLocation.toLocaleLowerCase().includes(cleanDestination.toLocaleLowerCase())) {
+    queries.push(`${cleanLocation}, ${cleanDestination}`);
+  }
+  if (cleanLocation) {
+    queries.push(cleanLocation);
+  }
+  if (cleanTitle && cleanTitle.toLocaleLowerCase() !== cleanLocation.toLocaleLowerCase()) {
+    queries.push(cleanDestination ? `${cleanTitle}, ${cleanDestination}` : cleanTitle);
+  }
+
+  for (const query of [...new Set(queries)]) {
+    const point = await geocode(query, false, 5000);
+    if (!point || !isValidCoordinates(point.lat, point.lon)) continue;
+    const validation = validateCandidate(point, destinationPoint, radiusMeters, false);
+    if (validation.ok) {
+      return {
+        coords: [point.lat, point.lon],
+        sourceId: point.sourceId || '',
+        sourceUrl: point.sourceUrl || '',
+      };
+    }
+  }
+  return null;
+}
+
 module.exports = {
   ResearchError,
   fetchDestinationResearch,
   geocodeDestination,
   geocodeLocation,
+  verifyActivityLocation,
   estimateDrivingRoute,
   estimateTravelRoutes,
   estimateTravelTimes,

@@ -161,6 +161,14 @@ export default function TripMapTab({ trip }) {
         </div>
       </div>
 
+      {mapData.fallbackMode && filteredLocations.length > 0 && (
+        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+          {mapData.fallbackMode === 'stale_itinerary_cluster'
+            ? `Showing pins from your currently saved itinerary stops (${trip.itineraryMeta?.staleReason || 'trip details updated'}). Regenerate the itinerary to update stops and routes for ${trip.destination}.`
+            : `Showing pins centered on the saved itinerary cluster for ${trip.destination}.`}
+        </div>
+      )}
+
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="max-h-[480px] space-y-2.5 overflow-y-auto pr-1 lg:col-span-4">
           {filteredLocations.map((location, index) => {

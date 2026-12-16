@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink, Link, useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { NavLink, Link } from 'react-router-dom';
 import {
   LayoutDashboard,
   PlusCircle,
@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import WanderlyLogo from '../assets/WanderlyLogo';
+import LogoutConfirmModal from './LogoutConfirmModal';
 import MemberAvatar from './MemberAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
@@ -16,7 +17,7 @@ import { useTrips } from '../context/TripContext';
 export default function Sidebar({ isOpenMobile, onCloseMobile }) {
   const { user, logout } = useAuth();
   const { trips } = useTrips();
-  const navigate = useNavigate();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const navLinks = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -27,7 +28,8 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
 
   const recentTrips = trips.slice(0, 3);
 
-  const handleLogout = () => {
+  const handleConfirmLogout = () => {
+    setLogoutConfirmOpen(false);
     onCloseMobile?.();
     logout('/');
   };
@@ -119,8 +121,9 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
             </div>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => setLogoutConfirmOpen(true)}
               title="Log out"
+              aria-label="Log out"
               className="rounded-xl p-2 text-slate-400 hover:bg-white hover:text-rose-600 transition-colors"
             >
               <LogOut className="h-4 w-4" />
@@ -158,6 +161,13 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
           </div>
         </div>
       )}
+
+      <LogoutConfirmModal
+        isOpen={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        onConfirm={handleConfirmLogout}
+        userEmail={user?.email}
+      />
     </>
   );
 }

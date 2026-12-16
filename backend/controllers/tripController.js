@@ -819,6 +819,30 @@ async function deleteTripDraft(req, res, next) {
   }
 }
 
+async function deleteTrip(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await Trip.findById(tripId);
+    if (!trip) {
+      return res.status(404).json({ message: 'Trip not found.' });
+    }
+    if (trip.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the trip organizer can permanently delete this trip.' });
+    }
+
+    await Invitation.deleteMany({ tripId: trip._id });
+    await Trip.deleteOne({ _id: trip._id });
+    return res.status(200).json({ message: 'Trip permanently deleted.', tripId: trip._id.toString() });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 /**
  * GET /api/v1/trips
  * Lists trips owned by req.user, newest first.
@@ -1223,6 +1247,7 @@ module.exports = {
   updateTripDetails,
   finalizeTripDraft,
   deleteTripDraft,
+  deleteTrip,
   getTrips,
   getTripById,
   getTripPreferences,

@@ -1,4 +1,5 @@
 const MAX_TRIP_MARKER_DISTANCE_KM = 35;
+const MAX_CLUSTER_MARKER_DISTANCE_KM = 60;
 
 export function isValidCoordinatePair(coords) {
   return Array.isArray(coords) && coords.length === 2 &&
@@ -44,7 +45,7 @@ function dominantLocalCluster(locations) {
   if (!locations.length) return { center: null, members: [] };
   let bestMembers = [];
   for (const seed of locations) {
-    const members = locations.filter((location) => distanceKm(seed.coords, location.coords) <= MAX_TRIP_MARKER_DISTANCE_KM);
+    const members = locations.filter((location) => distanceKm(seed.coords, location.coords) <= MAX_CLUSTER_MARKER_DISTANCE_KM);
     if (members.length > bestMembers.length) bestMembers = members;
   }
   const center = [
@@ -59,13 +60,23 @@ export function getTripMapLocations(trip) {
   const savedCenter = getVerifiedCenter(trip);
   let center = savedCenter;
   let localItinerary = itineraryMarkers;
+  let fallbackMode = null;
 
   if (savedCenter) {
     localItinerary = itineraryMarkers.filter((location) => distanceKm(savedCenter, location.coords) <= MAX_TRIP_MARKER_DISTANCE_KM);
+    if (localItinerary.length === 0 && itineraryMarkers.length > 0) {
+      const cluster = dominantLocalCluster(itineraryMarkers);
+      center = cluster.center;
+      localItinerary = cluster.members;
+      fallbackMode = trip?.itineraryMeta?.needsRegeneration ? 'stale_itinerary_cluster' : 'cluster_fallback';
+    }
   } else {
     const cluster = dominantLocalCluster(itineraryMarkers);
     center = cluster.center;
     localItinerary = cluster.members;
+    if (localItinerary.length > 0) {
+      fallbackMode = trip?.itineraryMeta?.needsRegeneration ? 'stale_itinerary_cluster' : 'cluster_fallback';
+    }
   }
 
   // Voting suggestions have no geocoded source yet. Only show legacy entries when
@@ -84,7 +95,8 @@ export function getTripMapLocations(trip) {
   return {
     locations: [...localItinerary, ...votingMarkers],
     center: center || [20, 0],
-    zoom: center ? (savedCenter ? 11 : 10) : 2,
+    zoom: center ? (savedCenter && !fallbackMode ? 11 : 10) : 2,
+    fallbackMode,
   };
 }
 
