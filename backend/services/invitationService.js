@@ -50,7 +50,6 @@ async function deliverInvitation({ invitation, trip, organizer, generatedToken }
     invitation.deliveryError = error.code === 'EMAIL_NOT_CONFIGURED'
       ? 'Email service is not configured.'
       : 'Email delivery failed.';
-    console.error(`[Invitations] Email delivery failed (${error.code || 'SMTP_ERROR'}).`);
   }
 
   await invitation.save();

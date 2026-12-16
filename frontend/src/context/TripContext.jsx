@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { tripService } from '../services/tripService';
 import { useAuth } from './AuthContext';
 import { formatCurrency } from '../utils/formatters';
@@ -9,9 +9,11 @@ export function TripProvider({ children }) {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [trips, setTrips] = useState([]);
   const [tripsLoading, setTripsLoading] = useState(false);
+  const [tripsInitialized, setTripsInitialized] = useState(false);
   const [tripsError, setTripsError] = useState('');
   const [invitations, setInvitations] = useState([]);
   const [activities, setActivities] = useState([]);
+  const tripFetches = useRef(new Map());
 
   useEffect(() => {
     let isMounted = true;
@@ -23,6 +25,7 @@ export function TripProvider({ children }) {
 
     if (!isAuthenticated || !user) {
       setTrips([]);
+      setTripsInitialized(false);
       setInvitations([]);
       setActivities([]);
       setTripsError('');
@@ -32,6 +35,7 @@ export function TripProvider({ children }) {
 
     setInvitations([]);
     setActivities(tripService.getActivities(user.id));
+    setTripsInitialized(false);
     setTripsLoading(true);
     setTripsError('');
 
@@ -51,6 +55,7 @@ export function TripProvider({ children }) {
       .finally(() => {
         if (isMounted) {
           setTripsLoading(false);
+          setTripsInitialized(true);
         }
       });
 
@@ -97,15 +102,27 @@ export function TripProvider({ children }) {
     return newTrip;
   };
 
-  const fetchTripById = useCallback(async (tripId) => {
-    const trip = await tripService.getTripById(tripId);
-    if (trip) {
-      setTrips((prev) => {
-        const exists = prev.some((t) => t.id === trip.id);
-        return exists ? prev.map((t) => (t.id === trip.id ? trip : t)) : [trip, ...prev];
+  const fetchTripById = useCallback((tripId) => {
+    const currentFetch = tripFetches.current.get(tripId);
+    if (currentFetch) return currentFetch;
+
+    const tripFetch = tripService.getTripById(tripId)
+      .then((trip) => {
+        if (trip) {
+          setTrips((prev) => {
+            const exists = prev.some((item) => item.id === trip.id);
+            return exists ? prev.map((item) => (item.id === trip.id ? trip : item)) : [trip, ...prev];
+          });
+        }
+        return trip;
+      })
+      .finally(() => {
+        if (tripFetches.current.get(tripId) === tripFetch) {
+          tripFetches.current.delete(tripId);
+        }
       });
-    }
-    return trip;
+    tripFetches.current.set(tripId, tripFetch);
+    return tripFetch;
   }, []);
 
   const getTripById = (tripId) => trips.find((t) => t.id === tripId) || null;
@@ -363,6 +380,7 @@ export function TripProvider({ children }) {
       value={{
         trips,
         tripsLoading,
+        tripsInitialized,
         tripsError,
         invitations,
         activities,

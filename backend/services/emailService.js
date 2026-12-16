@@ -1,6 +1,7 @@
-const nodemailer = require('nodemailer');
-let cachedTransport = null;
-let cachedConfig = null;
+const https = require('https');
+
+const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
+const BREVO_REQUEST_TIMEOUT_MS = 15000;
 
 function escapeHtml(value) {
   return String(value || '').replace(/[&<>"']/g, (char) => ({
@@ -23,37 +24,139 @@ function formatDate(date) {
   }).format(parsed);
 }
 
-function getTransport() {
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS;
-  const port = Number(process.env.SMTP_PORT || 587);
-  if (!host || !user || !pass || !Number.isInteger(port) || port < 1) {
-    const error = new Error('Invitation email is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.');
+function getBrevoConfig() {
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const senderEmail = process.env.BREVO_SENDER_EMAIL?.trim();
+  if (!apiKey || !senderEmail) {
+    const error = new Error('Email service is not configured. Set BREVO_API_KEY and BREVO_SENDER_EMAIL.');
     error.code = 'EMAIL_NOT_CONFIGURED';
     throw error;
   }
-  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-  const from = process.env.SMTP_FROM?.trim() || user;
-  if (!cachedTransport || !cachedConfig ||
-      cachedConfig.host !== host || cachedConfig.port !== port || cachedConfig.user !== user ||
-      cachedConfig.pass !== pass || cachedConfig.secure !== secure || cachedConfig.from !== from) {
-    cachedTransport = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: { user, pass },
-      pool: true,
-      maxConnections: 3,
-      maxMessages: 100,
-    });
-    cachedConfig = { host, port, user, pass, secure, from };
+  return {
+    apiKey,
+    sender: {
+      email: senderEmail,
+      name: process.env.BREVO_SENDER_NAME?.trim() || 'Wanderly',
+    },
+  };
+}
+
+function isEmailConfigured() {
+  return Boolean(process.env.BREVO_API_KEY?.trim() && process.env.BREVO_SENDER_EMAIL?.trim());
+}
+
+function safeProviderCode(value) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value) ? value : '';
+}
+
+function logEmailFailure(error) {
+  const details = [error.code || 'EMAIL_ERROR'];
+  if (Number.isInteger(error.statusCode)) details.push(`HTTP ${error.statusCode}`);
+  if (error.providerCode) details.push(`Brevo ${error.providerCode}`);
+  console.error(`[Email] Brevo delivery failed (${details.join(', ')}).`);
+}
+
+function sendBrevoEmail({ to, subject, text, html }) {
+  let config;
+  try {
+    config = getBrevoConfig();
+  } catch (error) {
+    logEmailFailure(error);
+    return Promise.reject(error);
   }
-  return { transport: cachedTransport, from };
+  const { apiKey, sender } = config;
+  const body = Buffer.from(JSON.stringify({
+    sender,
+    to: [{ email: to }],
+    subject,
+    textContent: text,
+    htmlContent: html,
+  }));
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timeoutHandle;
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutHandle);
+      logEmailFailure(error);
+      reject(error);
+    };
+
+    const request = https.request(BREVO_API_URL, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'api-key': apiKey,
+        'content-type': 'application/json',
+        'content-length': body.length,
+      },
+    }, (response) => {
+      const chunks = [];
+      let responseLength = 0;
+      response.on('data', (chunk) => {
+        responseLength += chunk.length;
+        if (responseLength <= 64 * 1024) chunks.push(chunk);
+      });
+      response.on('aborted', () => {
+        const error = new Error('Brevo closed the email request before responding.');
+        error.code = 'EMAIL_PROVIDER_RESPONSE_ABORTED';
+        fail(error);
+      });
+      response.on('error', () => {
+        const error = new Error('Could not read the Brevo email response.');
+        error.code = 'EMAIL_PROVIDER_RESPONSE_FAILED';
+        fail(error);
+      });
+      response.on('end', () => {
+        if (settled) return;
+        const statusCode = response.statusCode || 0;
+        if (statusCode < 200 || statusCode >= 300) {
+          let responseBody = {};
+          if (responseLength <= 64 * 1024) {
+            try {
+              const parsedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              if (parsedBody && typeof parsedBody === 'object') responseBody = parsedBody;
+            } catch {
+              responseBody = {};
+            }
+          }
+          const error = new Error(`Brevo rejected the email request (HTTP ${statusCode}).`);
+          error.code = 'EMAIL_PROVIDER_REJECTED';
+          error.statusCode = statusCode;
+          error.providerCode = safeProviderCode(responseBody.code);
+          fail(error);
+          return;
+        }
+        settled = true;
+        clearTimeout(timeoutHandle);
+        resolve({ statusCode });
+      });
+    });
+
+    timeoutHandle = setTimeout(() => {
+      const error = new Error('Brevo email request timed out.');
+      error.code = 'EMAIL_PROVIDER_TIMEOUT';
+      fail(error);
+      request.destroy(error);
+    }, BREVO_REQUEST_TIMEOUT_MS);
+    request.on('error', (cause) => {
+      const error = new Error(
+        cause.code === 'EMAIL_PROVIDER_TIMEOUT'
+          ? cause.message
+          : 'Could not connect to the Brevo email API.'
+      );
+      error.code = cause.code === 'EMAIL_PROVIDER_TIMEOUT'
+        ? 'EMAIL_PROVIDER_TIMEOUT'
+        : 'EMAIL_PROVIDER_REQUEST_FAILED';
+      fail(error);
+    });
+    request.end(body);
+  });
 }
 
 async function sendTripInvitation({ to, organizerName, trip, acceptUrl }) {
-  const { transport, from } = getTransport();
   const tripName = escapeHtml(trip.name);
   const destination = escapeHtml(trip.destination);
   const organizer = escapeHtml(organizerName);
@@ -62,8 +165,7 @@ async function sendTripInvitation({ to, organizerName, trip, acceptUrl }) {
   const safeUrl = escapeHtml(acceptUrl);
 
   const cleanSubject = `${organizerName} invited you to ${trip.name}`.replace(/[\r\n]+/g, ' ').slice(0, 200);
-  const result = await transport.sendMail({
-    from: `Wanderly <${from}>`,
+  await sendBrevoEmail({
     to,
     subject: cleanSubject,
     text: `${organizerName} invited you to join ${trip.name} on Wanderly.\n\nDestination: ${trip.destination}\nDates: ${dates}\n\nAccept your invitation: ${acceptUrl}\n\nThis link expires in 7 days.`,
@@ -86,16 +188,9 @@ async function sendTripInvitation({ to, organizerName, trip, acceptUrl }) {
         </div>
       </div>`,
   });
-
-  if (!result.accepted?.length) {
-    const error = new Error('The mail server did not accept the invitation recipient.');
-    error.code = 'EMAIL_RECIPIENT_REJECTED';
-    throw error;
-  }
 }
 
 async function sendItineraryReviewNotification({ to, organizerName, trip, version, reason, tripUrl }) {
-  const { transport, from } = getTransport();
   const tripName = escapeHtml(trip.name);
   const destination = escapeHtml(trip.destination);
   const organizer = escapeHtml(organizerName || 'Your trip organizer');
@@ -105,8 +200,7 @@ async function sendItineraryReviewNotification({ to, organizerName, trip, versio
   const safeUrl = escapeHtml(tripUrl);
   const cleanSubject = `New itinerary v${version} ready for ${trip.name}`.replace(/[\r\n]+/g, ' ').slice(0, 200);
 
-  await transport.sendMail({
-    from: `Wanderly <${from}>`,
+  await sendBrevoEmail({
     to,
     subject: cleanSubject,
     text: `${organizerName || 'Your trip organizer'} updated ${trip.name} (${trip.destination}, ${dates}).\n\n${reason || 'A new itinerary version is ready for your review.'}\n\nReview and approve here: ${tripUrl}`,
@@ -128,4 +222,4 @@ async function sendItineraryReviewNotification({ to, organizerName, trip, versio
   });
 }
 
-module.exports = { sendTripInvitation, sendItineraryReviewNotification };
+module.exports = { sendTripInvitation, sendItineraryReviewNotification, isEmailConfigured };
