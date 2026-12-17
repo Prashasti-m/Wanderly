@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { resolveNearbyBusStops, haversineKm } = require('./stationLookupService');
+const { resolveNearbyBusStops, haversineKm, citySearchToken } = require('./stationLookupService');
 
 const BUS_CACHE_TTL_MS = 15 * 60 * 1000;
 const busCache = new Map();
@@ -310,6 +310,42 @@ function mapReclaimOption({
   };
 }
 
+async function resolveReclaimTerminalCoord(systemId, cityLabel) {
+  const token = citySearchToken(cityLabel);
+  if (!token) return null;
+  const base = (process.env.RECLAIM_TRANSIT_BASE_URL || 'https://api.reclaim.city/transit/v1').replace(/\/+$/, '');
+  const url = new URL(`${base}/stops`);
+  url.searchParams.set('system', systemId);
+  url.searchParams.set('q', token);
+
+  const cacheKey = `reclaim:hub:${systemId}:${token.toLowerCase()}`;
+  const hit = getCachedBus(cacheKey);
+  if (hit) return hit;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const response = await fetch(url.toString(), {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (group trip planner)',
+        Accept: 'application/json',
+      },
+    });
+    if (!response.ok) return null;
+    const payload = await response.json().catch(() => null);
+    const places = Array.isArray(payload?.places) ? payload.places : [];
+    const hub = places.find((p) => p.kind === 'stop' && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) || places[0];
+    if (!hub || !Number.isFinite(Number(hub.lat)) || !Number.isFinite(Number(hub.lon))) return null;
+    const resolved = { coord: `${Number(hub.lat).toFixed(5)},${Number(hub.lon).toFixed(5)}`, name: hub.name || token };
+    return setCachedBus(cacheKey, resolved);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Searches verified bus schedules via Reclaim City Transit / India GTFS and optional local GTFS feeds.
  * Never fabricates bus operators or schedules if coverage is unavailable.
@@ -344,8 +380,26 @@ async function searchBusOptions({
   const toCoord = `${endpointPoint.lat.toFixed(5)},${endpointPoint.lon.toFixed(5)}`;
 
   for (const system of sharedSystems.slice(0, 2)) {
-    const planPayload = await queryReclaimPlan(system.id, fromCoord, toCoord, '08:00');
-    const rawOptions = Array.isArray(planPayload?.options) ? planPayload.options : [];
+    let planPayload = await queryReclaimPlan(system.id, fromCoord, toCoord, '08:00');
+    let rawOptions = Array.isArray(planPayload?.options) ? planPayload.options : [];
+
+    // If attraction/city-center coordinates aren't directly within walk radius of the intercity bus stand,
+    // resolve the operator's main terminal stops for the origin and destination cities.
+    if (!rawOptions.length) {
+      const originCity = originLabel.split(',')[0].trim();
+      const destCity = destinationLabel.includes(',')
+        ? destinationLabel.split(',').slice(-2)[0].trim()
+        : destinationLabel.trim();
+      const [hubFrom, hubTo] = await Promise.all([
+        resolveReclaimTerminalCoord(system.id, originCity),
+        resolveReclaimTerminalCoord(system.id, destCity),
+      ]);
+      if (hubFrom?.coord && hubTo?.coord && (hubFrom.coord !== fromCoord || hubTo.coord !== toCoord)) {
+        planPayload = await queryReclaimPlan(system.id, hubFrom.coord, hubTo.coord, '08:00');
+        rawOptions = Array.isArray(planPayload?.options) ? planPayload.options : [];
+      }
+    }
+
     if (rawOptions.length) {
       rawOptions.slice(0, 3).forEach((opt) => {
         options.push(
