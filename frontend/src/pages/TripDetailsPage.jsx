@@ -53,6 +53,7 @@ export default function TripDetailsPage() {
     getTripById,
     fetchTripById,
     tripsLoading,
+    tripsInitialized,
     deleteTrip,
     updateTripDetails,
     markTripNotificationsRead,
@@ -65,6 +66,7 @@ export default function TripDetailsPage() {
   const [markingRead, setMarkingRead] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
+  const [invitationLoad, setInvitationLoad] = useState({ tripId: '', status: 'loading' });
 
   const trip = getTripById(tripId);
   const groupPreferences = trip ? getGroupPreferences(trip) : null;
@@ -73,24 +75,26 @@ export default function TripDetailsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    if (tripsLoading || !tripId) {
+    if (!tripsInitialized || tripsLoading || !tripId) {
       return undefined;
     }
 
-    if (!hasTripRef.current) {
-      setFetchingTrip(true);
-      setFetchError('');
-    }
+    setFetchingTrip(true);
+    setFetchError('');
+    setInvitationLoad({ tripId, status: 'loading' });
 
     fetchTripById(tripId)
       .then(() => {
         if (!cancelled) {
-          setFetchError('');
+          setInvitationLoad({ tripId, status: 'loaded' });
         }
       })
       .catch((error) => {
-        if (!cancelled && !hasTripRef.current) {
-          setFetchError(error.message || "We couldn't find that trip.");
+        if (!cancelled) {
+          if (!hasTripRef.current) {
+            setFetchError(error.message || "We couldn't find that trip.");
+          }
+          setInvitationLoad({ tripId, status: 'error' });
         }
       })
       .finally(() => {
@@ -102,31 +106,14 @@ export default function TripDetailsPage() {
     return () => {
       cancelled = true;
     };
-  }, [tripId, tripsLoading, activeTab, fetchTripById]);
+  }, [tripId, tripsLoading, tripsInitialized, fetchTripById]);
 
-  useEffect(() => {
-    if (tripsLoading || !tripId) return undefined;
-    const syncLatestTrip = () => {
-      if (document.visibilityState === 'visible') {
-        fetchTripById(tripId).catch(() => {});
-      }
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        fetchTripById(tripId).catch(() => {});
-      }
-    };
-    window.addEventListener('focus', syncLatestTrip);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    const intervalId = setInterval(syncLatestTrip, 20000);
-    return () => {
-      window.removeEventListener('focus', syncLatestTrip);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      clearInterval(intervalId);
-    };
-  }, [tripId, tripsLoading, fetchTripById]);
+  const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
+  const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
+    ? fetchError
+    : '';
 
-  if (!trip && (tripsLoading || fetchingTrip)) {
+  if (!trip && (!tripsInitialized || tripsLoading || fetchingTrip || invitationsLoading)) {
     return (
       <AppLayout title="Loading Trip...">
         <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-20 shadow-soft">
@@ -356,6 +343,8 @@ export default function TripDetailsPage() {
           {activeTab === 'overview' && (
             <TripOverviewTab
               trip={trip}
+              invitationsLoading={invitationsLoading}
+              invitationsError={invitationsError}
               onSwitchTab={setActiveTab}
               onEditTrip={isOrganizer ? () => setEditOpen(true) : undefined}
             />
