@@ -5,7 +5,6 @@ import {
   Loader2,
   Bot,
   Utensils,
-  MapPinned,
   CloudSun,
   Info,
   RefreshCw,
@@ -18,7 +17,6 @@ import { useToast } from '../../context/ToastContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getGroupPreferences } from '../../utils/preferences';
 import { useAuth } from '../../context/AuthContext';
-import TransportationPlanner from './TransportationPlanner';
 import DailyRouteMap from './DailyRouteMap';
 import ItineraryActivityCard from './ItineraryActivityCard';
 import ItineraryReplanModal from './ItineraryReplanModal';
@@ -355,10 +353,8 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
 
   return (
     <div className="space-y-6">
-      {/* ROW 1: Two-Column Summary (62-65% Left) + How to Get There (35-38% Right) */}
-      <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
-        {/* LEFT COLUMN: AI-Powered Day-Wise Itinerary Summary */}
-        <section className="min-w-0 space-y-4 rounded-3xl border border-slate-100 bg-white p-5 sm:p-6 shadow-soft">
+      {/* AI-Powered Day-Wise Itinerary Summary */}
+      <section className="min-w-0 space-y-4 rounded-3xl border border-slate-100 bg-white p-5 sm:p-6 shadow-soft">
           <div className="flex items-start gap-3.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
               <Bot className="h-5 w-5" />
@@ -584,34 +580,9 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
               You are viewing a saved itinerary version. It is read only; switch to the current itinerary to add activities, approve, or regenerate.
             </div>
           )}
-        </section>
+      </section>
 
-        {/* RIGHT COLUMN: How to Get There (Existing Component Reused in Compact Mode) */}
-        <div className="min-w-0">
-          {itinerary.length > 0 && !viewingArchive ? (
-            <TransportationPlanner trip={trip} compact />
-          ) : (
-            <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-soft">
-              <div className="flex items-center gap-2 text-[#087E83]">
-                <MapPinned className="h-4.5 w-4.5" />
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em]">
-                  Transportation planning
-                </p>
-              </div>
-              <h3 className="mt-1 font-display text-lg font-bold text-[#172B4D]">
-                How to Get There
-              </h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                {viewingArchive
-                  ? 'Switch back to Current itinerary to view and manage live outbound and return journey selections.'
-                  : `Generate your itinerary first to compare verified outbound and return routes between ${trip.startingLocation || 'your starting location'} and ${trip.destination}.`}
-              </p>
-            </section>
-          )}
-        </div>
-      </div>
-
-      {/* ROW 2: FULL-WIDTH DAY-WISE ITINERARY */}
+      {/* DAY-WISE ITINERARY */}
       {itinerary.length === 0 ? (
         <EmptyState
           icon={Sparkles}

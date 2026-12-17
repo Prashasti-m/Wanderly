@@ -343,9 +343,12 @@ test('Hyderabad to Goa, Coorg, Bengaluru, and Chennai integrates RailCore trains
       assert.ok(train.departureAt);
       assert.ok(train.arrivalAt);
       assert.match(train.source, /RailCore/i);
+      const hasTransferLeg = train.legs.some((leg) => /transfer/i.test(leg.mode));
       if (entry.expectTransferStation) {
-        assert.ok(train.legs.some((leg) => /transfer/i.test(leg.mode)), 'Coorg attaches station transfer leg');
-        assert.equal(train.fareStatus, 'incomplete', 'Coorg excludes transfer road cost from unverified combined fare');
+        assert.ok(hasTransferLeg, 'Coorg attaches station transfer leg from Mysuru');
+      }
+      if (hasTransferLeg) {
+        assert.equal(train.fareStatus, 'partial', 'station road transfer keeps combined ticket partial until transfer cost is known');
       } else {
         assert.equal(train.fareStatus, 'provider');
         assert.ok(train.farePerPersonINR > 0);
@@ -600,17 +603,18 @@ test('applyVehicleConfigToPlan recalculates shared car costs and updates selecte
     passengers: 4,
   });
 
+  const updatedCar = plan.outboundOptions[0];
   // 400 km / 20 km/L = 20L * ₹90 = ₹1800 + ₹600 tolls + ₹200 other = ₹2600 total / 4 = ₹650/person
-  assert.equal(carOut.vehicleCostDetails.fuelRequired, 20);
-  assert.equal(carOut.vehicleCostDetails.fuelCostINR, 1800);
-  assert.equal(carOut.vehicleCostDetails.tollChargesINR, 600);
-  assert.equal(carOut.vehicleCostDetails.tollStatus, 'user_entered');
-  assert.equal(carOut.vehicleCostDetails.totalVehicleCostINR, 2600);
-  assert.equal(carOut.farePerPersonINR, 650);
-  assert.equal(carOut.groupFareINR, 2600);
-  assert.equal(plan.budgetSummary.outboundPerPersonINR, 650);
-  assert.equal(plan.budgetSummary.groupTransportTotalINR, 2600);
-  assert.equal(plan.budgetSummary.estimatedTripPerPersonINR, 2650); // 1000 hotel + 500 food + 300 activities + 200 local + 650 outbound
+  assert.equal(updatedCar.vehicleCostDetails.fuelRequired, 20);
+  assert.equal(updatedCar.vehicleCostDetails.fuelCostINR, 1800);
+  assert.equal(updatedCar.vehicleCostDetails.tollChargesINR, 600);
+  assert.equal(updatedCar.vehicleCostDetails.tollStatus, 'user_entered');
+  assert.equal(updatedCar.vehicleCostDetails.totalVehicleCostINR, 2600);
+  assert.equal(updatedCar.farePerPersonINR, 650);
+  assert.equal(updatedCar.groupFareINR, 2600);
+  assert.equal(plan.budgetSummary.outboundJourneyPerPersonINR, 650);
+  assert.equal(plan.budgetSummary.groupTransportTotalINR, 9000); // 1600 local * 4 + 2600 shared car
+  assert.equal(plan.budgetSummary.estimatedTripTotalPerPersonINR, 12650); // 12000 base itinerary + 650 outbound car share
 });
 
 test('saved transportation selections are included in trip JSON for refresh and group visibility', () => {

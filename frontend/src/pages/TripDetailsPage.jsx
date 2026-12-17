@@ -26,6 +26,7 @@ import TripOverviewTab from '../features/trips/TripOverviewTab';
 import EditTripModal from '../features/trips/EditTripModal';
 import TripPreferencesTab from '../features/preferences/TripPreferencesTab';
 import TripItineraryTab from '../features/itinerary/TripItineraryTab';
+import TransportationPlanner from '../features/itinerary/TransportationPlanner';
 import TripVotingTab from '../features/voting/TripVotingTab';
 import TripMapTab from '../features/maps/TripMapTab';
 import TripExpensesTab from '../features/expenses/TripExpensesTab';
@@ -356,7 +357,16 @@ export default function TripDetailsPage() {
               onSwitchToItinerary={() => setActiveTab('itinerary')}
             />
           )}
-          {activeTab === 'itinerary' && <TripItineraryTab trip={trip} replanTrigger={replanTrigger} />}
+          {activeTab === 'itinerary' && (
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,62fr)_minmax(0,38fr)] xl:grid-cols-[minmax(0,64fr)_minmax(0,36fr)]">
+              <div className="min-w-0">
+                <TripItineraryTab trip={trip} replanTrigger={replanTrigger} />
+              </div>
+              <aside className="min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-0.5">
+                <TransportationPlanner trip={trip} />
+              </aside>
+            </div>
+          )}
           {activeTab === 'voting' && <TripVotingTab trip={trip} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}
           {activeTab === 'expenses' && <TripExpensesTab trip={trip} />}

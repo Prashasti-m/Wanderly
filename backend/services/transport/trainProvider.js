@@ -203,10 +203,10 @@ async function searchRailCoreTrains({
   }
 
   const [accessRoad, egressRoad] = await Promise.all([
-    originStation.lat && originStation.lon && (originStation.distanceKm || 0) > 5
+    originStation.lat && originStation.lon && (originStation.distanceKm || 0) > 12
       ? estimateDrivingRoute(originPoint, { lat: originStation.lat, lon: originStation.lon })
       : Promise.resolve(null),
-    destinationStation.lat && destinationStation.lon && (destinationStation.distanceKm || 0) > 5
+    destinationStation.lat && destinationStation.lon && (destinationStation.distanceKm || 0) > 12
       ? estimateDrivingRoute({ lat: destinationStation.lat, lon: destinationStation.lon }, destinationPoint)
       : Promise.resolve(null),
   ]);
