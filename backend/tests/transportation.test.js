@@ -111,22 +111,22 @@ test('incomplete flight or transfer fares stay out of the budget and are marked 
   assert.deepEqual(summary.incompleteFareDirections, ['outbound', 'return']);
 });
 
-test('Hyderabad to Goa, Coorg, and Bengaluru uses domestic Google transit and OSRM road routes without Duffel', async (t) => {
+test('Hyderabad to Goa, Coorg, Bengaluru, and Chennai integrates RailCore trains, Reclaim City GTFS buses, OSRM road highways, and Google tolls without Duffel', async (t) => {
   const previousFetch = global.fetch;
   const env = {
     OSM_NOMINATIM_MIN_INTERVAL_MS: process.env.OSM_NOMINATIM_MIN_INTERVAL_MS,
     DUFFEL_ACCESS_TOKEN: process.env.DUFFEL_ACCESS_TOKEN,
     GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
+    RAILCORE_API_KEY: process.env.RAILCORE_API_KEY,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS: process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS,
   };
-  const calls = { google: [], duffel: 0, osrm: 0 };
-  let googleBehavior = 'ok';
-  let includeTransitFare = true;
+  const calls = { google: [], duffel: 0, osrm: 0, railcore: 0, reclaim: 0 };
   process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
   delete process.env.DUFFEL_ACCESS_TOKEN;
   delete process.env.GEMINI_API_KEY;
-  process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+  process.env.GOOGLE_MAPS_API_KEY = 'test-google-key';
+  process.env.RAILCORE_API_KEY = 'test-railcore-key';
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
   research._testOnly.resetCache();
 
@@ -140,6 +140,8 @@ test('Hyderabad to Goa, Coorg, and Bengaluru uses domestic Google transit and OS
         ? { lat: '12.3375', lon: '75.8069', name: 'Coorg' }
         : query.includes('bengaluru') || query.includes('bangalore')
         ? { lat: '12.9716', lon: '77.5946', name: 'Bengaluru' }
+        : query.includes('chennai')
+        ? { lat: '13.0827', lon: '80.2707', name: 'Chennai' }
         : query.includes('rome') || query.includes('italy')
         ? { lat: '41.9028', lon: '12.4964', name: 'Rome', countryCode: 'it', country: 'Italy' }
         : { lat: '17.385', lon: '78.4867', name: 'Hyderabad' };
@@ -150,45 +152,143 @@ test('Hyderabad to Goa, Coorg, and Bengaluru uses domestic Google transit and OS
         address: { country_code: place.countryCode || 'in', country: place.country || 'India' },
       }]);
     }
+
+    if (url.hostname.includes('overpass')) {
+      const bodyStr = String(options.body || '');
+      if (bodyStr.includes('17.385')) {
+        return response({ elements: [{ type: 'node', lat: 17.4344, lon: 78.5013, tags: { name: 'Secunderabad Junction', ref: 'SC', railway: 'station' } }] });
+      }
+      if (bodyStr.includes('15.56') || bodyStr.includes('15.2993')) {
+        return response({ elements: [{ type: 'node', lat: 15.272, lon: 73.958, tags: { name: 'Madgaon Junction', ref: 'MAO', railway: 'station' } }] });
+      }
+      if (bodyStr.includes('12.45') || bodyStr.includes('12.3375')) {
+        // Coorg itself has no rail station; Mysuru Jn (~105 km) is the nearest railway hub
+        return response({ elements: [{ type: 'node', lat: 12.3131, lon: 76.6448, tags: { name: 'Mysuru Junction', ref: 'MYS', railway: 'station' } }] });
+      }
+      if (bodyStr.includes('12.95') || bodyStr.includes('12.9716')) {
+        return response({ elements: [{ type: 'node', lat: 12.9781, lon: 77.5697, tags: { name: 'KSR Bengaluru City Junction', ref: 'SBC', railway: 'station' } }] });
+      }
+      return response({ elements: [{ type: 'node', lat: 13.0822, lon: 80.2755, tags: { name: 'MGR Chennai Central', ref: 'MAS', railway: 'station' } }] });
+    }
+
+    if (url.hostname === 'ir.railcore.tech') {
+      calls.railcore += 1;
+      if (url.pathname.includes('/stations/search')) {
+        const q = (url.searchParams.get('q') || '').toLowerCase();
+        if (q.includes('hyderabad')) return response({ data: [{ code: 'SC', name: 'Secunderabad Jn', lat: 17.4344, lon: 78.5013 }] });
+        if (q.includes('goa')) return response({ data: [{ code: 'MAO', name: 'Madgaon Jn', lat: 15.272, lon: 73.958 }] });
+        if (q.includes('bengaluru')) return response({ data: [{ code: 'SBC', name: 'KSR Bengaluru', lat: 12.9781, lon: 77.5697 }] });
+        if (q.includes('chennai')) return response({ data: [{ code: 'MAS', name: 'MGR Chennai Central', lat: 13.0822, lon: 80.2755 }] });
+        return response({ data: [] });
+      }
+      if (url.pathname.includes('/routes/trains')) {
+        const from = url.searchParams.get('from');
+        const to = url.searchParams.get('to');
+        return response({
+          data: [{
+            trainNumber: to === 'MAO' || from === 'MAO' ? '17039' : to === 'MAS' || from === 'MAS' ? '12604' : '12785',
+            trainName: to === 'MAO' || from === 'MAO' ? 'Vasco Express' : to === 'MAS' || from === 'MAS' ? 'Hyderabad Chennai SF Express' : 'Kacheguda Mysuru SF Express',
+            fromStationCode: from,
+            toStationCode: to,
+            fromStationName: from,
+            toStationName: to,
+            departureTime: '17:00',
+            arrivalTime: '06:30',
+            duration: '13h 30m',
+            distanceKm: 620,
+          }],
+        });
+      }
+      if (url.pathname.includes('/fares/search')) {
+        return response({
+          data: [
+            { trainNumber: '17039', classes: [{ classCode: '3A', fare: 1120 }] },
+            { trainNumber: '12604', classes: [{ classCode: '3A', fare: 980 }] },
+            { trainNumber: '12785', classes: [{ classCode: '3A', fare: 1050 }] },
+          ],
+        });
+      }
+    }
+
+    if (url.hostname === 'api.reclaim.city') {
+      calls.reclaim += 1;
+      if (url.pathname.endsWith('/systems')) {
+        const lat = Number(url.searchParams.get('lat'));
+        const id = lat > 16 ? 'hyderabad' : 'bengaluru';
+        return response({ systems: [{ id, name: id === 'hyderabad' ? 'Hyderabad TGSRTC' : 'Bengaluru BMTC', live_buses: false }] });
+      }
+      if (url.pathname.endsWith('/stops')) {
+        const lat = Number(url.searchParams.get('lat'));
+        return response({ stops: [{ name: lat > 16 ? 'MGBS Bus Terminal' : 'Majestic Bus Stand', dist_m: 1400 }] });
+      }
+      if (url.pathname.endsWith('/plan')) {
+        const sys = url.searchParams.get('system');
+        if (sys === 'hyderabad') {
+          return response({
+            options: [{
+              leave: '08:15',
+              arrive: '09:05',
+              total_min: 50,
+              changes: 0,
+              legs: [{
+                role: 'ride',
+                bus: '49M',
+                towards: 'Mehdipatnam',
+                board: 'MGBS Bus Terminal',
+                alight: 'Central Bus Stand',
+                board_at: '08:15',
+                arrive_at: '09:05',
+                stops: 11,
+              }],
+            }],
+          });
+        }
+        return response({ options: [] });
+      }
+    }
+
     if (url.hostname === 'routes.googleapis.com') {
       const body = JSON.parse(options.body);
       calls.google.push({ mode: body.travelMode, body, headers: options.headers });
-      if (googleBehavior === 'error') return response({ error: { message: 'API key rejected' } }, 403);
-      const from = { lat: body.origin.location.latLng.latitude, lon: body.origin.location.latLng.longitude };
-      const to = { lat: body.destination.location.latLng.latitude, lon: body.destination.location.latLng.longitude };
-      if (body.travelMode === 'TRANSIT') {
-        const route = {
-          duration: 'PT9H20M',
-          distanceMeters: 820000,
-          legs: [{ steps: [
-            { travelMode: 'WALK', duration: '300s' },
-            { travelMode: 'TRANSIT', duration: 'PT4H', transitDetails: { stopCount: 7, transitLine: { nameShort: 'R1', vehicle: { type: 'TRAIN' }, agencies: [{ name: 'Fixture Rail Operator' }] }, stopDetails: { departureStop: { name: 'Departure Station' }, arrivalStop: { name: 'Interchange Station' } } } },
-            { travelMode: 'TRANSIT', duration: 'PT5H', transitDetails: { stopCount: 9, transitLine: { nameShort: 'B2', vehicle: { type: 'BUS' }, agencies: [{ name: 'Fixture Bus Operator' }] }, stopDetails: { departureStop: { name: 'Interchange Station' }, arrivalStop: { name: 'First Stop' } } } },
-            { travelMode: 'TRANSIT', duration: 'PT20M', transitDetails: { stopCount: 2, transitLine: { nameShort: 'M1', vehicle: { type: 'SUBWAY' }, agencies: [{ name: 'Fixture Metro Operator' }] }, stopDetails: { departureStop: { name: 'First Stop' }, arrivalStop: { name: 'Last Stop' } } } },
-          ] }],
-        };
-        if (includeTransitFare) {
-          route.travelAdvisory = { transitFare: { units: String(from.lat > to.lat ? 900 : 1250), nanos: 0, currencyCode: 'INR' } };
-        }
-        return response({ routes: [route] });
+      if (body.travelMode === 'DRIVE') {
+        return response({
+          routes: [{
+            duration: '36000s',
+            distanceMeters: 575000,
+            description: 'NH44',
+            travelAdvisory: { tollInfo: { estimatedPrice: [{ currencyCode: 'INR', units: '840', nanos: 0 }] } },
+          }],
+        });
       }
-      if (body.travelMode === 'WALK') return response({ routes: [{ duration: 'PT12M', distanceMeters: 900 }] });
-      return response({ routes: [{ duration: 'PT30M', distanceMeters: 22000 }] });
+      if (body.travelMode === 'WALK') return response({ routes: [{ duration: '720s', distanceMeters: 900 }] });
+      return response({ routes: [{ duration: 'PT9H', distanceMeters: 600000 }] });
     }
+
     if (url.hostname === 'router.project-osrm.org') {
       calls.osrm += 1;
-      const path = url.pathname.split('/').pop().split(';');
-      const [lonA, latA] = path[0].split(',').map(Number);
-      const [lonB, latB] = path[1].split(',').map(Number);
+      const pathPart = url.pathname.split('/').pop().split(';');
+      const [lonA, latA] = pathPart[0].split(',').map(Number);
+      const [lonB, latB] = pathPart[1].split(',').map(Number);
       const distance = haversineKm({ lat: latA, lon: lonA }, { lat: latB, lon: lonB });
-      return response({ code: 'Ok', routes: [{ distance: distance * 1350, duration: distance * 100 }] });
+      return response({
+        code: 'Ok',
+        routes: [{
+          distance: Math.max(1200, distance * 1250),
+          duration: Math.max(300, distance * 95),
+          geometry: { type: 'LineString', coordinates: [[lonA, latA], [(lonA + lonB) / 2, (latA + latB) / 2], [lonB, latB]] },
+          legs: [{ steps: [{ ref: 'NH44', name: 'Bangalore-Hyderabad Highway' }, { ref: 'NH275', name: 'Mysore Road' }] }],
+        }],
+      });
     }
+
     if (url.hostname === 'api.duffel.com') {
       calls.duffel += 1;
-      throw new Error('Duffel must not be called in the domestic-only phase without credentials.');
+      throw new Error('Duffel must not be called in domestic mode without credentials.');
     }
+
     throw new Error(`Unexpected mocked transport request: ${url.hostname}${url.pathname}`);
   };
+
   t.after(() => {
     global.fetch = previousFetch;
     for (const [key, value] of Object.entries(env)) {
@@ -200,10 +300,12 @@ test('Hyderabad to Goa, Coorg, and Bengaluru uses domestic Google transit and OS
   });
 
   const cases = [
-    { destination: 'Goa, India', first: 'Baga Beach', coords: [15.56, 73.75] },
-    { destination: 'Coorg, India', first: 'Abbey Falls', coords: [12.45, 75.74] },
-    { destination: 'Bengaluru, India', first: 'Lalbagh Botanical Garden', coords: [12.95, 77.59] },
+    { destination: 'Goa, India', first: 'Baga Beach', coords: [15.56, 73.75], expectTransferStation: false },
+    { destination: 'Coorg, India', first: 'Abbey Falls', coords: [12.45, 75.74], expectTransferStation: true },
+    { destination: 'Bengaluru, India', first: 'Lalbagh Botanical Garden', coords: [12.95, 77.59], expectTransferStation: false },
+    { destination: 'Chennai, India', first: 'Marina Beach', coords: [13.05, 80.28], expectTransferStation: false },
   ];
+
   for (const entry of cases) {
     research._testOnly.resetCache();
     const plan = await transportation.generateTransportationPlan(makeTrip({
@@ -212,59 +314,64 @@ test('Hyderabad to Goa, Coorg, and Bengaluru uses domestic Google transit and OS
       firstCoords: entry.coords,
       last: 'Return stop',
       lastCoords: [entry.coords[0] + 0.01, entry.coords[1] + 0.01],
-      travelers: 3,
+      travelers: 4,
       budget: 20000,
     }));
-    assert.equal(plan.status, 'ready', `${entry.destination} has outbound and return routes`);
+    assert.equal(plan.status, 'ready', `${entry.destination} plan is ready`);
+    assert.equal(calls.duffel, 0);
+
     for (const options of [plan.outboundOptions, plan.returnOptions]) {
-      assert.ok(options.some((option) => option.mode === 'transit'));
-      assert.ok(options.some((option) => option.mode === 'car'));
-      assert.ok(options.some((option) => option.mode === 'taxi'));
-      assert.equal(options.some((option) => option.mode === 'flight'), false);
-      const transit = options.find((option) => option.mode === 'transit');
-      assert.equal(transit.fareStatus, 'provider');
-      assert.equal(transit.farePerPersonINR, options === plan.outboundOptions ? 900 : 1250);
-      assert.equal(transit.groupFareINR, transit.farePerPersonINR * 3);
-      assert.match(transit.fareSource, /Fare returned by Google Routes API/);
-      assert.match(transit.legs.map((leg) => leg.mode).join(' '), /train.*bus.*metro/i);
-      const car = options.find((option) => option.mode === 'car');
+      const car = options.find((o) => o.mode === 'car');
+      assert.ok(car, `${entry.destination} includes Private Vehicle route`);
       assert.ok(car.legs[0].distanceKm > 0);
       assert.ok(car.durationMinutes > 0);
-      assert.match(car.source, /OSRM/);
-      assert.equal(car.farePerPersonINR, null, 'road distance alone must not create a guessed vehicle cost');
+      assert.ok(car.highways.includes('NH44'));
+      assert.ok(Array.isArray(car.routeGeometry) && car.routeGeometry.length >= 2);
+      assert.equal(car.fareStatus, 'estimated');
+      assert.ok(car.vehicleCostDetails);
+      assert.equal(car.vehicleCostDetails.tollChargesINR, 840);
+      assert.equal(car.vehicleCostDetails.tollStatus, 'provider');
+      assert.equal(car.vehicleCostDetails.passengers, 4);
+      assert.equal(
+        car.vehicleCostDetails.perPersonCostINR,
+        Math.round((car.vehicleCostDetails.fuelCostINR + 840) / 4)
+      );
+
+      const train = options.find((o) => o.mode === 'train');
+      assert.ok(train, `${entry.destination} includes RailCore train schedule`);
+      assert.ok(train.trainNumber);
+      assert.ok(train.departureAt);
+      assert.ok(train.arrivalAt);
+      assert.match(train.source, /RailCore/i);
+      if (entry.expectTransferStation) {
+        assert.ok(train.legs.some((leg) => /transfer/i.test(leg.mode)), 'Coorg attaches station transfer leg');
+        assert.equal(train.fareStatus, 'incomplete', 'Coorg excludes transfer road cost from unverified combined fare');
+      } else {
+        assert.equal(train.fareStatus, 'provider');
+        assert.ok(train.farePerPersonINR > 0);
+      }
     }
   }
-  research._testOnly.resetCache();
-  const shortTrip = await transportation.generateTransportationPlan(makeTrip({
-    destination: 'Hyderabad, India',
-    first: 'Nearby stop',
-    firstCoords: [17.386, 78.487],
-    last: 'Nearby return stop',
-    lastCoords: [17.386, 78.487],
-  }));
-  assert.ok(shortTrip.outboundOptions.some((option) => option.mode === 'walking'));
-  assert.ok(calls.google.some((call) => call.mode === 'TRANSIT'));
-  assert.ok(calls.google.some((call) => call.mode === 'WALK'));
-  assert.ok(calls.google.some((call) => call.mode === 'DRIVE'));
-  assert.ok(calls.google.every((call) => call.headers['X-Goog-Api-Key'] === 'test-key'));
-  assert.ok(calls.osrm > 0, 'OSRM road routes were queried');
-  assert.equal(calls.duffel, 0, 'no Duffel API calls are made while flight search is disabled');
+
+  assert.ok(calls.railcore > 0, 'RailCore station/route/fare endpoints were called');
+  assert.ok(calls.reclaim > 0, 'Reclaim City GTFS endpoints were checked');
+  assert.ok(calls.google.some((c) => c.mode === 'DRIVE'), 'Google Routes DRIVE requested tolls');
 
   research._testOnly.resetCache();
   const foreignTrip = makeTrip({ destination: 'Rome, Italy', first: 'Colosseum', firstCoords: [41.89, 12.49] });
   await assert.rejects(
     transportation.generateTransportationPlan(foreignTrip),
-    /domestic trips within India only/i,
+    /domestic trips within India only/i
   );
-  assert.equal(calls.duffel, 0);
 });
 
-test('missing Google key leaves OSRM road routes available and does not issue Google or Duffel requests', async (t) => {
+test('missing API keys leave OSRM private vehicle route available with explicit unavailable tolls and zero key requests', async (t) => {
   const previousFetch = global.fetch;
   const env = {
     OSM_NOMINATIM_MIN_INTERVAL_MS: process.env.OSM_NOMINATIM_MIN_INTERVAL_MS,
     DUFFEL_ACCESS_TOKEN: process.env.DUFFEL_ACCESS_TOKEN,
     GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
+    RAILCORE_API_KEY: process.env.RAILCORE_API_KEY,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS: process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS,
   };
@@ -272,9 +379,11 @@ test('missing Google key leaves OSRM road routes available and does not issue Go
   process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
   delete process.env.DUFFEL_ACCESS_TOKEN;
   delete process.env.GOOGLE_MAPS_API_KEY;
+  delete process.env.RAILCORE_API_KEY;
   delete process.env.GEMINI_API_KEY;
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
   research._testOnly.resetCache();
+
   global.fetch = async (input) => {
     const url = new URL(String(input));
     hosts.push(url.hostname);
@@ -282,7 +391,19 @@ test('missing Google key leaves OSRM road routes available and does not issue Go
       const isCoorg = url.searchParams.get('q').toLowerCase().includes('coorg');
       return response([{ lat: isCoorg ? '12.3375' : '17.385', lon: isCoorg ? '75.8069' : '78.4867', display_name: 'India', address: { country_code: 'in', country: 'India' } }]);
     }
-    if (url.hostname === 'router.project-osrm.org') return response({ code: 'Ok', routes: [{ distance: 500000, duration: 30000 }] });
+    if (url.hostname.includes('overpass')) return response({ elements: [] });
+    if (url.hostname === 'api.reclaim.city') return response({ systems: [], stops: [], options: [] });
+    if (url.hostname === 'router.project-osrm.org') {
+      return response({
+        code: 'Ok',
+        routes: [{
+          distance: 500000,
+          duration: 30000,
+          geometry: { type: 'LineString', coordinates: [[78.4867, 17.385], [75.74, 12.45]] },
+          legs: [{ steps: [{ ref: 'NH44', name: 'NH 44' }] }],
+        }],
+      });
+    }
     throw new Error(`Unexpected mocked request: ${url.hostname}`);
   };
   t.after(() => {
@@ -293,50 +414,57 @@ test('missing Google key leaves OSRM road routes available and does not issue Go
     }
     research._testOnly.resetCache();
   });
+
   const plan = await transportation.generateTransportationPlan(makeTrip({
-    destination: 'Coorg, India', first: 'Abbey Falls', firstCoords: [12.45, 75.74],
+    destination: 'Coorg, India', first: 'Abbey Falls', firstCoords: [12.45, 75.74], travelers: 2,
   }));
   assert.equal(plan.status, 'ready');
   for (const options of [plan.outboundOptions, plan.returnOptions]) {
-    assert.ok(options.some((option) => option.mode === 'car'));
-    assert.ok(options.some((option) => option.mode === 'taxi'));
-    assert.equal(options.some((option) => option.mode === 'transit'), false);
-    assert.equal(options.some((option) => option.mode === 'flight'), false);
-    const car = options.find((option) => option.mode === 'car');
+    const car = options.find((o) => o.mode === 'car');
+    assert.ok(car);
     assert.equal(car.legs[0].distanceKm, 500);
-    assert.equal(car.farePerPersonINR, null);
-    assert.equal(car.fareStatus, 'unavailable');
+    assert.equal(car.fareStatus, 'estimated');
+    assert.equal(car.vehicleCostDetails.tollChargesINR, null);
+    assert.equal(car.vehicleCostDetails.tollStatus, 'unavailable');
+    assert.match(car.vehicleCostDetails.tollSourceLabel, /Toll charges not available/i);
+    assert.equal(car.vehicleCostDetails.fuelRequired, Number((500 / 16).toFixed(2)));
+    assert.equal(car.farePerPersonINR, Math.round(car.vehicleCostDetails.fuelCostINR / 2));
   }
-  assert.match(plan.notes.join(' '), /GOOGLE_MAPS_API_KEY/i);
+  assert.match(plan.notes.join(' '), /RAILCORE_API_KEY|GOOGLE_MAPS_API_KEY/i);
   assert.equal(hosts.includes('routes.googleapis.com'), false);
+  assert.equal(hosts.includes('ir.railcore.tech'), false);
   assert.equal(hosts.includes('api.duffel.com'), false);
 });
 
-test('Google Routes errors are non-fatal and OSRM keeps road routes available', async (t) => {
+test('provider HTTP failures are non-fatal and OSRM keeps road routes available', async (t) => {
   const previousFetch = global.fetch;
   const env = {
     OSM_NOMINATIM_MIN_INTERVAL_MS: process.env.OSM_NOMINATIM_MIN_INTERVAL_MS,
     DUFFEL_ACCESS_TOKEN: process.env.DUFFEL_ACCESS_TOKEN,
     GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
-    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    RAILCORE_API_KEY: process.env.RAILCORE_API_KEY,
     TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS: process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS,
   };
-  const hosts = [];
   process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
   delete process.env.DUFFEL_ACCESS_TOKEN;
-  process.env.GOOGLE_MAPS_API_KEY = 'invalid-test-key';
-  delete process.env.GEMINI_API_KEY;
+  process.env.GOOGLE_MAPS_API_KEY = 'invalid-google-key';
+  process.env.RAILCORE_API_KEY = 'invalid-railcore-key';
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
   research._testOnly.resetCache();
+
   global.fetch = async (input) => {
     const url = new URL(String(input));
-    hosts.push(url.hostname);
     if (url.hostname === 'nominatim.openstreetmap.org') {
       const isGoa = url.searchParams.get('q').toLowerCase().includes('goa');
       return response([{ lat: isGoa ? '15.2993' : '17.385', lon: isGoa ? '74.124' : '78.4867', display_name: 'India', address: { country_code: 'in', country: 'India' } }]);
     }
+    if (url.hostname.includes('overpass')) return response({ elements: [{ type: 'node', lat: 17.43, lon: 78.5, tags: { name: 'SC', ref: 'SC', railway: 'station' } }] });
     if (url.hostname === 'routes.googleapis.com') return response({ error: { message: 'API key rejected' } }, 403);
-    if (url.hostname === 'router.project-osrm.org') return response({ code: 'Ok', routes: [{ distance: 700000, duration: 40000 }] });
+    if (url.hostname === 'ir.railcore.tech') return response({ error: 'Upstream rail gateway down' }, 502);
+    if (url.hostname === 'api.reclaim.city') return response({ error: 'GTFS timeout' }, 500);
+    if (url.hostname === 'router.project-osrm.org') {
+      return response({ code: 'Ok', routes: [{ distance: 700000, duration: 40000, legs: [{ steps: [{ ref: 'NH65' }] }] }] });
+    }
     throw new Error(`Unexpected mocked request: ${url.hostname}`);
   };
   t.after(() => {
@@ -347,44 +475,63 @@ test('Google Routes errors are non-fatal and OSRM keeps road routes available', 
     }
     research._testOnly.resetCache();
   });
+
   const plan = await transportation.generateTransportationPlan(makeTrip({
     destination: 'Goa, India', first: 'Baga Beach', firstCoords: [15.56, 73.75],
   }));
   assert.equal(plan.status, 'ready');
-  assert.ok(plan.outboundOptions.some((option) => option.mode === 'car'));
-  assert.ok(plan.returnOptions.some((option) => option.mode === 'taxi'));
-  assert.equal([...plan.outboundOptions, ...plan.returnOptions].some((option) => option.mode === 'transit'), false);
-  assert.match(plan.notes.join(' '), /Google Routes (transit|drive) lookup failed/i);
-  assert.ok(hosts.filter((host) => host === 'routes.googleapis.com').length >= 4);
+  assert.ok(plan.outboundOptions.some((o) => o.mode === 'car'));
+  assert.ok(plan.returnOptions.some((o) => o.mode === 'car'));
+  assert.match(plan.notes.join(' '), /Google Routes drive lookup failed/i);
 });
 
-test('transit routes without Google fare data explicitly remain unpriced', async (t) => {
+test('Reclaim City GTFS bus routes without fare tables stay explicitly unpriced rather than inventing bus fares', async (t) => {
   const previousFetch = global.fetch;
   const env = {
     OSM_NOMINATIM_MIN_INTERVAL_MS: process.env.OSM_NOMINATIM_MIN_INTERVAL_MS,
     DUFFEL_ACCESS_TOKEN: process.env.DUFFEL_ACCESS_TOKEN,
     GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
-    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    RAILCORE_API_KEY: process.env.RAILCORE_API_KEY,
     TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS: process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS,
   };
   process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
   delete process.env.DUFFEL_ACCESS_TOKEN;
-  process.env.GOOGLE_MAPS_API_KEY = 'test-key';
-  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_MAPS_API_KEY;
+  delete process.env.RAILCORE_API_KEY;
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
   research._testOnly.resetCache();
-  global.fetch = async (input, options = {}) => {
+
+  global.fetch = async (input) => {
     const url = new URL(String(input));
     if (url.hostname === 'nominatim.openstreetmap.org') {
-      const isBengaluru = url.searchParams.get('q').toLowerCase().includes('bengaluru');
-      return response([{ lat: isBengaluru ? '12.9716' : '17.385', lon: isBengaluru ? '77.5946' : '78.4867', display_name: 'India', address: { country_code: 'in', country: 'India' } }]);
+      return response([{ lat: '17.385', lon: '78.4867', display_name: 'Hyderabad, India', address: { country_code: 'in', country: 'India' } }]);
     }
-    if (url.hostname === 'routes.googleapis.com') {
-      const mode = JSON.parse(options.body).travelMode;
-      if (mode === 'TRANSIT') return response({ routes: [{ duration: 'PT3H', distanceMeters: 200000, legs: [{ steps: [{ travelMode: 'TRANSIT', duration: 'PT3H', transitDetails: { stopCount: 4, transitLine: { nameShort: 'Provider route', vehicle: { type: 'BUS' }, agencies: [{ name: 'Provider-supplied operator' }] }, stopDetails: { departureStop: { name: 'A' }, arrivalStop: { name: 'B' } } } }] }] }] });
-      return response({ routes: [{ duration: 'PT2H', distanceMeters: 180000 }] });
+    if (url.hostname.includes('overpass')) return response({ elements: [] });
+    if (url.hostname === 'api.reclaim.city') {
+      if (url.pathname.endsWith('/systems')) return response({ systems: [{ id: 'hyderabad', name: 'Hyderabad TGSRTC', live_buses: false }] });
+      if (url.pathname.endsWith('/stops')) return response({ stops: [{ name: 'Secunderabad Bus Stop', dist_m: 300 }] });
+      if (url.pathname.endsWith('/plan')) {
+        return response({
+          options: [{
+            leave: '09:00',
+            arrive: '09:42',
+            total_min: 42,
+            changes: 0,
+            legs: [{
+              role: 'ride',
+              bus: '10H',
+              towards: 'Charminar',
+              board: 'Secunderabad Bus Stop',
+              alight: 'Charminar Bus Stand',
+              board_at: '09:00',
+              arrive_at: '09:42',
+              stops: 8,
+            }],
+          }],
+        });
+      }
     }
-    if (url.hostname === 'router.project-osrm.org') return response({ code: 'Ok', routes: [{ distance: 190000, duration: 7000 }] });
+    if (url.hostname === 'router.project-osrm.org') return response({ code: 'Ok', routes: [{ distance: 12000, duration: 1500, legs: [{ steps: [] }] }] });
     throw new Error(`Unexpected mocked request: ${url.hostname}`);
   };
   t.after(() => {
@@ -395,73 +542,75 @@ test('transit routes without Google fare data explicitly remain unpriced', async
     }
     research._testOnly.resetCache();
   });
+
   const plan = await transportation.generateTransportationPlan(makeTrip({
-    destination: 'Bengaluru, India', first: 'Lalbagh', firstCoords: [12.95, 77.59],
+    destination: 'Hyderabad, India', first: 'Charminar', firstCoords: [17.3616, 78.4747],
   }));
-  const transit = plan.outboundOptions.find((option) => option.mode === 'transit');
-  assert.ok(transit);
-  assert.equal(transit.fareStatus, 'unavailable');
-  assert.equal(transit.fareAmount, null);
-  assert.equal(transit.farePerPersonINR, null);
-  assert.equal(transit.groupFareINR, null);
-  assert.equal(transit.fareRangeMinINR, undefined);
-  assert.equal(transit.fareRangeMaxINR, undefined);
-  assert.match(transit.fareSource, /no complete transit fare/i);
+  const bus = plan.outboundOptions.find((o) => o.mode === 'bus');
+  assert.ok(bus, 'Reclaim City GTFS bus option is returned');
+  assert.equal(bus.fareStatus, 'unavailable');
+  assert.equal(bus.farePerPersonINR, null);
+  assert.match(bus.dataFreshness, /Static GTFS Timetable/i);
+  assert.equal(bus.departureAt, '09:00');
+  assert.equal(bus.arrivalAt, '09:42');
 });
 
-test('optional fare estimation is shown as a separate labelled range', async (t) => {
-  const previousFetch = global.fetch;
-  const env = {
-    OSM_NOMINATIM_MIN_INTERVAL_MS: process.env.OSM_NOMINATIM_MIN_INTERVAL_MS,
-    DUFFEL_ACCESS_TOKEN: process.env.DUFFEL_ACCESS_TOKEN,
-    GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
-    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-    TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS: process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS,
+test('applyVehicleConfigToPlan recalculates shared car costs and updates selected budget totals without double counting', () => {
+  const trip = makeTrip({ budget: 15000, travelers: 4 });
+  const carOut = {
+    id: 'car-out-1',
+    mode: 'car',
+    modeLabel: 'Private Vehicle',
+    fareStatus: 'estimated',
+    farePerPersonINR: 800,
+    groupFareINR: 3200,
+    legs: [{ mode: 'Private Vehicle', distanceKm: 400, durationMinutes: 360 }],
+    vehicleCostDetails: {
+      fuelType: 'petrol',
+      fuelLabel: 'Petrol',
+      fuelUnit: 'L',
+      mileage: 16,
+      fuelPriceINR: 105,
+      fuelRequired: 25,
+      fuelCostINR: 2625,
+      tollChargesINR: null,
+      tollStatus: 'unavailable',
+      tollSourceLabel: 'Toll charges not available',
+      otherCostsINR: 0,
+      totalVehicleCostINR: 2625,
+      passengers: 4,
+      perPersonCostINR: 656,
+    },
   };
-  process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
-  delete process.env.DUFFEL_ACCESS_TOKEN;
-  process.env.GOOGLE_MAPS_API_KEY = 'test-key';
-  process.env.GEMINI_API_KEY = 'test-gemini-key';
-  process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
-  research._testOnly.resetCache();
-  global.fetch = async (input, options = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'nominatim.openstreetmap.org') {
-      const isGoa = url.searchParams.get('q').toLowerCase().includes('goa');
-      return response([{ lat: isGoa ? '15.2993' : '17.385', lon: isGoa ? '74.124' : '78.4867', display_name: 'India', address: { country_code: 'in', country: 'India' } }]);
-    }
-    if (url.hostname === 'routes.googleapis.com') {
-      const mode = JSON.parse(options.body).travelMode;
-      if (mode === 'TRANSIT') return response({ routes: [{ duration: 'PT3H', distanceMeters: 200000, legs: [{ steps: [{ travelMode: 'TRANSIT', duration: 'PT3H', transitDetails: { stopCount: 4, transitLine: { nameShort: 'Provider route', vehicle: { type: 'BUS' }, agencies: [{ name: 'Provider-supplied operator' }] }, stopDetails: { departureStop: { name: 'A' }, arrivalStop: { name: 'B' } } } }] }] }] });
-      return response({ routes: [{ duration: 'PT2H', distanceMeters: 180000 }] });
-    }
-    if (url.hostname === 'router.project-osrm.org') return response({ code: 'Ok', routes: [{ distance: 190000, duration: 7000 }] });
-    if (url.hostname === 'generativelanguage.googleapis.com') {
-      const prompt = JSON.parse(options.body).contents[0].parts[0].text;
-      const context = JSON.parse(prompt.slice(prompt.lastIndexOf('\n\n') + 2));
-      const estimates = context.routes.map((route) => ({ optionId: route.id, minINR: 100, maxINR: 300 }));
-      return response({ candidates: [{ content: { parts: [{ text: JSON.stringify({ estimates }) }] } }] });
-    }
-    throw new Error(`Unexpected mocked request: ${url.hostname}`);
+  const plan = {
+    outboundOptions: [carOut],
+    returnOptions: [],
+    selectedOutboundOptionId: 'car-out-1',
+    selectedReturnOptionId: '',
+    vehicleConfig: {},
+    budgetSummary: {},
   };
-  t.after(() => {
-    global.fetch = previousFetch;
-    for (const [key, value] of Object.entries(env)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    research._testOnly.resetCache();
+
+  transportation.applyVehicleConfigToPlan(trip, plan, {
+    fuelType: 'diesel',
+    mileage: 20,
+    fuelPriceINR: 90,
+    tollChargesINR: 600,
+    otherCostsINR: 200,
+    passengers: 4,
   });
-  const plan = await transportation.generateTransportationPlan(makeTrip({
-    destination: 'Goa, India', first: 'Baga Beach', firstCoords: [15.56, 73.75],
-  }));
-  const transit = plan.outboundOptions.find((option) => option.mode === 'transit');
-  assert.ok(transit);
-  assert.equal(transit.fareStatus, 'estimated');
-  assert.equal(transit.fareRangeMinINR, 100);
-  assert.equal(transit.fareRangeMaxINR, 300);
-  assert.equal(transit.farePerPersonINR, 300);
-  assert.match(transit.fareSource, /not a live or verified fare/i);
+
+  // 400 km / 20 km/L = 20L * ₹90 = ₹1800 + ₹600 tolls + ₹200 other = ₹2600 total / 4 = ₹650/person
+  assert.equal(carOut.vehicleCostDetails.fuelRequired, 20);
+  assert.equal(carOut.vehicleCostDetails.fuelCostINR, 1800);
+  assert.equal(carOut.vehicleCostDetails.tollChargesINR, 600);
+  assert.equal(carOut.vehicleCostDetails.tollStatus, 'user_entered');
+  assert.equal(carOut.vehicleCostDetails.totalVehicleCostINR, 2600);
+  assert.equal(carOut.farePerPersonINR, 650);
+  assert.equal(carOut.groupFareINR, 2600);
+  assert.equal(plan.budgetSummary.outboundPerPersonINR, 650);
+  assert.equal(plan.budgetSummary.groupTransportTotalINR, 2600);
+  assert.equal(plan.budgetSummary.estimatedTripPerPersonINR, 2650); // 1000 hotel + 500 food + 300 activities + 200 local + 650 outbound
 });
 
 test('saved transportation selections are included in trip JSON for refresh and group visibility', () => {

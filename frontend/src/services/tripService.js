@@ -100,6 +100,14 @@ export const tripService = {
     return { transportationPlan: data.transportationPlan, trip: data.trip };
   },
 
+  async updateTransportationVehicleSettings(tripId, vehicleConfig) {
+    const data = await request(`/trips/${tripId}/transportation/vehicle-settings`, {
+      method: 'PUT',
+      body: JSON.stringify(vehicleConfig),
+    });
+    return { transportationPlan: data.transportationPlan, trip: data.trip };
+  },
+
   async voteOnPlace(tripId, placeId, vote) {
     const data = await request(`/trips/${tripId}/voting-places/${encodeURIComponent(placeId)}/vote`, {
       method: 'POST',
