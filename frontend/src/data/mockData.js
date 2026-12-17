@@ -242,5 +242,191 @@ export const POPULAR_DESTINATIONS = [
       'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=900&q=80',
     highlights: ['Abbey Falls', 'Raja Seat', 'Mullayanagiri Peak'],
     coords: [12.3375, 75.8069],
+
   },
+  // ADVENTURE
+{
+  id: 'dest-spiti',
+  name: 'Spiti Valley',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Adventure',
+  avgBudget: 28000,
+  duration: '7 days',
+  rating: 4.9,
+  description:
+    'Rugged mountain passes, ancient monasteries, high-altitude villages, and breathtaking Himalayan landscapes for adventurous groups.',
+  image:
+    'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Key Monastery', 'Chandratal Lake', 'Kibber Village'],
+  coords: [32.2460, 78.0349],
+},
+{
+  id: 'dest-bir',
+  name: 'Bir Billing',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Adventure',
+  avgBudget: 15000,
+  duration: '4 days',
+  rating: 4.8,
+  description:
+    'Soar above the Himalayan valleys, experience thrilling paragliding adventures, and unwind in charming mountain cafes.',
+  image:
+    'https://images.unsplash.com/photo-1473448912268-2022ce9509d8?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Paragliding', 'Billing Takeoff Point', 'Deer Park Institute'],
+  coords: [32.0493, 76.7181],
+},
+
+// RELAXATION
+{
+  id: 'dest-pondicherry',
+  name: 'Pondicherry',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Relaxation',
+  avgBudget: 14000,
+  duration: '4 days',
+  rating: 4.8,
+  description:
+    'French-inspired streets, peaceful seaside promenades, boutique cafes, and beautiful beachside stays for a relaxing escape.',
+  image:
+    'https://images.unsplash.com/photo-1582510003544-4d00b7f74220?auto=format&fit=crop&w=900&q=80',
+  highlights: ['White Town', 'Paradise Beach', 'Auroville'],
+  coords: [11.9416, 79.8083],
+},
+{
+  id: 'dest-ooty',
+  name: 'Ooty & Coonoor',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Relaxation',
+  avgBudget: 16000,
+  duration: '4 days',
+  rating: 4.8,
+  description:
+    'Rolling tea estates, mist-covered hills, scenic toy train journeys, and cozy colonial cottages offer a refreshing mountain retreat.',
+  image:
+    'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Ooty Lake', 'Nilgiri Mountain Railway', 'Doddabetta Peak'],
+  coords: [11.4102, 76.6950],
+},
+
+// NATURE
+{
+  id: 'dest-wayanad',
+  name: 'Wayanad',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Nature',
+  avgBudget: 17000,
+  duration: '4 days',
+  rating: 4.9,
+  description:
+    'Dense forests, misty mountain trails, cascading waterfalls, and wildlife experiences make Wayanad a paradise for nature lovers.',
+  image:
+    'https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Edakkal Caves', 'Banasura Sagar Dam', 'Soochipara Falls'],
+  coords: [11.6854, 76.1320],
+},
+{
+  id: 'dest-tawang',
+  name: 'Tawang',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Nature',
+  avgBudget: 26000,
+  duration: '6 days',
+  rating: 4.9,
+  description:
+    'Snow-capped Himalayan peaks, peaceful monasteries, turquoise lakes, and spectacular mountain roads create an unforgettable escape.',
+  image:
+    'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Tawang Monastery', 'Sela Pass', 'Madhuri Lake'],
+  coords: [27.5860, 91.8594],
+},
+
+// FOOD AND CULTURE
+{
+  id: 'dest-hyderabad',
+  name: 'Hyderabad',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Food and Culture',
+  avgBudget: 12000,
+  duration: '3 days',
+  rating: 4.8,
+  description:
+    'Historic forts, bustling bazaars, iconic biryani spots, and beautiful Indo-Islamic architecture bring the city’s rich heritage to life.',
+  image:
+    'https://images.unsplash.com/photo-1572445271230-a78b5944a659?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Charminar', 'Golconda Fort', 'Shadab Restaurant'],
+  coords: [17.3850, 78.4867],
+},
+{
+  id: 'dest-varanasi',
+  name: 'Varanasi',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Food and Culture',
+  avgBudget: 13000,
+  duration: '3 days',
+  rating: 4.9,
+  description:
+    'Ancient riverfront ghats, mesmerizing Ganga Aarti ceremonies, traditional street food, and timeless spiritual heritage.',
+  image:
+    'https://images.unsplash.com/photo-1561361513-2d000a50f0dc?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Dashashwamedh Ghat', 'Kashi Vishwanath Temple', 'Assi Ghat'],
+  coords: [25.3176, 82.9739],
+},
+{
+  id: 'dest-amritsar',
+  name: 'Amritsar',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Food and Culture',
+  avgBudget: 11000,
+  duration: '3 days',
+  rating: 4.8,
+  description:
+    'Experience the serenity of the Golden Temple, explore historic landmarks, and enjoy legendary Punjabi food and hospitality.',
+  image:
+    'https://images.unsplash.com/photo-1514222134-b57cbb8ce073?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Golden Temple', 'Jallianwala Bagh', 'Wagah Border'],
+  coords: [31.6340, 74.8723],
+},
+
+// SHOPPING
+{
+  id: 'dest-mumbai',
+  name: 'Mumbai',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Shopping',
+  avgBudget: 18000,
+  duration: '4 days',
+  rating: 4.8,
+  description:
+    'Explore bustling street markets, trendy shopping districts, iconic cafes, and the vibrant nightlife of India’s city that never sleeps.',
+  image:
+    'https://images.unsplash.com/photo-1570168007204-dfb528c6958f?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Colaba Causeway', 'Fashion Street', 'Linking Road'],
+  coords: [19.0760, 72.8777],
+},
+{
+  id: 'dest-delhi',
+  name: 'Delhi & Agra',
+  country: 'India',
+  region: 'Asia',
+  vibe: 'Shopping',
+  avgBudget: 18000,
+  duration: '4 days',
+  rating: 4.9,
+  description:
+    'Discover colorful street markets, traditional handicrafts, iconic monuments, and unforgettable shopping experiences across two historic cities.',
+  image:
+    'https://images.unsplash.com/photo-1587474260584-136574528ed5?auto=format&fit=crop&w=900&q=80',
+  highlights: ['Chandni Chowk', 'Sarojini Nagar', 'Taj Mahal'],
+  coords: [28.6139, 77.2090],
+},
 ];
