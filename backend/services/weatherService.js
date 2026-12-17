@@ -68,7 +68,64 @@ async function fetchWeatherJson(url) {
   }
 }
 
-function aggregateDailyRows(daily) {
+function describeWeatherCode(code) {
+  if (!Number.isFinite(code)) return '';
+  if (code === 0) return 'Clear sky';
+  if (code <= 3) return code === 1 ? 'Mainly clear' : code === 2 ? 'Partly cloudy' : 'Overcast';
+  if (code === 45 || code === 48) return 'Foggy';
+  if (code >= 51 && code <= 57) return 'Drizzle';
+  if (code >= 61 && code <= 67) return code >= 65 ? 'Heavy rain' : 'Rain';
+  if (code >= 71 && code <= 77) return 'Snow';
+  if (code >= 80 && code <= 82) return code === 82 ? 'Violent rain showers' : 'Rain showers';
+  if (code >= 85 && code <= 86) return 'Snow showers';
+  if (code >= 95) return 'Thunderstorm';
+  return 'Mixed conditions';
+}
+
+function summarizeDayCondition({ weatherCode, rainProbabilityMax, precipitationMm, windSpeedMaxKmh, tempMaxC, tempMinC }) {
+  const codeText = describeWeatherCode(weatherCode);
+  const parts = [];
+  if (codeText) parts.push(codeText);
+  if (Number.isFinite(rainProbabilityMax) && rainProbabilityMax >= 40) {
+    parts.push(`${Math.round(rainProbabilityMax)}% rain chance`);
+  } else if (Number.isFinite(precipitationMm) && precipitationMm >= 2) {
+    parts.push(`${Number(precipitationMm.toFixed(1))} mm precipitation`);
+  }
+  if (Number.isFinite(windSpeedMaxKmh) && windSpeedMaxKmh >= 30) {
+    parts.push(`winds up to ${Math.round(windSpeedMaxKmh)} km/h`);
+  }
+  if (Number.isFinite(tempMinC) && Number.isFinite(tempMaxC)) {
+    parts.push(`${Math.round(tempMinC)}–${Math.round(tempMaxC)}°C`);
+  }
+  return parts.join(', ') || 'Weather data available';
+}
+
+function extractDailyRows(daily, source) {
+  if (!daily || !Array.isArray(daily.time) || !daily.time.length) return [];
+  return daily.time.map((date, idx) => {
+    const tempMinC = Number.isFinite(daily.temperature_2m_min?.[idx]) ? Number(daily.temperature_2m_min[idx].toFixed(1)) : null;
+    const tempMaxC = Number.isFinite(daily.temperature_2m_max?.[idx]) ? Number(daily.temperature_2m_max[idx].toFixed(1)) : null;
+    const precipitationMm = Number.isFinite(daily.precipitation_sum?.[idx]) ? Number(daily.precipitation_sum[idx].toFixed(1)) : null;
+    const rainProbabilityMax = Number.isFinite(daily.precipitation_probability_max?.[idx]) ? Math.round(daily.precipitation_probability_max[idx]) : null;
+    const uvIndexMax = Number.isFinite(daily.uv_index_max?.[idx]) ? Number(daily.uv_index_max[idx].toFixed(1)) : null;
+    const windSpeedMaxKmh = Number.isFinite(daily.wind_speed_10m_max?.[idx]) ? Number(daily.wind_speed_10m_max[idx].toFixed(1)) : null;
+    const weatherCode = Number.isFinite(daily.weather_code?.[idx]) ? daily.weather_code[idx] : null;
+    return {
+      date,
+      source,
+      tempMinC,
+      tempMaxC,
+      precipitationMm,
+      rainProbabilityMax,
+      uvIndexMax,
+      windSpeedMaxKmh,
+      weatherCode,
+      condition: summarizeDayCondition({ weatherCode, rainProbabilityMax, precipitationMm, windSpeedMaxKmh, tempMaxC, tempMinC }),
+    };
+  });
+}
+
+function aggregateDailyRows(daily, source = 'live_forecast') {
   if (!daily || !Array.isArray(daily.time) || !daily.time.length) return null;
   const mins = (daily.temperature_2m_min || []).filter(Number.isFinite);
   const maxs = (daily.temperature_2m_max || []).filter(Number.isFinite);
@@ -81,6 +138,7 @@ function aggregateDailyRows(daily) {
   const wetDays = precips.filter((mm) => mm >= 1).length;
   return {
     days: daily.time.length,
+    dailyRows: extractDailyRows(daily, source),
     tempMinC: Math.min(...mins),
     tempMaxC: Math.max(...maxs),
     avgMinC: mins.reduce((a, b) => a + b, 0) / mins.length,
@@ -124,7 +182,45 @@ async function fetchForecastSegment(lat, lon, startDate, endDate) {
   url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,wind_speed_10m_max,weather_code');
   url.searchParams.set('timezone', 'auto');
   const payload = await fetchWeatherJson(url);
-  return aggregateDailyRows(payload?.daily);
+  return aggregateDailyRows(payload?.daily, 'live_forecast');
+}
+
+function averageHistoricalDailyRows(validSamples, targetDates) {
+  return targetDates.map((date, idx) => {
+    const dayRows = validSamples.map((sample) => sample.dailyRows?.[idx]).filter(Boolean);
+    const mins = dayRows.map((row) => row.tempMinC).filter(Number.isFinite);
+    const maxs = dayRows.map((row) => row.tempMaxC).filter(Number.isFinite);
+    const precips = dayRows.map((row) => row.precipitationMm).filter(Number.isFinite);
+    const winds = dayRows.map((row) => row.windSpeedMaxKmh).filter(Number.isFinite);
+    const tempMinC = mins.length ? Number((mins.reduce((a, b) => a + b, 0) / mins.length).toFixed(1)) : null;
+    const tempMaxC = maxs.length ? Number((maxs.reduce((a, b) => a + b, 0) / maxs.length).toFixed(1)) : null;
+    const precipitationMm = precips.length ? Number((precips.reduce((a, b) => a + b, 0) / precips.length).toFixed(1)) : null;
+    const rainProbabilityMax = precips.length
+      ? Math.round((precips.filter((mm) => mm >= 1).length / precips.length) * 100)
+      : null;
+    const windSpeedMaxKmh = winds.length ? Number((winds.reduce((a, b) => a + b, 0) / winds.length).toFixed(1)) : null;
+    const wetDays = precips.filter((mm) => mm >= 1).length;
+    const weatherCode = precips.length && wetDays >= Math.ceil(precips.length / 2) ? 61 : null;
+    return {
+      date,
+      source: 'historical_seasonal_average',
+      tempMinC,
+      tempMaxC,
+      precipitationMm,
+      rainProbabilityMax,
+      uvIndexMax: Number.isFinite(tempMaxC) && tempMaxC >= 27 ? 7 : null,
+      windSpeedMaxKmh,
+      weatherCode,
+      condition: summarizeDayCondition({
+        weatherCode,
+        rainProbabilityMax,
+        precipitationMm,
+        windSpeedMaxKmh,
+        tempMaxC,
+        tempMinC,
+      }),
+    };
+  });
 }
 
 async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
@@ -142,7 +238,7 @@ async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
     url.searchParams.set('end_date', shiftedEnd);
     url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code');
     url.searchParams.set('timezone', 'auto');
-    return fetchWeatherJson(url).then((payload) => aggregateDailyRows(payload?.daily));
+    return fetchWeatherJson(url).then((payload) => aggregateDailyRows(payload?.daily, 'historical_seasonal_average'));
   }));
 
   const valid = samples
@@ -150,6 +246,7 @@ async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
     .map((entry) => entry.value);
   if (!valid.length) return null;
 
+  const targetDates = enumerateDates(startDate, endDate);
   const avgMinC = valid.reduce((sum, item) => sum + item.avgMinC, 0) / valid.length;
   const avgMaxC = valid.reduce((sum, item) => sum + item.avgMaxC, 0) / valid.length;
   const avgTotalPrecip = valid.reduce((sum, item) => sum + item.totalPrecipMm, 0) / valid.length;
@@ -157,6 +254,7 @@ async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
   const maxWinds = valid.map((item) => item.windSpeedMaxKmh).filter(Number.isFinite);
   return {
     days: valid[0].days,
+    dailyRows: averageHistoricalDailyRows(valid, targetDates),
     yearsSampled: valid.length,
     tempMinC: Number(avgMinC.toFixed(1)),
     tempMaxC: Number(avgMaxC.toFixed(1)),
@@ -196,6 +294,7 @@ async function getTripWeather({ destination, startDate, endDate, knownCoords = [
       attribution: 'Open-Meteo',
     },
     coords: Array.isArray(knownCoords) && knownCoords.length === 2 ? knownCoords : [],
+    daily: [],
   };
 
   if (!destination || !startDate || !endDate || endDate < startDate) {
@@ -297,10 +396,16 @@ async function getTripWeather({ destination, startDate, endDate, knownCoords = [
       fetchedAt: new Date(),
       attribution: 'Open-Meteo',
     };
+    const dailyByDate = new Map();
+    for (const row of [...(historicalStats?.dailyRows || []), ...(forecastStats?.dailyRows || [])]) {
+      if (row?.date) dailyByDate.set(row.date, row);
+    }
+    const daily = allDates.map((date) => dailyByDate.get(date)).filter(Boolean);
     const result = {
       weatherSummary: formatWeatherSummary(weatherMeta),
       weatherMeta,
       coords: [coords.lat, coords.lon],
+      daily,
     };
     weatherCache.set(cacheKey, { value: result, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS });
     return result;

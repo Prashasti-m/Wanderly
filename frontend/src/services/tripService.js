@@ -60,6 +60,30 @@ export const tripService = {
     return data.trip;
   },
 
+  async analyzeWeatherImpact(tripId, { signal } = {}) {
+    return request(`/trips/${tripId}/itinerary/weather-impact`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      signal,
+    });
+  },
+
+  async replanItinerary(tripId, { signal } = {}) {
+    return request(`/trips/${tripId}/itinerary/replan`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      signal,
+    });
+  },
+
+  async applyItineraryReplan(tripId, acceptedChanges) {
+    const data = await request(`/trips/${tripId}/itinerary/replan/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ acceptedChanges }),
+    });
+    return data;
+  },
+
   async searchTransportation(tripId, { refresh = false } = {}) {
     const data = await request(`/trips/${tripId}/transportation/search`, {
       method: 'POST',

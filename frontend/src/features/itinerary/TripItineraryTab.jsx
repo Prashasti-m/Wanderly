@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
   Plus,
@@ -8,6 +8,7 @@ import {
   MapPinned,
   CloudSun,
   Info,
+  RefreshCw,
 } from 'lucide-react';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
@@ -20,13 +21,18 @@ import { useAuth } from '../../context/AuthContext';
 import TransportationPlanner from './TransportationPlanner';
 import DailyRouteMap from './DailyRouteMap';
 import ItineraryActivityCard from './ItineraryActivityCard';
+import ItineraryReplanModal from './ItineraryReplanModal';
+import WeatherImpactModal from './WeatherImpactModal';
 
-export default function TripItineraryTab({ trip }) {
+export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
   const {
     regenerateItinerary,
     reopenItinerary,
     approveItinerary,
     addItineraryActivity,
+    analyzeWeatherImpact,
+    replanItinerary,
+    applyItineraryReplan,
     fetchTripById,
   } = useTrips();
   const { showToast } = useToast();
@@ -58,6 +64,17 @@ export default function TripItineraryTab({ trip }) {
     visitDurationMinutes: '120',
   });
   const [formError, setFormError] = useState('');
+  const [replanOpen, setReplanOpen] = useState(false);
+  const [replanLoading, setReplanLoading] = useState(false);
+  const [replanError, setReplanError] = useState('');
+  const [replanData, setReplanData] = useState(null);
+  const [applyingReplan, setApplyingReplan] = useState(false);
+  const replanAbortRef = useRef(null);
+  const [impactOpen, setImpactOpen] = useState(false);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState('');
+  const [impactData, setImpactData] = useState(null);
+  const impactAbortRef = useRef(null);
 
   const itinerary = trip.itinerary || [];
   const versionHistory = trip.itineraryVersions || [];
@@ -186,6 +203,131 @@ export default function TripItineraryTab({ trip }) {
     } finally {
       setSavingActivity(false);
     }
+  };
+
+  const handleOpenReplan = useCallback(async () => {
+    if (!trip.itinerary?.length || itineraryStatus === 'Finalized') return;
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    replanAbortRef.current = controller;
+    setSelectedVersion('current');
+    setReplanOpen(true);
+    setReplanLoading(true);
+    setReplanError('');
+    setReplanData(null);
+    try {
+      const data = await replanItinerary(trip.id, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setReplanData(data);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setReplanError(error.message || 'Unable to analyze weather impact right now.');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setReplanLoading(false);
+      }
+    }
+  }, [trip.id, trip.itinerary?.length, itineraryStatus, replanItinerary]);
+
+  const handleCloseReplan = () => {
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+      replanAbortRef.current = null;
+    }
+    setReplanOpen(false);
+    setReplanLoading(false);
+    setReplanError('');
+  };
+
+  const handleKeepOriginal = () => {
+    handleCloseReplan();
+    if (replanData?.suggestions?.length) {
+      showToast('Kept your original itinerary unchanged.', 'info');
+    }
+  };
+
+  const handleAcceptReplan = async (selectedChanges) => {
+    if (!selectedChanges?.length) return;
+    setApplyingReplan(true);
+    try {
+      const payload = selectedChanges.map((item) => ({
+        activityId: item.activityId,
+        day: item.day,
+        suggestedAlternative: item.suggestedAlternative,
+      }));
+      const result = await applyItineraryReplan(trip.id, payload);
+      setReplanOpen(false);
+      setReplanData(null);
+      setSelectedDay(selectedChanges[0].day || 1);
+      const count = result?.updatedCount || selectedChanges.length;
+      showToast(`Updated ${count} weather-affected activit${count === 1 ? 'y' : 'ies'} in your itinerary.`);
+    } catch (error) {
+      showToast(error.message || 'Unable to apply itinerary changes.', 'error');
+    } finally {
+      setApplyingReplan(false);
+    }
+  };
+
+  useEffect(() => {
+    if (replanTrigger > 0) {
+      handleOpenReplan();
+    }
+  }, [replanTrigger]);
+
+  useEffect(() => () => {
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+    }
+    if (impactAbortRef.current) {
+      impactAbortRef.current.abort();
+    }
+  }, []);
+
+  const handleOpenWeatherImpact = useCallback(async () => {
+    if (!trip.itinerary?.length) return;
+    if (impactAbortRef.current) {
+      impactAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    impactAbortRef.current = controller;
+    setSelectedVersion('current');
+    setImpactOpen(true);
+    setImpactLoading(true);
+    setImpactError('');
+    setImpactData(null);
+    try {
+      const data = await analyzeWeatherImpact(trip.id, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setImpactData(data);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setImpactError(error.message || 'Unable to analyze weather impact right now.');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setImpactLoading(false);
+      }
+    }
+  }, [trip.id, trip.itinerary?.length, analyzeWeatherImpact]);
+
+  const handleCloseWeatherImpact = () => {
+    if (impactAbortRef.current) {
+      impactAbortRef.current.abort();
+      impactAbortRef.current = null;
+    }
+    setImpactOpen(false);
+    setImpactLoading(false);
+    setImpactError('');
+  };
+
+  const handleProceedToReplanFromImpact = () => {
+    handleCloseWeatherImpact();
+    handleOpenReplan();
   };
 
   const dayEstimatedTotal = Number(activeDay?.budgetBreakdown?.total) ||
@@ -335,6 +477,40 @@ export default function TripItineraryTab({ trip }) {
                 }}
               >
                 Add Activity
+              </Button>
+            )}
+            {itinerary.length > 0 && !viewingArchive && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={impactLoading}
+                onClick={handleOpenWeatherImpact}
+                iconLeft={
+                  impactLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CloudSun className="h-4 w-4 text-[#087E83]" />
+                  )
+                }
+              >
+                Check Weather Impact
+              </Button>
+            )}
+            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={replanLoading}
+                onClick={handleOpenReplan}
+                iconLeft={
+                  replanLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )
+                }
+              >
+                Replan Itinerary
               </Button>
             )}
             {isCreator && !viewingArchive && itineraryStatus !== 'Finalized' && (
@@ -801,6 +977,31 @@ export default function TripItineraryTab({ trip }) {
           </div>
         </form>
       </Modal>
+
+      <WeatherImpactModal
+        isOpen={impactOpen}
+        onClose={handleCloseWeatherImpact}
+        trip={trip}
+        loading={impactLoading}
+        error={impactError}
+        impactData={impactData}
+        isFinalized={itineraryStatus === 'Finalized'}
+        onRetry={handleOpenWeatherImpact}
+        onProceedToReplan={handleProceedToReplanFromImpact}
+      />
+
+      <ItineraryReplanModal
+        isOpen={replanOpen}
+        onClose={handleCloseReplan}
+        trip={trip}
+        loading={replanLoading}
+        error={replanError}
+        replanData={replanData}
+        applying={applyingReplan}
+        onRetry={handleOpenReplan}
+        onAcceptChanges={handleAcceptReplan}
+        onKeepOriginal={handleKeepOriginal}
+      />
     </div>
   );
 }

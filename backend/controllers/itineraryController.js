@@ -7,6 +7,11 @@ const {
   reopenFinalizedItinerary,
   durationLabel,
 } = require('../services/itineraryService');
+const {
+  analyzeWeatherImpact,
+  generateWeatherReplanSuggestions,
+  applyWeatherReplanChanges,
+} = require('../services/itineraryReplanService');
 const { serializeTrip, watchClientDisconnect } = require('./tripController');
 
 function ensureDbConnected(res) {
@@ -269,11 +274,90 @@ async function voteOnPlace(req, res, next) {
   }
 }
 
+async function runAbortableItineraryAction(res, fn) {
+  const trackedRequest = watchClientDisconnect(res);
+  try {
+    return await fn(trackedRequest.signal);
+  } catch (error) {
+    if (trackedRequest.signal.aborted || res.destroyed) return undefined;
+    throw error;
+  } finally {
+    trackedRequest.cleanup();
+  }
+}
+
+async function analyzeItineraryWeatherImpact(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    if (!trip.itinerary?.length) {
+      return res.status(409).json({ message: 'Generate an itinerary before checking weather impact.' });
+    }
+    const result = await runAbortableItineraryAction(res, (signal) =>
+      analyzeWeatherImpact(trip, { signal })
+    );
+    if (!result) return undefined;
+    return res.status(200).json(result);
+  } catch (error) {
+    if (error instanceof ItineraryError) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
+async function replanItinerary(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    if (!trip.itinerary?.length) {
+      return res.status(409).json({ message: 'Generate an itinerary before replanning for weather.' });
+    }
+    if (trip.itineraryMeta?.status === 'Finalized') {
+      return res.status(409).json({ message: 'This itinerary is finalized. Reopen it before replanning.' });
+    }
+    const result = await runAbortableItineraryAction(res, (signal) =>
+      generateWeatherReplanSuggestions(trip, { signal })
+    );
+    if (!result) return undefined;
+    return res.status(200).json(result);
+  } catch (error) {
+    if (error instanceof ItineraryError) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
+async function applyItineraryReplan(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTrip(req, res);
+    if (!trip) return undefined;
+    const { updatedCount } = applyWeatherReplanChanges(trip, req.body?.acceptedChanges);
+    await trip.save();
+    return res.status(200).json({
+      trip: serializeTrip(trip, req.user._id),
+      updatedCount,
+    });
+  } catch (error) {
+    if (error instanceof ItineraryError) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
 module.exports = {
   generateItinerary,
   reopenItinerary,
   approveItinerary,
   addItineraryActivity,
+  analyzeItineraryWeatherImpact,
+  replanItinerary,
+  applyItineraryReplan,
   addVotingPlace,
   voteOnPlace,
 };

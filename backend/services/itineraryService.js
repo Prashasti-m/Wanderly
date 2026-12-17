@@ -401,7 +401,7 @@ async function verifyGeminiConfiguration() {
   }
 }
 
-async function requestGeminiOnce(prompt, model, apiKey, signal) {
+async function requestGeminiOnce(prompt, model, apiKey, signal, schema = responseSchema()) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
@@ -420,7 +420,7 @@ async function requestGeminiOnce(prompt, model, apiKey, signal) {
           temperature: 0.2,
           maxOutputTokens: 8192,
           responseMimeType: 'application/json',
-          responseJsonSchema: responseSchema(),
+          responseJsonSchema: schema,
         },
       }),
     });
@@ -487,7 +487,7 @@ async function requestGeminiOnce(prompt, model, apiKey, signal) {
   }
 }
 
-async function requestGemini(prompt, { signal } = {}) {
+async function requestGemini(prompt, { signal, schema } = {}) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
   const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
@@ -502,7 +502,7 @@ async function requestGemini(prompt, { signal } = {}) {
       throw cancelled;
     }
     try {
-      return await requestGeminiOnce(prompt, model, apiKey, signal);
+      return await requestGeminiOnce(prompt, model, apiKey, signal, schema);
     } catch (error) {
       lastError = error;
       if (signal?.aborted || !error.retryable || attempt >= maxRetries) throw error;
@@ -1051,6 +1051,7 @@ module.exports = {
   reopenFinalizedItinerary,
   snapshotCurrent,
   verifyGeminiConfiguration,
+  requestGemini,
   durationLabel,
   _testOnly: {
     validateAndNormalize,

@@ -300,6 +300,23 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
+  const analyzeWeatherImpact = async (tripId, options = {}) => {
+    return tripService.analyzeWeatherImpact(tripId, options);
+  };
+
+  const replanItinerary = async (tripId, options = {}) => {
+    return tripService.replanItinerary(tripId, options);
+  };
+
+  const applyItineraryReplan = async (tripId, acceptedChanges) => {
+    const data = await tripService.applyItineraryReplan(tripId, acceptedChanges);
+    if (data?.trip) {
+      mergeTripPreservingInvites(tripId, data.trip);
+      prependActivity('replanned weather-affected activities for', data.trip.destination, data.trip.name, 'itinerary');
+    }
+    return data;
+  };
+
   const mergeTripPreservingInvites = (tripId, updatedTrip) => {
     setTrips((prev) =>
       prev.map((item) =>
@@ -404,6 +421,9 @@ export function TripProvider({ children }) {
         markTripNotificationsRead,
         approveItinerary,
         addItineraryActivity,
+        analyzeWeatherImpact,
+        replanItinerary,
+        applyItineraryReplan,
         togglePackingItem,
         addPackingItem,
         removePackingItem,
