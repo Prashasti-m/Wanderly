@@ -336,7 +336,10 @@ async function applyItineraryReplan(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findTrip(req, res);
     if (!trip) return undefined;
-    const { updatedCount } = applyWeatherReplanChanges(trip, req.body?.acceptedChanges);
+    const { updatedCount } = await applyWeatherReplanChanges(trip, req.body?.acceptedChanges, {
+      actorUserId: req.user._id,
+      actorName: req.user.name,
+    });
     await trip.save();
     return res.status(200).json({
       trip: serializeTrip(trip, req.user._id),

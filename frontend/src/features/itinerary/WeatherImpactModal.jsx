@@ -123,14 +123,37 @@ export default function WeatherImpactModal({
           {/* Weather Overview & Daily Strip */}
           <div className="space-y-3 rounded-2xl border border-[#087E83]/15 bg-[#F0F9FC] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#087E83]">
-                <CloudSun className="h-4 w-4" />
-                {impactData.weather?.weatherMeta?.label || 'Open-Meteo Forecast'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#087E83]">
+                  <CloudSun className="h-4 w-4" />
+                  {impactData.weatherBasisLabel || impactData.weather?.weatherMeta?.label || 'Open-Meteo Forecast'}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                    impactData.weatherBasis === 'live_forecast'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : impactData.weatherBasis === 'mixed_forecast_and_seasonal'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-indigo-100 text-indigo-800'
+                  }`}
+                >
+                  {impactData.weatherBasis === 'live_forecast'
+                    ? 'Live Forecast'
+                    : impactData.weatherBasis === 'mixed_forecast_and_seasonal'
+                    ? 'Mixed: Live + Seasonal Avg'
+                    : 'Historical Seasonal Avg'}
+                </span>
+              </div>
               <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#172B4D] border border-slate-200/80">
                 {activities.length} activit{activities.length === 1 ? 'y' : 'ies'} analyzed
               </span>
             </div>
+
+            {impactData.isHistoricalSeasonal && impactData.weatherBasisNote && (
+              <div role="note" className="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                <strong>Seasonal Outlook Notice:</strong> {impactData.weatherBasisNote}
+              </div>
+            )}
 
             {impactData.weather?.weatherSummary && (
               <p className="text-xs font-semibold text-[#172B4D]">
@@ -147,8 +170,15 @@ export default function WeatherImpactModal({
                     key={day.date}
                     className="rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-[11px] text-[#172B4D]"
                   >
-                    <span className="font-bold">{formatDate(day.date)}:</span>{' '}
-                    <span className="text-slate-600">{day.condition}</span>
+                    <span className="font-bold">{formatDate(day.date)}</span>{' '}
+                    <span className={`ml-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                      day.source === 'historical_seasonal_average'
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'bg-emerald-50 text-emerald-700'
+                    }`}>
+                      {day.source === 'historical_seasonal_average' ? 'Seasonal Avg' : 'Live'}
+                    </span>
+                    <span className="ml-1.5 text-slate-600">{day.condition}</span>
                   </div>
                 ))}
               </div>
@@ -224,9 +254,20 @@ export default function WeatherImpactModal({
                         </div>
 
                         <div className="mt-2.5 space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600 border border-slate-100">
-                          <p>
-                            <span className="font-semibold text-[#172B4D]">Weather:</span> {item.weatherCondition}
-                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p>
+                              <span className="font-semibold text-[#172B4D]">Weather:</span> {item.weatherCondition}
+                            </p>
+                            {item.weatherSourceLabel && (
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                item.weatherSource === 'historical_seasonal_average'
+                                  ? 'bg-indigo-50 text-indigo-700'
+                                  : 'bg-emerald-50 text-emerald-700'
+                              }`}>
+                                {item.weatherSourceLabel}
+                              </span>
+                            )}
+                          </div>
                           <p>
                             <span className="font-semibold text-[#172B4D]">Analysis:</span> {item.explanation}
                           </p>

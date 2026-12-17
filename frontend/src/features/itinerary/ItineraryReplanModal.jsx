@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   CloudRain,
   CloudSun,
+  ExternalLink,
   Loader2,
   MapPin,
   RefreshCw,
@@ -128,14 +129,36 @@ export default function ItineraryReplanModal({
           {/* Weather & AI Summary Banner */}
           <div className="space-y-2 rounded-2xl border border-[#087E83]/15 bg-[#F0F9FC] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#087E83]">
-                <CloudSun className="h-4 w-4" />
-                {replanData.weather?.weatherMeta?.label || 'Weather Forecast'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#087E83]">
+                  <CloudSun className="h-4 w-4" />
+                  {replanData.weatherBasisLabel || replanData.weather?.weatherMeta?.label || 'Weather Forecast'}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                    replanData.weatherBasis === 'live_forecast'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : replanData.weatherBasis === 'mixed_forecast_and_seasonal'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-indigo-100 text-indigo-800'
+                  }`}
+                >
+                  {replanData.weatherBasis === 'live_forecast'
+                    ? 'Live Forecast'
+                    : replanData.weatherBasis === 'mixed_forecast_and_seasonal'
+                    ? 'Mixed: Live + Seasonal Avg'
+                    : 'Historical Seasonal Avg'}
+                </span>
+              </div>
               <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#172B4D] border border-slate-200/80">
                 {suggestions.length} suggested update{suggestions.length === 1 ? '' : 's'}
               </span>
             </div>
+            {replanData.isHistoricalSeasonal && replanData.weatherBasisNote && (
+              <div role="note" className="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                <strong>Seasonal Outlook Notice:</strong> {replanData.weatherBasisNote}
+              </div>
+            )}
             {replanData.weather?.weatherSummary && (
               <p className="text-xs font-medium text-[#172B4D]">{replanData.weather.weatherSummary}</p>
             )}
@@ -169,6 +192,15 @@ export default function ItineraryReplanModal({
                         <CloudRain className="h-3 w-3 text-amber-600" />
                         {item.weatherCondition}
                       </span>
+                      {item.weatherSourceLabel && (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          item.weatherSource === 'historical_seasonal_average'
+                            ? 'bg-indigo-50 text-indigo-700'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}>
+                          {item.weatherSourceLabel}
+                        </span>
+                      )}
                     </div>
 
                     <button
@@ -242,6 +274,17 @@ export default function ItineraryReplanModal({
                       <p className="mt-1.5 text-[11px] font-semibold text-[#087E83]">
                         Est. {formatCurrency(alt.estimatedCostPerPersonINR || 0)} · {alt.duration}
                       </p>
+                      {alt.sourceUrl && (
+                        <a
+                          href={alt.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#087E83] hover:underline"
+                        >
+                          Verified on OpenStreetMap
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
                     </div>
                   </div>
 

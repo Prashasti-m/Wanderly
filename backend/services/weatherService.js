@@ -82,26 +82,38 @@ function describeWeatherCode(code) {
   return 'Mixed conditions';
 }
 
-function summarizeDayCondition({ weatherCode, rainProbabilityMax, precipitationMm, windSpeedMaxKmh, tempMaxC, tempMinC }) {
-  const codeText = describeWeatherCode(weatherCode);
+function summarizeDayCondition({ source = 'live_forecast', weatherCode, rainProbabilityMax, precipitationMm, windSpeedMaxKmh, tempMaxC, tempMinC }) {
+  const isHistorical = source === 'historical_seasonal_average';
+  const codeText = isHistorical ? '' : describeWeatherCode(weatherCode);
   const parts = [];
-  if (codeText) parts.push(codeText);
-  if (Number.isFinite(rainProbabilityMax) && rainProbabilityMax >= 40) {
-    parts.push(`${Math.round(rainProbabilityMax)}% rain chance`);
-  } else if (Number.isFinite(precipitationMm) && precipitationMm >= 2) {
-    parts.push(`${Number(precipitationMm.toFixed(1))} mm precipitation`);
+  if (isHistorical) {
+    if (Number.isFinite(rainProbabilityMax) && rainProbabilityMax >= 40) {
+      parts.push(`Seasonal avg: wet in ~${Math.round(rainProbabilityMax)}% of prior years`);
+    } else if (Number.isFinite(precipitationMm) && precipitationMm >= 2) {
+      parts.push(`Seasonal avg: ~${Number(precipitationMm.toFixed(1))} mm precipitation`);
+    } else {
+      parts.push('Seasonal avg: typically dry');
+    }
+  } else {
+    if (codeText) parts.push(codeText);
+    if (Number.isFinite(rainProbabilityMax) && rainProbabilityMax >= 40) {
+      parts.push(`${Math.round(rainProbabilityMax)}% rain chance`);
+    } else if (Number.isFinite(precipitationMm) && precipitationMm >= 2) {
+      parts.push(`${Number(precipitationMm.toFixed(1))} mm precipitation`);
+    }
   }
   if (Number.isFinite(windSpeedMaxKmh) && windSpeedMaxKmh >= 30) {
-    parts.push(`winds up to ${Math.round(windSpeedMaxKmh)} km/h`);
+    parts.push(`${isHistorical ? 'avg peak winds' : 'winds'} up to ${Math.round(windSpeedMaxKmh)} km/h`);
   }
   if (Number.isFinite(tempMinC) && Number.isFinite(tempMaxC)) {
     parts.push(`${Math.round(tempMinC)}–${Math.round(tempMaxC)}°C`);
   }
-  return parts.join(', ') || 'Weather data available';
+  return parts.join(', ') || (isHistorical ? 'Historical seasonal data available' : 'Weather data available');
 }
 
 function extractDailyRows(daily, source) {
   if (!daily || !Array.isArray(daily.time) || !daily.time.length) return [];
+  const basisLabel = source === 'historical_seasonal_average' ? 'Historical seasonal average' : 'Live forecast';
   return daily.time.map((date, idx) => {
     const tempMinC = Number.isFinite(daily.temperature_2m_min?.[idx]) ? Number(daily.temperature_2m_min[idx].toFixed(1)) : null;
     const tempMaxC = Number.isFinite(daily.temperature_2m_max?.[idx]) ? Number(daily.temperature_2m_max[idx].toFixed(1)) : null;
@@ -113,6 +125,7 @@ function extractDailyRows(daily, source) {
     return {
       date,
       source,
+      basisLabel,
       tempMinC,
       tempMaxC,
       precipitationMm,
@@ -120,7 +133,7 @@ function extractDailyRows(daily, source) {
       uvIndexMax,
       windSpeedMaxKmh,
       weatherCode,
-      condition: summarizeDayCondition({ weatherCode, rainProbabilityMax, precipitationMm, windSpeedMaxKmh, tempMaxC, tempMinC }),
+      condition: summarizeDayCondition({ source, weatherCode, rainProbabilityMax, precipitationMm, windSpeedMaxKmh, tempMaxC, tempMinC }),
     };
   });
 }
@@ -204,6 +217,7 @@ function averageHistoricalDailyRows(validSamples, targetDates) {
     return {
       date,
       source: 'historical_seasonal_average',
+      basisLabel: 'Historical seasonal average',
       tempMinC,
       tempMaxC,
       precipitationMm,
@@ -212,6 +226,7 @@ function averageHistoricalDailyRows(validSamples, targetDates) {
       windSpeedMaxKmh,
       weatherCode,
       condition: summarizeDayCondition({
+        source: 'historical_seasonal_average',
         weatherCode,
         rainProbabilityMax,
         precipitationMm,

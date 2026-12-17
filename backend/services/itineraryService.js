@@ -1053,6 +1053,10 @@ module.exports = {
   verifyGeminiConfiguration,
   requestGemini,
   durationLabel,
+  isVerifiedResearchPlace,
+  resolvePriceMeta,
+  scoreCandidateForPreferences,
+  geographicDistanceKm,
   _testOnly: {
     validateAndNormalize,
     BudgetExceededError,

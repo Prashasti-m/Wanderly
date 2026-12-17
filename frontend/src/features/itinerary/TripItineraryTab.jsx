@@ -257,7 +257,7 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
       const payload = selectedChanges.map((item) => ({
         activityId: item.activityId,
         day: item.day,
-        suggestedAlternative: item.suggestedAlternative,
+        suggestionToken: item.suggestionToken,
       }));
       const result = await applyItineraryReplan(trip.id, payload);
       setReplanOpen(false);
