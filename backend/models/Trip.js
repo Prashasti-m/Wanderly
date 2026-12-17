@@ -48,8 +48,15 @@ const itineraryActivitySchema = new mongoose.Schema(
     slot: { type: String, required: true },
     title: { type: String, required: true },
     location: { type: String, default: '' },
+    address: { type: String, default: '' },
     description: { type: String, default: '' },
+    startTime: { type: String, default: '' },
+    endTime: { type: String, default: '' },
+    openingHours: { type: String, default: '' },
+    operatingDays: { type: String, default: '' },
     cost: { type: Number, default: 0 },
+    priceStatus: { type: String, enum: ['verified', 'estimated', 'unavailable'], default: 'estimated' },
+    priceNote: { type: String, default: '' },
     duration: { type: String, default: '' },
     visitDurationMinutes: { type: Number, default: 0 },
     travelTimeMinutes: { type: Number, default: 0 },
@@ -58,6 +65,9 @@ const itineraryActivitySchema = new mongoose.Schema(
     travelFrom: { type: String, default: '' },
     aiRecommended: { type: Boolean, default: false },
     image: { type: String, default: '' },
+    imageAttribution: { type: String, default: '' },
+    imageLicense: { type: String, default: '' },
+    imageSourceUrl: { type: String, default: '' },
     coords: { type: [Number], default: [], validate: { validator: isCoordinatePairOrEmpty, message: 'Coordinates must be an empty list or a valid latitude/longitude pair.' } },
     sourceId: { type: String, default: '' },
     sourceUrl: { type: String, default: '' },
@@ -69,10 +79,22 @@ const foodRecommendationSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
     location: { type: String, default: '' },
+    cuisine: { type: String, default: '' },
+    openingHours: { type: String, default: '' },
+    mealType: { type: String, default: '' },
     recommendation: { type: String, default: '' },
     sourceId: { type: String, default: '' },
     sourceUrl: { type: String, default: '' },
     coords: { type: [Number], default: [], validate: { validator: isCoordinatePairOrEmpty, message: 'Coordinates must be an empty list or a valid latitude/longitude pair.' } },
+  },
+  { _id: false }
+);
+
+const mealBreakSchema = new mongoose.Schema(
+  {
+    meal: { type: String, default: '' },
+    timeWindow: { type: String, default: '' },
+    note: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -193,8 +215,10 @@ const itineraryDaySchema = new mongoose.Schema(
     date: { type: String, required: true },
     title: { type: String, required: true },
     aiNote: { type: String, default: '' },
+    paceNote: { type: String, default: '' },
     activities: { type: [itineraryActivitySchema], default: [] },
     foodRecommendations: { type: [foodRecommendationSchema], default: [] },
+    mealBreaks: { type: [mealBreakSchema], default: [] },
     budgetBreakdown: { type: itineraryBudgetSchema, default: () => ({}) },
   },
   { _id: false }
@@ -411,6 +435,8 @@ const tripSchema = new mongoose.Schema(
       transportCostBasis: { type: String, enum: ['', 'local_only'], default: '' },
       priceBasis: { type: String, default: 'Estimated only; prices are not live.' },
       sourceAttribution: { type: String, default: 'OpenStreetMap contributors' },
+      limitedAttractionsNotice: { type: String, default: '' },
+      weatherNote: { type: String, default: '' },
       version: { type: Number, default: 0 },
       modifiedAt: { type: Date, default: null },
       needsRegeneration: { type: Boolean, default: false },
