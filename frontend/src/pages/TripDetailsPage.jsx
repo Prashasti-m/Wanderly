@@ -80,7 +80,7 @@ export default function TripDetailsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    if (tripsLoading || !tripId) {
+    if (!tripsInitialized || tripsLoading || !tripId) {
       return undefined;
     }
 
@@ -88,26 +88,13 @@ export default function TripDetailsPage() {
       setFetchingTrip(true);
       setFetchError('');
     }
+    setInvitationLoad((prev) => (prev.tripId === tripId && prev.status === 'loaded' ? prev : { tripId, status: 'loading' }));
 
     fetchTripById(tripId)
       .then(() => {
-    if (!tripsInitialized || tripsLoading || !tripId) {
-      return undefined;
-    }
-
-    setFetchingTrip(true);
-    setFetchError('');
-    setInvitationLoad({ tripId, status: 'loading' });
-
-    fetchTripById(tripId)
-      .then(() => {
-        if (!cancelled) {
-          setInvitationLoad({ tripId, status: 'loaded' });
-        }
-      })
-      .catch((error) => {
         if (!cancelled) {
           setFetchError('');
+          setInvitationLoad({ tripId, status: 'loaded' });
         }
       })
       .catch((error) => {
@@ -125,7 +112,7 @@ export default function TripDetailsPage() {
     return () => {
       cancelled = true;
     };
-  }, [tripId, tripsLoading, activeTab, fetchTripById]);
+  }, [tripId, tripsLoading, tripsInitialized, activeTab, fetchTripById]);
 
   useEffect(() => {
     if (tripsLoading || !tripId) return undefined;
@@ -148,7 +135,6 @@ export default function TripDetailsPage() {
       clearInterval(intervalId);
     };
   }, [tripId, tripsLoading, fetchTripById]);
-  }, [tripId, tripsLoading, tripsInitialized, fetchTripById]);
 
   const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
   const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
