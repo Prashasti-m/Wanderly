@@ -410,15 +410,13 @@ export default function TripDetailsPage() {
             )
           )}
           {activeTab === 'itinerary' && (
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,62fr)_minmax(0,38fr)] xl:grid-cols-[minmax(0,64fr)_minmax(0,36fr)]">
-              <div className="min-w-0">
-                <TripItineraryTab trip={trip} replanTrigger={replanTrigger} />
-              </div>
-              <aside className="min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-0.5">
-                <TransportationPlanner trip={trip} />
-              </aside>
-            </div>
-          )}
+  <div className="w-full min-w-0">
+    <TripItineraryTab
+      trip={trip}
+      replanTrigger={replanTrigger}
+    />
+  </div>
+)}
           {activeTab === 'voting' && <TripVotingTab trip={trip} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}
           {activeTab === 'expenses' && <TripExpensesTab trip={trip} />}
