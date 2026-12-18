@@ -4,6 +4,16 @@ const mongoose = require('mongoose');
 const Trip = require('../models/Trip');
 const transportation = require('../services/transportationService');
 const research = require('../services/itineraryResearchService');
+const stationLookup = require('../services/transport/stationLookupService');
+const trainProvider = require('../services/transport/trainProvider');
+const busProvider = require('../services/transport/busProvider');
+
+function resetAllCaches() {
+  research._testOnly.resetCache();
+  stationLookup._testOnly.resetCache();
+  trainProvider._testOnly.clearCache();
+  busProvider._testOnly.clearCache();
+}
 
 function response(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -128,7 +138,7 @@ test('Hyderabad to Goa, Coorg, Bengaluru, and Chennai integrates RailCore trains
   process.env.GOOGLE_MAPS_API_KEY = 'test-google-key';
   process.env.RAILCORE_API_KEY = 'test-railcore-key';
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
-  research._testOnly.resetCache();
+  resetAllCaches();
 
   global.fetch = async (input, options = {}) => {
     const url = new URL(String(input));
@@ -385,7 +395,7 @@ test('missing API keys leave OSRM private vehicle route available with explicit 
   delete process.env.RAILCORE_API_KEY;
   delete process.env.GEMINI_API_KEY;
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
-  research._testOnly.resetCache();
+  resetAllCaches();
 
   global.fetch = async (input) => {
     const url = new URL(String(input));
@@ -415,7 +425,7 @@ test('missing API keys leave OSRM private vehicle route available with explicit 
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    research._testOnly.resetCache();
+    resetAllCaches();
   });
 
   const plan = await transportation.generateTransportationPlan(makeTrip({
@@ -453,7 +463,7 @@ test('provider HTTP failures are non-fatal and OSRM keeps road routes available'
   process.env.GOOGLE_MAPS_API_KEY = 'invalid-google-key';
   process.env.RAILCORE_API_KEY = 'invalid-railcore-key';
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
-  research._testOnly.resetCache();
+  resetAllCaches();
 
   global.fetch = async (input) => {
     const url = new URL(String(input));
@@ -476,7 +486,7 @@ test('provider HTTP failures are non-fatal and OSRM keeps road routes available'
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    research._testOnly.resetCache();
+    resetAllCaches();
   });
 
   const plan = await transportation.generateTransportationPlan(makeTrip({
@@ -488,7 +498,7 @@ test('provider HTTP failures are non-fatal and OSRM keeps road routes available'
   assert.match(plan.notes.join(' '), /Google Routes drive lookup failed/i);
 });
 
-test('Reclaim City GTFS bus routes without fare tables stay explicitly unpriced rather than inventing bus fares', async (t) => {
+test('Reclaim City GTFS bus routes distinguish estimated RTC slab fares from unavailable unknown-operator fares', async (t) => {
   const previousFetch = global.fetch;
   const env = {
     OSM_NOMINATIM_MIN_INTERVAL_MS: process.env.OSM_NOMINATIM_MIN_INTERVAL_MS,
@@ -502,8 +512,9 @@ test('Reclaim City GTFS bus routes without fare tables stay explicitly unpriced 
   delete process.env.GOOGLE_MAPS_API_KEY;
   delete process.env.RAILCORE_API_KEY;
   process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
-  research._testOnly.resetCache();
+  resetAllCaches();
 
+  let systemMode = 'hyderabad';
   global.fetch = async (input) => {
     const url = new URL(String(input));
     if (url.hostname === 'nominatim.openstreetmap.org') {
@@ -511,7 +522,15 @@ test('Reclaim City GTFS bus routes without fare tables stay explicitly unpriced 
     }
     if (url.hostname.includes('overpass')) return response({ elements: [] });
     if (url.hostname === 'api.reclaim.city') {
-      if (url.pathname.endsWith('/systems')) return response({ systems: [{ id: 'hyderabad', name: 'Hyderabad TGSRTC', live_buses: false }] });
+      if (url.pathname.endsWith('/systems')) {
+        return response({
+          systems: [
+            systemMode === 'hyderabad'
+              ? { id: 'hyderabad', name: 'Hyderabad TGSRTC', live_buses: false }
+              : { id: 'custom-unpriced', name: 'Unmapped Municipal Bus', live_buses: false },
+          ],
+        });
+      }
       if (url.pathname.endsWith('/stops')) return response({ stops: [{ name: 'Secunderabad Bus Stop', dist_m: 300 }] });
       if (url.pathname.endsWith('/plan')) {
         return response({
@@ -543,19 +562,31 @@ test('Reclaim City GTFS bus routes without fare tables stay explicitly unpriced 
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    research._testOnly.resetCache();
+    resetAllCaches();
   });
 
-  const plan = await transportation.generateTransportationPlan(makeTrip({
+  const estimatedPlan = await transportation.generateTransportationPlan(makeTrip({
     destination: 'Hyderabad, India', first: 'Charminar', firstCoords: [17.3616, 78.4747],
   }));
-  const bus = plan.outboundOptions.find((o) => o.mode === 'bus');
-  assert.ok(bus, 'Reclaim City GTFS bus option is returned');
-  assert.equal(bus.fareStatus, 'unavailable');
-  assert.equal(bus.farePerPersonINR, null);
-  assert.match(bus.dataFreshness, /Static GTFS Timetable/i);
-  assert.equal(bus.departureAt, '09:00');
-  assert.equal(bus.arrivalAt, '09:42');
+  const estBus = estimatedPlan.outboundOptions.find((o) => o.mode === 'bus');
+  assert.ok(estBus, 'Reclaim City GTFS bus option is returned');
+  assert.equal(estBus.fareStatus, 'estimated');
+  assert.equal(estBus.fareType, 'estimated');
+  assert.ok(estBus.farePerPersonINR >= 15);
+  assert.match(estBus.fareSource, /TGSRTC|tariff/i);
+  assert.match(estBus.dataFreshness, /Static GTFS Timetable/i);
+  assert.equal(estBus.departureAt, '09:00');
+  assert.equal(estBus.arrivalAt, '09:42');
+
+  systemMode = 'unknown';
+  resetAllCaches();
+  const unpricedPlan = await transportation.generateTransportationPlan(makeTrip({
+    destination: 'Hyderabad, India', first: 'Charminar', firstCoords: [17.3616, 78.4747],
+  }));
+  const unpricedBus = unpricedPlan.outboundOptions.find((o) => o.mode === 'bus');
+  assert.ok(unpricedBus, 'Unmapped GTFS bus option still returns schedule without fabricated fare');
+  assert.equal(unpricedBus.fareStatus, 'unavailable');
+  assert.equal(unpricedBus.farePerPersonINR, null);
 });
 
 test('applyVehicleConfigToPlan recalculates shared car costs and updates selected budget totals without double counting', () => {
@@ -636,4 +667,158 @@ test('saved transportation selections are included in trip JSON for refresh and 
   assert.equal(stored.outboundOptions[1].fareStatus, 'provider');
   const validation = trip.validateSync();
   assert.equal(validation?.errors['transportationPlan.outboundOptions.1.fareStatus'], undefined);
+});
+
+test('parseLocationContext resolves area, town, city, and attraction spots without leaking attraction names', () => {
+  const baga = stationLookup.parseLocationContext('Baga Beach, Goa');
+  assert.equal(baga.city, 'Goa');
+  assert.equal(baga.spotName, 'Baga Beach');
+  assert.ok(!baga.searchCities.includes('Baga Beach'));
+
+  const coorg = stationLookup.parseLocationContext('Abbey Falls, Madikeri, Coorg');
+  assert.equal(coorg.city, 'Coorg');
+  assert.equal(coorg.town, 'Madikeri');
+  assert.equal(coorg.spotName, 'Abbey Falls');
+  assert.ok(coorg.searchCities.includes('Madikeri'));
+  assert.ok(coorg.searchCities.includes('Coorg'));
+
+  const blr = stationLookup.parseLocationContext('Whitefield, Bengaluru');
+  assert.equal(blr.city, 'Bengaluru');
+  assert.equal(blr.area, 'Whitefield');
+  assert.ok(blr.searchCities.includes('Bengaluru'));
+});
+
+test('Multi-station RailCore v1 compare searches multiple city station pairs and separates ticket fare from shared road transfers', async (t) => {
+  const previousFetch = global.fetch;
+  const env = {
+    OSM_NOMINATIM_MIN_INTERVAL_MS: process.env.OSM_NOMINATIM_MIN_INTERVAL_MS,
+    DUFFEL_ACCESS_TOKEN: process.env.DUFFEL_ACCESS_TOKEN,
+    GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
+    RAILCORE_API_KEY: process.env.RAILCORE_API_KEY,
+    TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS: process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS,
+  };
+  process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
+  delete process.env.DUFFEL_ACCESS_TOKEN;
+  delete process.env.GOOGLE_MAPS_API_KEY;
+  process.env.RAILCORE_API_KEY = 'test-railcore-v1';
+  process.env.TRANSPORT_ENABLE_INTERNATIONAL_FLIGHTS = 'false';
+  resetAllCaches();
+
+  const comparedPairs = [];
+  global.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'nominatim.openstreetmap.org') {
+      const q = (url.searchParams.get('q') || '').toLowerCase();
+      const isBlr = q.includes('bengaluru') || q.includes('whitefield');
+      return response([{
+        lat: isBlr ? '12.9716' : '17.385',
+        lon: isBlr ? '77.5946' : '78.4867',
+        display_name: isBlr ? 'Bengaluru, Karnataka, India' : 'Hyderabad, Telangana, India',
+        address: { country_code: 'in', city: isBlr ? 'Bengaluru' : 'Hyderabad', country: 'India' },
+      }]);
+    }
+    if (url.hostname.includes('overpass')) return response({ elements: [] });
+    if (url.hostname === 'api.reclaim.city') return response({ systems: [], stops: [], options: [] });
+    if (url.hostname === 'ir.railcore.tech') {
+      if (url.pathname.endsWith('/stations/search')) {
+        const q = (url.searchParams.get('q') || '').toLowerCase();
+        if (q.includes('bengaluru') || q.includes('whitefield')) {
+          return response({
+            data: {
+              results: [
+                { station_code: 'SBC', station_name: 'KSR Bengaluru City Jn', city: 'Bengaluru', latitude: 12.9784, longitude: 77.5714, is_major: true },
+                { station_code: 'YPR', station_name: 'Yesvantpur Jn', city: 'Bengaluru', latitude: 13.0285, longitude: 77.5409, is_major: true },
+                { station_code: 'SMVB', station_name: 'SMVT Bengaluru', city: 'Bengaluru', latitude: 12.9998, longitude: 77.6518, is_major: true },
+              ],
+            },
+          });
+        }
+        return response({
+          data: {
+            results: [
+              { station_code: 'SC', station_name: 'Secunderabad Jn', city: 'Hyderabad', latitude: 17.4344, longitude: 78.5013, is_major: true },
+              { station_code: 'KCG', station_name: 'Kacheguda', city: 'Hyderabad', latitude: 17.3894, longitude: 78.4979, is_major: true },
+            ],
+          },
+        });
+      }
+      if (url.pathname.endsWith('/journeys/compare')) {
+        const body = JSON.parse(init.body || '{}');
+        for (const j of body.journeys || []) comparedPairs.push(`${j.from}->${j.to}`);
+        return response({
+          data: {
+            results: [
+              {
+                trains: [
+                  {
+                    train_number: '12785',
+                    train_name: 'Kacheguda - Ashokapuram SF Exp',
+                    from_station_code: 'KCG',
+                    from_station_name: 'Kacheguda',
+                    to_station_code: 'SBC',
+                    to_station_name: 'KSR Bengaluru City Jn',
+                    departure_time: '19:05',
+                    arrival_time: '06:25',
+                    duration_minutes: 680,
+                    distance_km: 615,
+                    classes: ['3A', '2A', 'SL'],
+                    availability_summary: [
+                      { class_code: '3A', status: 'AVAILABLE-42', fare: 1020 },
+                      { class_code: '2A', status: 'AVAILABLE-14', fare: 1450 },
+                      { class_code: 'SL', status: 'RAC 12', fare: 385 },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      if (url.pathname.endsWith('/fares/search')) return response({ data: { trains: [] } });
+      return response({ data: {} });
+    }
+    if (url.hostname === 'router.project-osrm.org') {
+      return response({
+        code: 'Ok',
+        routes: [{ distance: 25000, duration: 2400, legs: [{ steps: [{ ref: 'ORR' }] }] }],
+      });
+    }
+    throw new Error(`Unexpected mocked request: ${url.hostname}`);
+  };
+  t.after(() => {
+    global.fetch = previousFetch;
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    resetAllCaches();
+  });
+
+  const trip = makeTrip({
+    destination: 'Whitefield, Bengaluru',
+    first: 'ITPL, Whitefield',
+    firstCoords: [12.985, 77.736],
+    travelers: 4,
+    budget: 15000,
+  });
+  const plan = await transportation.generateTransportationPlan(trip);
+  assert.ok(comparedPairs.length >= 2, `Expected multiple station pairs queried, got: ${comparedPairs.join(', ')}`);
+  assert.ok(plan.searchedRailCombinations.length >= 2, 'searchedRailCombinations is exposed on plan');
+
+  const train = plan.outboundOptions.find((o) => o.mode === 'train' && o.trainNumber === '12785');
+  assert.ok(train, 'Normalized RailCore v1 train option is returned');
+  assert.equal(train.ticketFarePerPersonINR, 1020);
+  assert.ok(train.fareClasses.length >= 3, 'Class-wise fares from availability_summary are included');
+  assert.equal(train.fareClasses.find((c) => c.classCode === 'SL')?.fareINR, 385);
+  assert.ok(train.transferDistanceKm > 0 && train.transferVehicleCostINR > 0, 'Last-mile station transfer distance & shared vehicle cost calculated');
+  assert.equal(train.transferCostPerPersonINR, Math.round(train.transferVehicleCostINR / 4));
+  // Ticket fare stays 1020/person (3A default); only shared road transfer divides by passenger count!
+  assert.equal(train.farePerPersonINR, 1020 + train.transferCostPerPersonINR);
+  assert.equal(train.groupFareINR, 1020 * 4 + train.transferVehicleCostINR);
+
+  plan.selectedOutboundOptionId = train.id;
+  transportation.applyVehicleConfigToPlan(trip, plan, { passengers: 2 });
+  const updatedTrain = plan.outboundOptions.find((o) => o.id === train.id);
+  assert.equal(updatedTrain.ticketFarePerPersonINR, 1020, 'Individual rail ticket fare does NOT divide by group size');
+  assert.equal(updatedTrain.transferCostPerPersonINR, Math.round(updatedTrain.transferVehicleCostINR / 2));
 });

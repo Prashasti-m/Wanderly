@@ -542,6 +542,7 @@ async function buildDirectionOptions({
       originLabel,
       destinationLabel,
       direction,
+      travelerCount,
     }),
     searchRoadOptions({
       from: originPoint,
@@ -576,6 +577,7 @@ async function buildDirectionOptions({
       ...flights.options,
     ]),
     nearbyStations: trains.nearbyStations,
+    searchedCombinations: trains.searchedCombinations || [],
     reasons: [trains.reason, buses.reason, road.reason, googleTransit.reason, flights.reason].filter(Boolean),
   };
 }
@@ -705,7 +707,26 @@ function applyVehicleConfigToPlan(trip, plan, rawVehicleConfig = {}) {
 
   const updateList = (options = []) =>
     options.map((option) => {
-      if (option.mode !== 'car') return option;
+      if (option.mode !== 'car') {
+        if (option.transferVehicleCostINR > 0) {
+          const shareCount = Math.max(1, Number(plan.vehicleConfig.passengers) || travelerCount);
+          const nextTransferPerPerson = Math.round(option.transferVehicleCostINR / shareCount);
+          const hasTicket = option.ticketFarePerPersonINR != null && Number.isFinite(option.ticketFarePerPersonINR);
+          const nextFarePerPerson = hasTicket ? option.ticketFarePerPersonINR + nextTransferPerPerson : null;
+          const nextGroupFare = hasTicket
+            ? option.ticketFarePerPersonINR * travelerCount + option.transferVehicleCostINR
+            : null;
+          return {
+            ...option,
+            transferCostPerPersonINR: nextTransferPerPerson,
+            farePerPersonINR: nextFarePerPerson,
+            fareAmount: nextFarePerPerson,
+            groupFareINR: nextGroupFare,
+            groupFareAmount: nextGroupFare,
+          };
+        }
+        return option;
+      }
       const distanceKm = option.legs?.[0]?.distanceKm;
       const providerTollINR =
         option.vehicleCostDetails?.tollStatus === 'provider'
@@ -878,6 +899,7 @@ async function generateTransportationPlan(trip) {
     selectedOutbound: preservedOut ? buildSelectedSnapshot(preservedOut, anchors.origin, firstLabel, anchors.travelerCount) : {},
     selectedReturn: preservedRet ? buildSelectedSnapshot(preservedRet, lastLabel, anchors.origin, anchors.travelerCount) : {},
     nearbyStations: outbound.nearbyStations || {},
+    searchedRailCombinations: outbound.searchedCombinations || [],
     notes: [...new Set(notes.filter(Boolean))],
     generatedAt: now,
     lastUpdatedAt: now,

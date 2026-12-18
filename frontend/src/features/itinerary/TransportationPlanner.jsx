@@ -478,6 +478,75 @@ function JourneyOption({
           </p>
         )}
 
+        {option.mode === 'train' && (hasAmount(option.ticketFarePerPersonINR) || option.transferCostPerPersonINR > 0 || option.fareClasses?.length > 0) && (
+          <div className="space-y-1.5 rounded-xl bg-slate-50/90 px-2.5 py-2 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {hasAmount(option.ticketFarePerPersonINR) && (
+                <span>
+                  <span className="font-semibold text-[#172B4D]">Train ticket:</span> {formatCurrency(option.ticketFarePerPersonINR)}/p
+                </span>
+              )}
+              {option.transferCostPerPersonINR > 0 && (
+                <span>
+                  <span className="font-semibold text-[#172B4D]">Station road transfer ({option.transferDistanceKm} km):</span>{' '}
+                  +{formatCurrency(option.transferCostPerPersonINR)}/p
+                  {option.transferVehicleCostINR > 0 ? ` (₹${option.transferVehicleCostINR} shared)` : ''}
+                </span>
+              )}
+            </div>
+            {option.fareClasses?.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {option.fareClasses.slice(0, 5).map((fc, idx) => {
+                  const classFare = fc.fareINR ?? fc.fare;
+                  const classAvail = fc.status || fc.availabilityText || fc.availability;
+                  return (
+                    <span
+                      key={`${fc.classCode || 'cls'}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#172B4D]"
+                    >
+                      <span>{fc.classCode || 'Class'}</span>
+                      <span className="text-[#087E83]">
+                        {hasAmount(classFare) ? formatCurrency(classFare) : 'N/A'}
+                      </span>
+                      {classAvail && <span className="text-slate-400">· {classAvail}</span>}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {option.mode === 'bus' && (option.serviceCategory || option.intermediateStopsCount != null || option.transferLocations?.length > 0 || option.waitMinutes > 0 || option.transferCostPerPersonINR > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50/90 px-2.5 py-2 text-[11px] text-slate-600">
+            {option.serviceCategory && (
+              <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-[#172B4D] ring-1 ring-slate-200">
+                {option.serviceCategory}
+              </span>
+            )}
+            {option.intermediateStopsCount != null && (
+              <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                {option.intermediateStopsCount} stops
+              </span>
+            )}
+            {option.transferLocations?.length > 0 && (
+              <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                Transfer: {option.transferLocations.join(', ')}
+              </span>
+            )}
+            {option.waitMinutes > 0 && (
+              <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200">
+                {option.waitMinutes}m wait
+              </span>
+            )}
+            {option.transferCostPerPersonINR > 0 && (
+              <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                Last-mile ({option.transferDistanceKm} km): +{formatCurrency(option.transferCostPerPersonINR)}/p
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
           <div className="min-w-0">
             <p className="truncate text-[10px] font-medium text-slate-500">
@@ -813,12 +882,22 @@ export default function TransportationPlanner({ trip }) {
       </div>
 
       {/* Nearby Railway Hubs Notice */}
-      {(plan?.nearbyStations?.origin?.length > 0 || plan?.nearbyStations?.destination?.length > 0) && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/75 px-3 py-2 text-[11px] text-slate-600">
-          <span className="font-semibold text-[#172B4D]">Matched rail hubs: </span>
-          {[...(plan.nearbyStations.origin || []).slice(0, 1), ...(plan.nearbyStations.destination || []).slice(0, 1)]
-            .map((st) => `${st.name}${st.code ? ` (${st.code}` : ' ('}${hasAmount(st.distanceKm) ? `${st.code ? ', ' : ''}${st.distanceKm} km` : ''})`)
-            .join(' → ')}
+      {(plan?.nearbyStations?.origin?.length > 0 || plan?.nearbyStations?.destination?.length > 0 || plan?.searchedRailCombinations?.length > 0) && (
+        <div className="space-y-1 rounded-2xl border border-slate-200 bg-slate-50/75 px-3 py-2 text-[11px] text-slate-600">
+          {(plan?.nearbyStations?.origin?.length > 0 || plan?.nearbyStations?.destination?.length > 0) && (
+            <div>
+              <span className="font-semibold text-[#172B4D]">Matched rail hubs: </span>
+              {[...(plan.nearbyStations.origin || []).slice(0, 3), ...(plan.nearbyStations.destination || []).slice(0, 3)]
+                .map((st) => `${st.name}${st.code ? ` (${st.code}` : ' ('}${hasAmount(st.distanceKm) ? `${st.code ? ', ' : ''}${st.distanceKm} km` : ''})`)
+                .join(' · ')}
+            </div>
+          )}
+          {plan?.searchedRailCombinations?.length > 0 && (
+            <div>
+              <span className="font-semibold text-[#172B4D]">Corridors checked: </span>
+              {plan.searchedRailCombinations.map((c) => `${c.fromCode}→${c.toCode}`).join(', ')}
+            </div>
+          )}
         </div>
       )}
 
