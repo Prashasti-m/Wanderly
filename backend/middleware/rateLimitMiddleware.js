@@ -1,4 +1,4 @@
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 
 function createAuthLimiter({ windowMs, limit, message }) {
   return rateLimit({
