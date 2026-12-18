@@ -961,6 +961,7 @@ export default function CreateTripPage() {
             ) : (
               <Button
                 onClick={() => handleCreateTrip()}
+                onClick={()=>handleCreateTrip()}
                 variant="primary"
                 disabled={isSubmitting}
                 iconLeft={<Sparkles className="h-4 w-4" />}

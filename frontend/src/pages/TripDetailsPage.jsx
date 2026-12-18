@@ -15,6 +15,7 @@ import {
   Receipt,
   CheckSquare,
   Trash2,
+  RefreshCw,
 } from 'lucide-react';
 import AppLayout from '../layouts/AppLayout';
 import SmartImage from '../components/SmartImage';
@@ -56,6 +57,7 @@ export default function TripDetailsPage() {
     getTripById,
     fetchTripById,
     tripsLoading,
+    tripsInitialized,
     deleteTrip,
     updateTripDetails,
     markTripNotificationsRead,
@@ -65,9 +67,11 @@ export default function TripDetailsPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingTrip, setDeletingTrip] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [replanTrigger, setReplanTrigger] = useState(0);
   const [markingRead, setMarkingRead] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
+  const [invitationLoad, setInvitationLoad] = useState({ tripId: '', status: 'loading' });
 
   const trip = getTripById(tripId);
   const groupPreferences = trip ? getGroupPreferences(trip) : null;
@@ -87,6 +91,21 @@ export default function TripDetailsPage() {
 
     fetchTripById(tripId)
       .then(() => {
+    if (!tripsInitialized || tripsLoading || !tripId) {
+      return undefined;
+    }
+
+    setFetchingTrip(true);
+    setFetchError('');
+    setInvitationLoad({ tripId, status: 'loading' });
+
+    fetchTripById(tripId)
+      .then(() => {
+        if (!cancelled) {
+          setInvitationLoad({ tripId, status: 'loaded' });
+        }
+      })
+      .catch((error) => {
         if (!cancelled) {
           setFetchError('');
         }
@@ -94,6 +113,7 @@ export default function TripDetailsPage() {
       .catch((error) => {
         if (!cancelled && !hasTripRef.current) {
           setFetchError(error.message || "We couldn't find that trip.");
+          setInvitationLoad({ tripId, status: 'error' });
         }
       })
       .finally(() => {
@@ -128,8 +148,14 @@ export default function TripDetailsPage() {
       clearInterval(intervalId);
     };
   }, [tripId, tripsLoading, fetchTripById]);
+  }, [tripId, tripsLoading, tripsInitialized, fetchTripById]);
 
-  if (!trip && (tripsLoading || fetchingTrip)) {
+  const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
+  const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
+    ? fetchError
+    : '';
+
+  if (!trip && (!tripsInitialized || tripsLoading || fetchingTrip || invitationsLoading)) {
     return (
       <AppLayout title="Loading Trip...">
         <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-20 shadow-soft">
@@ -236,6 +262,19 @@ export default function TripDetailsPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {trip.itinerary?.length > 0 && trip.itineraryMeta?.status !== 'Finalized' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('itinerary');
+                      setReplanTrigger((prev) => prev + 1);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] transition-colors shadow-sm"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Replan Itinerary
+                  </button>
+                )}
                 {isOrganizer && (
                   <>
                     <button
@@ -359,6 +398,8 @@ export default function TripDetailsPage() {
           {activeTab === 'overview' && (
             <TripOverviewTab
               trip={trip}
+              invitationsLoading={invitationsLoading}
+              invitationsError={invitationsError}
               onSwitchTab={setActiveTab}
               onEditTrip={isOrganizer ? () => setEditOpen(true) : undefined}
             />
@@ -382,6 +423,15 @@ export default function TripDetailsPage() {
                 onAction={() => setActiveTab('itinerary')}
               />
             )
+          {activeTab === 'itinerary' && (
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,62fr)_minmax(0,38fr)] xl:grid-cols-[minmax(0,64fr)_minmax(0,36fr)]">
+              <div className="min-w-0">
+                <TripItineraryTab trip={trip} replanTrigger={replanTrigger} />
+              </div>
+              <aside className="min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-0.5">
+                <TransportationPlanner trip={trip} />
+              </aside>
+            </div>
           )}
           {activeTab === 'voting' && <TripVotingTab trip={trip} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}

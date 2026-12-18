@@ -25,7 +25,13 @@ import { formatCurrency, formatDateRange, getTripDurationDays } from '../../util
 import { isValidGmailAddress, normalizeEmail } from '../../utils/validators';
 import { getGroupPreferences } from '../../utils/preferences';
 
-export default function TripOverviewTab({ trip, onSwitchTab, onEditTrip }) {
+export default function TripOverviewTab({
+  trip,
+  invitationsLoading = false,
+  invitationsError = '',
+  onSwitchTab,
+  onEditTrip,
+}) {
   const { inviteMemberToTrip, removeTripInvitation, resendTripInvitation } = useTrips();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -155,6 +161,7 @@ export default function TripOverviewTab({ trip, onSwitchTab, onEditTrip }) {
                 size="sm"
                 variant="secondary"
                 iconLeft={<UserPlus className="h-4 w-4" />}
+                disabled={invitationsLoading}
                 onClick={() => setInviteOpen(true)}
               >
                 Invite Friend
@@ -223,27 +230,39 @@ export default function TripOverviewTab({ trip, onSwitchTab, onEditTrip }) {
                   <p className="mt-0.5 text-xs text-slate-500">Invitation responses for this trip.</p>
                 </div>
                 <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">
-                  {trip.invitations?.length || 0}
+                  {invitationsLoading ? '...' : invitationsError ? '-' : trip.invitations?.length || 0}
                 </span>
               </div>
-              {trip.invitations?.length ? (
+              {invitationsLoading ? (
+                <p role="status" className="mt-3 rounded-xl bg-[#F8FAFC] px-3.5 py-3 text-xs text-slate-500">
+                  Loading invitations...
+                </p>
+              ) : invitationsError ? (
+                <p role="alert" className="mt-3 rounded-xl bg-rose-50 px-3.5 py-3 text-xs text-rose-700">
+                  Unable to load invitations. {invitationsError}
+                </p>
+              ) : trip.invitations?.length ? (
                 <div className="mt-3 space-y-2">
                   {trip.invitations.map((invitation) => (
                     <div key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] px-3.5 py-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-[#172B4D]">{invitation.email}</p>
                         <p className="mt-0.5 text-[11px] text-slate-500">
-                          {invitation.deliveryStatus === 'failed'
-                            ? 'Email delivery failed. Try sending again.'
-                            : invitation.status === 'Pending' && new Date(invitation.expiresAt) <= new Date()
-                              ? 'Invitation expired. Send a fresh link.'
-                            : invitation.status === 'Accepted'
-                              ? 'Joined the trip.'
-                              : 'Invitation email sent; waiting for a response.'}
+                          {invitation.status === 'Accepted'
+                            ? 'Joined the trip.'
+                            : invitation.status === 'Rejected'
+                              ? 'Invitation declined.'
+                              : invitation.deliveryStatus === 'failed'
+                                ? 'Email delivery failed. Try sending again.'
+                                : invitation.deliveryStatus === 'queued'
+                                  ? 'Invitation email is queued for delivery.'
+                                  : new Date(invitation.expiresAt) <= new Date()
+                                    ? 'Invitation expired. Send a fresh link.'
+                                    : 'Invitation email sent; waiting for a response.'}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${invitation.status === 'Accepted' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${invitation.status === 'Accepted' ? 'bg-emerald-100 text-emerald-700' : invitation.status === 'Rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
                           {invitation.status}
                         </span>
                         {invitation.status === 'Pending' && (invitation.deliveryStatus === 'failed' || new Date(invitation.expiresAt) <= new Date()) && (

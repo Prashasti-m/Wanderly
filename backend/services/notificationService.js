@@ -1,19 +1,11 @@
 const crypto = require('crypto');
-const { sendItineraryReviewNotification } = require('./emailService');
+const { sendItineraryReviewNotification, isEmailConfigured } = require('./emailService');
 
 const MAX_TRIP_NOTIFICATIONS = 100;
 
-function hasSmtpConfigured() {
-  return Boolean(
-    process.env.SMTP_HOST?.trim() &&
-    process.env.SMTP_USER?.trim() &&
-    process.env.SMTP_PASS
-  );
-}
-
 /**
  * Appends deduplicated in-app notifications for accepted trip members other than the actor.
- * Optionally dispatches best-effort email alerts when SMTP is configured.
+ * Optionally dispatches best-effort email alerts when Brevo is configured.
  */
 function appendTripNotifications(trip, {
   actorUserId = null,
@@ -58,7 +50,7 @@ function appendTripNotifications(trip, {
     trip.notifications = trip.notifications.slice(-MAX_TRIP_NOTIFICATIONS);
   }
 
-  if (emailTargets.length && hasSmtpConfigured()) {
+  if (emailTargets.length && isEmailConfigured()) {
     const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173')
       .split(',')[0]
       .trim()

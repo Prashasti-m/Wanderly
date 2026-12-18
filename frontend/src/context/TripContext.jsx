@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { tripService } from '../services/tripService';
 import { useAuth } from './AuthContext';
 import { formatCurrency } from '../utils/formatters';
@@ -9,9 +9,11 @@ export function TripProvider({ children }) {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [trips, setTrips] = useState([]);
   const [tripsLoading, setTripsLoading] = useState(false);
+  const [tripsInitialized, setTripsInitialized] = useState(false);
   const [tripsError, setTripsError] = useState('');
   const [invitations, setInvitations] = useState([]);
   const [activities, setActivities] = useState([]);
+  const tripFetches = useRef(new Map());
 
   useEffect(() => {
     let isMounted = true;
@@ -23,6 +25,7 @@ export function TripProvider({ children }) {
 
     if (!isAuthenticated || !user) {
       setTrips([]);
+      setTripsInitialized(false);
       setInvitations([]);
       setActivities([]);
       setTripsError('');
@@ -32,6 +35,7 @@ export function TripProvider({ children }) {
 
     setInvitations([]);
     setActivities(tripService.getActivities(user.id));
+    setTripsInitialized(false);
     setTripsLoading(true);
     setTripsError('');
 
@@ -51,6 +55,7 @@ export function TripProvider({ children }) {
       .finally(() => {
         if (isMounted) {
           setTripsLoading(false);
+          setTripsInitialized(true);
         }
       });
 
@@ -105,9 +110,27 @@ export function TripProvider({ children }) {
         if (!existing) return [trip, ...prev];
         if (JSON.stringify(existing) === JSON.stringify(trip)) return prev;
         return prev.map((t) => (t.id === trip.id ? trip : t));
+  const fetchTripById = useCallback((tripId) => {
+    const currentFetch = tripFetches.current.get(tripId);
+    if (currentFetch) return currentFetch;
+
+    const tripFetch = tripService.getTripById(tripId)
+      .then((trip) => {
+        if (trip) {
+          setTrips((prev) => {
+            const exists = prev.some((item) => item.id === trip.id);
+            return exists ? prev.map((item) => (item.id === trip.id ? trip : item)) : [trip, ...prev];
+          });
+        }
+        return trip;
+      })
+      .finally(() => {
+        if (tripFetches.current.get(tripId) === tripFetch) {
+          tripFetches.current.delete(tripId);
+        }
       });
-    }
-    return trip;
+    tripFetches.current.set(tripId, tripFetch);
+    return tripFetch;
   }, []);
 
   const getTripById = (tripId) => trips.find((t) => t.id === tripId) || null;
@@ -286,6 +309,23 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
+  const analyzeWeatherImpact = async (tripId, options = {}) => {
+    return tripService.analyzeWeatherImpact(tripId, options);
+  };
+
+  const replanItinerary = async (tripId, options = {}) => {
+    return tripService.replanItinerary(tripId, options);
+  };
+
+  const applyItineraryReplan = async (tripId, acceptedChanges) => {
+    const data = await tripService.applyItineraryReplan(tripId, acceptedChanges);
+    if (data?.trip) {
+      mergeTripPreservingInvites(tripId, data.trip);
+      prependActivity('replanned weather-affected activities for', data.trip.destination, data.trip.name, 'itinerary');
+    }
+    return data;
+  };
+
   const mergeTripPreservingInvites = (tripId, updatedTrip) => {
     setTrips((prev) =>
       prev.map((item) =>
@@ -366,6 +406,7 @@ export function TripProvider({ children }) {
       value={{
         trips,
         tripsLoading,
+        tripsInitialized,
         tripsError,
         invitations,
         activities,
@@ -389,6 +430,9 @@ export function TripProvider({ children }) {
         markTripNotificationsRead,
         approveItinerary,
         addItineraryActivity,
+        analyzeWeatherImpact,
+        replanItinerary,
+        applyItineraryReplan,
         togglePackingItem,
         addPackingItem,
         removePackingItem,
