@@ -19,7 +19,6 @@ import { useToast } from '../../context/ToastContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getGroupPreferences } from '../../utils/preferences';
 import { useAuth } from '../../context/AuthContext';
-import TransportationPlanner from './TransportationPlanner';
 
 const SLOT_CONFIG = {
   Morning: { icon: Sun, badge: 'bg-[#FFAA5C]/20 text-[#C96B16]' },
@@ -358,8 +357,6 @@ export default function TripItineraryTab({ trip }) {
           You are viewing a saved itinerary version. It is read only; switch to the current itinerary to add activities, approve, or regenerate.
         </div>
       )}
-
-      {itinerary.length > 0 && !viewingArchive && <TransportationPlanner trip={trip} />}
 
       {itinerary.length === 0 ? (
         <EmptyState

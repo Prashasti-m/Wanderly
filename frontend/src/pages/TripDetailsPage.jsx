@@ -5,6 +5,7 @@ import {
   Bell,
   Calendar,
   MapPin,
+  MapPinned,
   LayoutGrid,
   Pencil,
   Sliders,
@@ -25,6 +26,7 @@ import TripOverviewTab from '../features/trips/TripOverviewTab';
 import EditTripModal from '../features/trips/EditTripModal';
 import TripPreferencesTab from '../features/preferences/TripPreferencesTab';
 import TripItineraryTab from '../features/itinerary/TripItineraryTab';
+import TransportationPlanner from '../features/itinerary/TransportationPlanner';
 import TripVotingTab from '../features/voting/TripVotingTab';
 import TripMapTab from '../features/maps/TripMapTab';
 import TripExpensesTab from '../features/expenses/TripExpensesTab';
@@ -39,6 +41,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'preferences', label: 'Preferences', icon: Sliders },
   { id: 'itinerary', label: 'AI Itinerary', icon: Sparkles },
+  { id: 'transport', label: 'Transport', icon: MapPinned },
   { id: 'voting', label: 'Group Voting', icon: ThumbsUp },
   { id: 'map', label: 'Map', icon: MapIcon },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
@@ -367,6 +370,19 @@ export default function TripDetailsPage() {
             />
           )}
           {activeTab === 'itinerary' && <TripItineraryTab trip={trip} />}
+          {activeTab === 'transport' && (
+            (trip.itinerary || []).length > 0 ? (
+              <TransportationPlanner trip={trip} />
+            ) : (
+              <EmptyState
+                icon={MapPinned}
+                title="No itinerary routes yet"
+                description="Generate an itinerary first so Wanderly can plan outbound and return transportation to your first and last stops."
+                actionLabel="Go to AI Itinerary"
+                onAction={() => setActiveTab('itinerary')}
+              />
+            )
+          )}
           {activeTab === 'voting' && <TripVotingTab trip={trip} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}
           {activeTab === 'expenses' && <TripExpensesTab trip={trip} />}

@@ -182,7 +182,7 @@ function JourneyOption({ direction, option, options, selected, onSelect, selecti
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]"><IconForMode mode={option.mode} /></span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]"><IconForMode mode={option.mode} /></span>
             <h4 className="font-semibold text-[#172B4D]">{option.modeLabel || option.mode}</h4>
             {badges.map((badge) => <span key={badge} className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{badge}</span>)}
             {selected && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700"><Check className="h-3 w-3" /> Selected</span>}
@@ -194,9 +194,9 @@ function JourneyOption({ direction, option, options, selected, onSelect, selecti
             <span>{Number(option.transferCount) || 0} transfer{Number(option.transferCount) === 1 ? '' : 's'}</span>
           </div>
         </div>
-        <div className="sm:min-w-44 sm:text-right">
+        <div className="sm:w-52 sm:shrink-0 sm:text-right">
           <p className="font-display text-xl font-bold text-[#172B4D]">{price.label}</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{price.hint}</p>
+          <p className="mt-1 break-words text-[11px] leading-relaxed text-slate-500">{price.hint}</p>
           <p className="mt-1 text-[11px] text-slate-500">Group total: <strong className="text-[#42526E]">{optionGroupPrice(option)}</strong></p>
           {budgetFits === true && <p className="mt-1 text-[11px] font-semibold text-emerald-700">Recommended for your budget</p>}
           {budgetFits === false && <p className="mt-1 text-[11px] font-semibold text-amber-700">Over the trip budget</p>}
@@ -259,11 +259,11 @@ function DirectionSection({ title, direction, options, selectedId, onSelect, sel
     return baseSpend + otherKnown + optionBudgetCost(option) <= cap;
   };
   return (
-    <section className="space-y-3">
+    <section className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087E83]">{direction === 'outbound' ? 'Getting there' : 'Return journey'}</p>
-          <h4 className="mt-1 font-display text-base font-bold text-[#172B4D]">{title}</h4>
+          <h4 className="mt-1 break-words font-display text-base font-bold text-[#172B4D]">{title}</h4>
         </div>
         {options.length > 0 && <span className="text-xs text-slate-500">{options.length} route{options.length === 1 ? '' : 's'} found</span>}
       </div>
