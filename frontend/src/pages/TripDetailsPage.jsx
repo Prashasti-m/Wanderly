@@ -410,7 +410,6 @@ export default function TripDetailsPage() {
               onSwitchToItinerary={() => setActiveTab('itinerary')}
             />
           )}
-          {activeTab === 'itinerary' && <TripItineraryTab trip={trip} />}
           {activeTab === 'transport' && (
             (trip.itinerary || []).length > 0 ? (
               <TransportationPlanner trip={trip} />
@@ -423,6 +422,7 @@ export default function TripDetailsPage() {
                 onAction={() => setActiveTab('itinerary')}
               />
             )
+          )}
           {activeTab === 'itinerary' && (
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,62fr)_minmax(0,38fr)] xl:grid-cols-[minmax(0,64fr)_minmax(0,36fr)]">
               <div className="min-w-0">

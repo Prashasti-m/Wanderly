@@ -34,6 +34,12 @@ const FUEL_PRESETS = {
   ev: { label: 'Electric (EV)', mileage: 6.5, priceINR: 10, unit: 'kWh' },
 };
 
+const BADGE_STYLES = {
+  Fastest: 'border border-amber-200/70 bg-amber-50 text-amber-700',
+  Cheapest: 'border border-sky-200/70 bg-sky-50 text-sky-700',
+  'Best Value': 'border border-[#087E83]/20 bg-[#087E83]/10 text-[#087E83]',
+};
+
 function getRouteKey(trip) {
   const days = [...(trip.itinerary || [])].sort((a, b) => Number(a.day) - Number(b.day));
   const first = days[0]?.activities?.[0];
@@ -92,6 +98,8 @@ function formatDurationLong(minutes) {
   const minLabel = rest === 1 ? '1 minute' : `${rest} minutes`;
   if (!hours) return minLabel;
   return rest ? `${hourLabel} ${minLabel}` : hourLabel;
+}
+
 function formatTimestamp(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -107,18 +115,17 @@ function optionDistanceKm(option) {
   if (hasAmount(option?.distanceKm)) {
     return Number(Number(option.distanceKm).toFixed(1));
   }
-  const legDistances = (option?.legs || [])
-    .map((leg) => leg?.distanceKm)
-    .filter((value) => hasAmount(value))
-    .map((value) => Number(value));
-  if (!legDistances.length) return null;
-  const total = legDistances.reduce((sum, km) => sum + km, 0);
-  return Number(total.toFixed(1));
+  const legs = Array.isArray(option?.legs) ? option.legs : [];
+  const total = legs.reduce(
+    (sum, leg) => (hasAmount(leg?.distanceKm) ? sum + Number(leg.distanceKm) : sum),
+    0
+  );
+  return total > 0 ? Number(total.toFixed(1)) : null;
 }
 
 function formatTransferLabel(transferCount) {
   const count = Number(transferCount) || 0;
-  if (count === 0) return 'Direct journey';
+  if (count === 0) return 'Direct';
   return `${count} transfer${count === 1 ? '' : 's'}`;
 }
 
@@ -164,33 +171,15 @@ function IconForMode({ mode }) {
 
 function optionPrice(option, distanceKm) {
   if (option.mode === 'walking') {
-    return { label: 'Free', hint: '', isUnavailable: false };
-  }
-  if (hasAmount(option.fareRangeMinINR) && hasAmount(option.fareRangeMaxINR)) {
-    const range = option.fareRangeMinINR === option.fareRangeMaxINR
-      ? formatCurrency(option.fareRangeMinINR)
-      : `${formatCurrency(option.fareRangeMinINR)} – ${formatCurrency(option.fareRangeMaxINR)}`;
     return {
-      label: `${range} / person`,
-      hint: option.fareStatus === 'estimated'
-        ? 'Estimated fare range based on route distance and travel time. Please check the price before travelling.'
-        : '',
+      label: 'Free',
+      badge: 'Actual',
+      badgeClass: 'bg-emerald-50 text-emerald-700',
+      hint: '',
       isUnavailable: false,
     };
   }
-  if (hasAmount(option.farePerPersonINR)) {
-    const hint = option.fareStatus === 'estimated'
-      ? 'Estimated fare based on route distance and travel time. Please check the price before travelling.'
-      : option.fareStatus === 'live_quote'
-      ? 'Current ticket quote — prices may change before booking.'
-      : '';
-    return { label: `${formatCurrency(option.farePerPersonINR)} / person`, hint, isUnavailable: false };
-  }
-  if (hasAmount(option.flightFarePerPersonINR)) {
-    return {
-      label: `${formatCurrency(option.flightFarePerPersonINR)} / person`,
-      hint: 'Includes the flight ticket only — airport transfer fares are unavailable, and prices may change before booking.',
-      isUnavailable: true,
+  if (hasAmount(option.fareRangeMinINR) && hasAmount(option.fareRangeMaxINR)) {
     const range =
       option.fareRangeMinINR === option.fareRangeMaxINR
         ? formatCurrency(option.fareRangeMinINR)
@@ -199,6 +188,11 @@ function optionPrice(option, distanceKm) {
       label: `${range} / person`,
       badge: option.fareStatus === 'estimated' ? 'Estimated' : 'Provider',
       badgeClass: 'bg-amber-50 text-amber-700',
+      hint:
+        option.fareStatus === 'estimated'
+          ? 'Estimated fare range based on route distance and travel time. Please confirm before travelling.'
+          : '',
+      isUnavailable: false,
     };
   }
   if (hasAmount(option.farePerPersonINR)) {
@@ -212,43 +206,49 @@ function optionPrice(option, distanceKm) {
         : isActual
         ? 'bg-emerald-50 text-emerald-700'
         : 'bg-sky-50 text-sky-700',
+      hint: isEst
+        ? option.vehicleCostDetails?.assumptionsNote ||
+          'Estimated fare based on road distance and fuel configuration.'
+        : '',
+      isUnavailable: false,
+    };
+  }
+  if (hasAmount(option.flightFarePerPersonINR)) {
+    return {
+      label: `${formatCurrency(option.flightFarePerPersonINR)} / person`,
+      badge: 'Partial fare',
+      badgeClass: 'bg-sky-50 text-sky-700',
+      hint: 'Includes the main ticket only — local transfer fares are unavailable.',
+      isUnavailable: true,
     };
   }
   if (hasAmount(option.fareAmount)) {
     return {
       label: `${formatSourceMoney(option.fareAmount, option.fareCurrency)} / person`,
-      hint: option.fareStatus === 'partial'
-        ? 'Includes the flight ticket only — airport transfer fares are unavailable.'
-        : 'Shown in the original currency because local currency conversion is currently unavailable.',
+      badge: option.fareStatus === 'partial' ? 'Partial fare' : 'Provider currency',
+      badgeClass: 'bg-sky-50 text-sky-700',
+      hint:
+        option.fareStatus === 'partial'
+          ? 'Covers the main ticket only; station transfer fares are not included.'
+          : 'Shown in the provider currency because INR conversion is unavailable.',
       isUnavailable: true,
     };
   }
 
   const durationText = formatDurationLong(option.durationMinutes);
-  let unavailableHint = "The fare estimate isn't available right now, so please check the price before travelling.";
+  let unavailableHint = "Ticket fare data isn't provided by this feed; please verify before booking.";
   if (distanceKm !== null && durationText) {
-    unavailableHint = `We found a route covering ${distanceKm} km, with an estimated travel time of ${durationText}. The fare estimate isn't available right now, so please check the price before travelling.`;
+    unavailableHint = `Route spans ${distanceKm} km (~${durationText}). Live ticket fare is unavailable from this provider.`;
   } else if (durationText) {
-    unavailableHint = `We found a route with an estimated travel time of ${durationText}. The fare estimate isn't available right now, so please check the price before travelling.`;
-  } else if (distanceKm !== null) {
-    unavailableHint = `We found a route covering ${distanceKm} km. The fare estimate isn't available right now, so please check the price before travelling.`;
+    unavailableHint = `Estimated travel time is ${durationText}. Live ticket fare is unavailable from this provider.`;
   }
 
-  return {
-    label: 'Fare estimate unavailable',
-    hint: unavailableHint,
-    isUnavailable: true,
-      badge: option.fareStatus === 'partial' ? 'Partial fare' : 'Provider currency',
-      badgeClass: 'bg-sky-50 text-sky-700',
-    };
-  }
-  if (option.mode === 'walking') {
-    return { label: 'Free', badge: 'Actual', badgeClass: 'bg-emerald-50 text-emerald-700' };
-  }
   return {
     label: 'Fare unavailable',
     badge: 'Unavailable',
     badgeClass: 'bg-slate-100 text-slate-600',
+    hint: unavailableHint,
+    isUnavailable: true,
   };
 }
 
@@ -264,78 +264,27 @@ function optionGroupPrice(option) {
   return 'Unavailable';
 }
 
-function optionBudgetCost(option) {
-  return option?.budgetImpactIncluded && hasAmount(option.farePerPersonINR)
-    ? Number(option.farePerPersonINR)
-    : 0;
-}
-
 function humanizeLegFare(leg, option) {
-  if (leg.source === 'Duffel flight offer') {
-    return 'Included in the flight fare shown above.';
-  }
-  if (hasAmount(leg.fareRangeMinINR) && hasAmount(leg.fareRangeMaxINR)) {
-    return `${formatCurrency(leg.fareRangeMinINR)}–${formatCurrency(leg.fareRangeMaxINR)} per person · estimated fare`;
-  }
   if (hasAmount(leg.farePerPersonINR)) {
-    return `${formatCurrency(leg.farePerPersonINR)} per person · ${leg.fareStatus === 'estimated' ? 'estimated fare' : 'ticket quote'}`;
+    return `${formatCurrency(leg.farePerPersonINR)}/p · ${leg.fareStatus === 'estimated' ? 'estimated' : 'ticket quote'}`;
   }
-  if (option.mode === 'walking' || String(leg.mode).toLowerCase() === 'walking') {
+  if (option.mode === 'walking' || String(leg.mode).toLowerCase().includes('walking')) {
     return 'Free · walking segment';
   }
-  return "Your travel fare isn't available right now. Please check the price before starting your journey.";
-}
-
-function humanizeExpandedFareNote(option) {
-  if (option.mode === 'walking') return '';
-  if (option.fareStatus === 'partial') {
-    return 'The displayed fare covers the flight ticket only. Local airport transfer costs are not included, and ticket prices may change before booking.';
-  }
-  if (option.fareStatus === 'estimated') {
-    return 'Fare ranges are approximate planning guides based on route distance and travel time. Please confirm live prices before travelling.';
-  }
-  if (option.fareStatus === 'unavailable') {
-    return 'Route distance and travel time are provided for planning, while live fare pricing could not be retrieved for this option.';
-  }
-  if (String(option.fareSource || '').includes('converted to INR')) {
-    return 'Converted to INR using an approximate reference exchange rate.';
-  }
-  return '';
+  return leg.fareSource || 'Fare unavailable from provider feed.';
 }
 
 function humanizePlanNote(note) {
   const text = String(note || '').trim();
   if (!text) return '';
-  if (text.includes('DUFFEL_ACCESS_TOKEN') || text.includes('lookup failed')) return '';
-  if (text.includes('GOOGLE_MAPS_API_KEY')) {
-    return 'Public transit schedules are unavailable for this trip right now; road routes and map links are shown where available.';
+  if (text.includes('GOOGLE_MAPS_API_KEY') && !text.includes('RAILCORE')) {
+    return 'Google Routes toll/transit lookup is unconfigured; OSRM road routes and Reclaim City GTFS schedules remain active.';
   }
   if (text.includes('100 days')) {
-    return 'Public transit timetables are only available for dates within the next 100 days, so schedules for later dates may not appear yet.';
-  }
-  if (text.includes('International flights are disabled')) {
-    return 'Only domestic ground routes are currently shown for this trip.';
-  }
-  if (text.includes('adult passenger profiles')) {
-    return 'Flight quotes are checked using standard adult fares.';
-  }
-  if (text.includes('Wanderly AI fare ranges')) {
-    return 'Estimated fare ranges are approximate planning guides rather than live ticket prices.';
-  }
-  if (text.includes('Road distance and duration do not include')) {
-    return 'Road routes show distance and travel time only; fuel, tolls, and taxi fares may vary.';
-  }
-  if (text.includes('searchable IATA code')) {
-    return 'No nearby commercial airport was found for one of the locations on this route.';
+    return 'Some live transit timetables only return schedules within the next 100 days.';
   }
   if (text.includes('up to 9 passengers')) {
     return 'Online flight quotes support groups of up to 9 travelers at once.';
-  }
-  if (text.includes('No flight offers')) {
-    return 'No flights were found between nearby airports for your selected travel dates.';
-  }
-  if (text.includes('Configure a fare/routing source')) {
-    return "We couldn't find a suitable route for these locations. Try checking your addresses or using the map links above.";
   }
   return text;
 }
@@ -370,27 +319,10 @@ function qualityLabels(options, option) {
       const timeScore = maxTime === minTime ? 0 : (Number(entry.durationMinutes) - minTime) / (maxTime - minTime);
       return costScore * 0.6 + timeScore * 0.4;
     };
-    if (option === [...comparable].sort((a, b) => score(a) - score(b))[0]) labels.push('Recommended');
     const best = [...comparable].sort((a, b) => score(a) - score(b))[0];
     if (option === best) labels.push('Best Value');
   }
   return labels;
-}
-
-const BADGE_STYLES = {
-  Fastest: 'border border-amber-200/70 bg-amber-50 text-amber-700',
-  Cheapest: 'border border-sky-200/70 bg-sky-50 text-sky-700',
-  Recommended: 'border border-[#087E83]/20 bg-[#087E83]/10 text-[#087E83]',
-};
-
-function JourneyOption({ direction, option, options, selected, onSelect, selecting, budgetFits }) {
-function optionDistanceKm(option) {
-  const legs = Array.isArray(option?.legs) ? option.legs : [];
-  const total = legs.reduce(
-    (sum, leg) => (hasAmount(leg.distanceKm) ? sum + Number(leg.distanceKm) : sum),
-    0
-  );
-  return total > 0 ? Number(total.toFixed(1)) : null;
 }
 
 function RouteGeometryPreview({ points }) {
@@ -450,78 +382,9 @@ function JourneyOption({
   budgetFits,
 }) {
   const [expanded, setExpanded] = useState(false);
-  const distanceKm = optionDistanceKm(option);
-  const price = optionPrice(option, distanceKm);
-  const badges = qualityLabels(options, option);
-  const expandedNote = humanizeExpandedFareNote(option);
-
-  return (
-    <article className={`rounded-2xl border bg-white p-4 sm:p-5 transition ${selected ? 'border-[#087E83] ring-2 ring-[#087E83]/10 shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]">
-              <IconForMode mode={option.mode} />
-            </span>
-            <h4 className="font-semibold text-[#172B4D]">{option.modeLabel || option.mode}</h4>
-            {badges.map((badge) => (
-              <span key={badge} className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${BADGE_STYLES[badge] || 'bg-slate-100 text-slate-700'}`}>
-                {badge}
-              </span>
-            ))}
-            {selected && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/70 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                <Check className="h-3 w-3" /> Selected
-              </span>
-            )}
-          </div>
-
-          <p className="mt-3 break-words text-sm font-medium leading-snug text-[#42526E]">
-            {option.departurePoint} <ArrowRight className="mx-1 inline h-3.5 w-3.5 text-slate-400" /> {option.arrivalPoint}
-          </p>
-
-          {option.operator && (
-            <p className="mt-1 text-xs text-slate-500">{option.operator}</p>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500">
-            {distanceKm !== null && (
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#42526E]">
-                <Navigation className="h-3.5 w-3.5 text-[#087E83]" /> {distanceKm.toLocaleString()} km
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5">
-              <Clock3 className="h-3.5 w-3.5 text-slate-400" /> {formatDuration(option.durationMinutes)}
-            </span>
-            <span>{formatTransferLabel(option.transferCount)}</span>
-          </div>
-        </div>
-
-        <div className="sm:w-56 sm:shrink-0 sm:text-right">
-          <p className={`font-display font-bold text-[#172B4D] ${price.isUnavailable && !hasAmount(option.flightFarePerPersonINR) && !hasAmount(option.fareAmount) ? 'text-lg' : 'text-xl'}`}>
-            {price.label}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Group total: <strong className="text-[#42526E]">{optionGroupPrice(option)}</strong>
-          </p>
-          {budgetFits === true && (
-            <p className="mt-1 text-[11px] font-semibold text-emerald-700">Fits within your trip budget</p>
-          )}
-          {budgetFits === false && (
-            <p className="mt-1 text-[11px] font-semibold text-amber-700">Above your trip budget</p>
-          )}
-          {budgetFits === null && (
-            <p className="mt-1 text-[11px] font-medium text-slate-500">Budget fit unconfirmed</p>
-          )}
-
-          <div className="mt-3 flex flex-wrap gap-2 sm:justify-end">
-            <button
-              type="button"
-              onClick={() => setExpanded((open) => !open)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
-            >
-              {expanded ? 'Hide details' : 'Journey details'}
   const totalKm = optionDistanceKm(option);
+  const price = optionPrice(option, totalKm);
+  const badges = qualityLabels(options, option);
   const vc = option.vehicleCostDetails;
 
   return (
@@ -537,7 +400,7 @@ function JourneyOption({
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#087E83]/10 text-[#087E83]">
                 <IconForMode mode={option.mode} />
               </span>
-              <h4 className="text-sm font-bold text-[#172B4D] leading-snug">
+              <h4 className="text-sm font-bold leading-snug text-[#172B4D]">
                 {option.modeLabel || option.mode}
               </h4>
               {selected && (
@@ -570,7 +433,12 @@ function JourneyOption({
         {(badges.length > 0 || (option.highways && option.highways.length > 0)) && (
           <div className="flex flex-wrap items-center gap-1.5">
             {badges.map((badge) => (
-              <span key={badge} className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+              <span
+                key={badge}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  BADGE_STYLES[badge] || 'bg-amber-50 text-amber-700'
+                }`}
+              >
                 {badge}
               </span>
             ))}
@@ -591,12 +459,12 @@ function JourneyOption({
           <span className="inline-flex items-center gap-1">
             <Clock3 className="h-3 w-3 text-slate-400" /> {formatDuration(option.durationMinutes)}
           </span>
-          {totalKm !== null && <span>{totalKm} km</span>}
-          <span>
-            {option.transferCount === 0
-              ? 'Direct'
-              : `${option.transferCount} transfer${option.transferCount === 1 ? '' : 's'}`}
-          </span>
+          {totalKm !== null && (
+            <span className="inline-flex items-center gap-1">
+              <Navigation className="h-3 w-3 text-[#087E83]" /> {totalKm} km
+            </span>
+          )}
+          <span>{formatTransferLabel(option.transferCount)}</span>
           {budgetFits !== null && (
             <span className={`font-semibold ${budgetFits ? 'text-emerald-700' : 'text-rose-600'}`}>
               {budgetFits ? 'Fits budget' : 'Over budget'}
@@ -617,7 +485,7 @@ function JourneyOption({
               {option.lastUpdatedAt ? ` · ${formatTimestamp(option.lastUpdatedAt)}` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
@@ -637,9 +505,6 @@ function JourneyOption({
               type="button"
               disabled={selecting}
               onClick={() => onSelect(direction, option.id)}
-              className="rounded-lg bg-[#087E83] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#06696D] disabled:cursor-wait disabled:opacity-60"
-            >
-              {selecting ? 'Saving…' : selected ? 'Selected' : 'Select'}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                 selected
                   ? 'bg-[#087E83] text-white'
@@ -652,140 +517,20 @@ function JourneyOption({
         </div>
       </div>
 
-      {(price.hint || budgetFits === null) && (
-        <div className="mt-3.5 rounded-xl bg-slate-50/90 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
-          {price.hint && <p>{price.hint}</p>}
-          {budgetFits === null && (
-            <p className={price.hint ? 'mt-1 text-[11px] text-slate-500' : 'text-[11px] text-slate-500'}>
-              We couldn&apos;t confirm whether this journey fits your budget because the fare estimate is unavailable.
-            </p>
-          )}
-        </div>
-      )}
-
-      {expanded && (
-        <div className="mt-4 border-t border-slate-100 pt-4">
-          <ol className="space-y-3">
-            {(option.legs || []).map((leg, index) => (
-              <li key={`${option.id}-leg-${index}`} className="flex gap-3">
-                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                  <IconForMode mode={leg.mode} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-[#172B4D]">
-                      {leg.mode}{leg.operator ? ` · ${leg.operator}` : ''}
-                    </p>
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      {hasAmount(leg.distanceKm) && <span>{Number(leg.distanceKm).toLocaleString()} km</span>}
-                      {hasAmount(leg.distanceKm) && hasAmount(leg.durationMinutes) && <span>·</span>}
-                      {hasAmount(leg.durationMinutes) && <span>{formatDuration(leg.durationMinutes)}</span>}
-                    </div>
-                  </div>
-                  <p className="mt-0.5 break-words text-xs text-slate-500">
-                    {leg.departurePoint || 'Start'} <ArrowRight className="mx-1 inline h-3 w-3" /> {leg.arrivalPoint || 'Arrival'}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-500">{humanizeLegFare(leg, option)}</p>
-                  {(leg.departureAt || leg.arrivalAt) && (
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Schedule: {leg.departureAt || '—'} → {leg.arrivalAt || '—'}
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-
-          {expandedNote && (
-            <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
-              {expandedNote}
-            </p>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center gap-4">
-            {option.bookingUrl && (
-              <a
-                href={option.bookingUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#087E83] hover:underline"
-              >
-                Check route or fare <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
-            {option.sourceUrl && (
-              <a
-                href={option.sourceUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-slate-500 hover:underline"
-              >
-                {option.source ? `Source: ${option.source}` : 'Source'} <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-    </article>
-  );
-}
-
-function DirectionSection({ title, direction, options, selectedId, onSelect, selecting, cap, baseSpend, otherSelection }) {
-  const selectedOption = options.find((option) => option.id === selectedId);
-  const otherKnown = optionBudgetCost(otherSelection);
-  const budgetFit = (option) => {
-    if (option.mode === 'walking' && option.budgetImpactIncluded) return baseSpend + otherKnown <= cap;
-    if (!option.budgetImpactIncluded || !hasAmount(option.farePerPersonINR)) return null;
-    return baseSpend + otherKnown + optionBudgetCost(option) <= cap;
-  };
-  return (
-    <section className="min-w-0 space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087E83]">{direction === 'outbound' ? 'Getting there' : 'Return journey'}</p>
-          <h4 className="mt-1 break-words font-display text-base font-bold text-[#172B4D]">{title}</h4>
-        </div>
-        {options.length > 0 && <span className="text-xs text-slate-500">{options.length} route{options.length === 1 ? '' : 's'} found</span>}
-      </div>
-      {options.length ? options.map((option) => (
-        <JourneyOption
-          key={option.id}
-          direction={direction}
-          option={option}
-          options={options}
-          selected={option.id === selectedId}
-          onSelect={onSelect}
-          selecting={selecting === option.id}
-          budgetFits={budgetFit(option)}
-        />
-      )) : (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-5 text-sm text-slate-600">
-          <p>We couldn&apos;t find a suitable route for this journey. Try checking your locations or searching current travel options directly.</p>
-          <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
-            <a href={manualRouteLinks(title).maps} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#087E83] hover:underline">Check map routes <ExternalLink className="h-3 w-3" /></a>
-            <a href={manualRouteLinks(title).flights} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#087E83] hover:underline">Search flights <ExternalLink className="h-3 w-3" /></a>
-          </div>
-        </div>
-      )}
-      {selectedOption && !selectedOption.budgetImpactIncluded && (
-        <p className="flex gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          The fare estimate for this route isn&apos;t complete yet, so it hasn&apos;t been added to your trip total.
-        </p>
-      )}
-    </section>
       {expanded && (
         <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 text-xs text-slate-600">
-          <p className="text-[11px] leading-relaxed text-slate-600">{option.fareSource}</p>
+          {price.hint && <p className="text-[11px] leading-relaxed text-slate-600">{price.hint}</p>}
 
           {vc && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 space-y-1 text-[11px]">
-              <p className="font-bold text-[#172B4D] flex items-center gap-1.5">
+            <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 text-[11px]">
+              <p className="flex items-center gap-1.5 font-bold text-[#172B4D]">
                 <Fuel className="h-3.5 w-3.5 text-[#087E83]" /> Vehicle Cost Breakdown ({vc.passengers} sharing)
               </p>
               <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
                 <span>Fuel required ({vc.fuelLabel}):</span>
-                <span className="text-right font-semibold text-[#172B4D]">{vc.fuelRequired} {vc.fuelUnit}</span>
+                <span className="text-right font-semibold text-[#172B4D]">
+                  {vc.fuelRequired} {vc.fuelUnit}
+                </span>
                 <span>Fuel cost (@ ₹{vc.fuelPriceINR}/{vc.fuelUnit}):</span>
                 <span className="text-right font-semibold text-[#172B4D]">{formatCurrency(vc.fuelCostINR)}</span>
                 <span>Toll charges:</span>
@@ -797,7 +542,9 @@ function DirectionSection({ title, direction, options, selectedId, onSelect, sel
                 {vc.otherCostsINR > 0 && (
                   <>
                     <span>Other travel costs:</span>
-                    <span className="text-right font-semibold text-[#172B4D]">{formatCurrency(vc.otherCostsINR)}</span>
+                    <span className="text-right font-semibold text-[#172B4D]">
+                      {formatCurrency(vc.otherCostsINR)}
+                    </span>
                   </>
                 )}
                 <span className="border-t border-slate-200 pt-1 font-bold text-[#172B4D]">Total vehicle cost:</span>
@@ -829,7 +576,7 @@ function DirectionSection({ title, direction, options, selectedId, onSelect, sel
                         {leg.departureAt || '--:--'} – {leg.arrivalAt || '--:--'}
                       </p>
                     )}
-                    {leg.fareSource && <p className="text-[10px] text-slate-500">{leg.fareSource}</p>}
+                    <p className="text-[10px] text-slate-500">{humanizeLegFare(leg, option)}</p>
                   </div>
                   <div className="shrink-0 text-right text-[11px] text-slate-600">
                     <p>{formatDuration(leg.durationMinutes)}</p>
@@ -842,16 +589,28 @@ function DirectionSection({ title, direction, options, selectedId, onSelect, sel
 
           <RouteGeometryPreview points={option.routeGeometry} />
 
-          {option.bookingUrl && (
-            <a
-              href={option.bookingUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-[#087E83] hover:underline"
-            >
-              Open provider / map <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
+          <div className="flex flex-wrap items-center gap-4">
+            {option.bookingUrl && (
+              <a
+                href={option.bookingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[#087E83] hover:underline"
+              >
+                Open provider / map <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+            {option.sourceUrl && (
+              <a
+                href={option.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-slate-500 hover:underline"
+              >
+                Source <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
         </div>
       )}
     </article>
@@ -899,26 +658,9 @@ export default function TransportationPlanner({ trip }) {
     if (!trip.id || !trip.itinerary?.length || !trip.startingLocation?.trim()) return;
     setLoading(true);
     setError('');
-    tripService.searchTransportation(trip.id)
-      .then((result) => {
-        if (!active) return;
-        setPlan(result.transportationPlan);
-        if (result.trip) updateTrip(trip.id, result.trip);
-      })
-      .catch((requestError) => { if (active) setError(requestError.message || 'Unable to find transportation routes right now.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [trip.id, routeKey]);
-
-  const runSearch = async (refresh = false) => {
-    setError('');
-    if (refresh) setRefreshing(true);
-    else setLoading(true);
     try {
       const result = await tripService.searchTransportation(trip.id, { refresh });
       if (result.trip) updateTrip(trip.id, result.trip);
-    } catch (requestError) {
-      setError(requestError.message || 'Unable to find transportation routes right now.');
       else if (result.transportationPlan) updateTrip(trip.id, { transportationPlan: result.transportationPlan });
     } catch (err) {
       setError(err.message || 'Unable to load transportation options.');
@@ -939,8 +681,6 @@ export default function TransportationPlanner({ trip }) {
     try {
       const result = await tripService.selectTransportationOption(trip.id, direction, optionId);
       if (result.trip) updateTrip(trip.id, result.trip);
-    } catch (requestError) {
-      setError(requestError.message || 'Unable to save your route selection.');
       else if (result.transportationPlan) updateTrip(trip.id, { transportationPlan: result.transportationPlan });
     } catch (err) {
       setError(err.message || 'Unable to save selected transportation option.');
@@ -984,14 +724,6 @@ export default function TransportationPlanner({ trip }) {
 
   if (!trip.startingLocation?.trim()) {
     return (
-      <section className="rounded-3xl border border-slate-100 bg-slate-50 p-5 shadow-soft">
-        <div className="flex items-center gap-3 text-[#172B4D]">
-          <Loader2 className="h-5 w-5 animate-spin text-[#087E83]" />
-          <div>
-            <h3 className="font-display text-lg font-bold">How to Get There</h3>
-            <p className="text-xs text-slate-500">Finding the best travel routes to your first stop and back…</p>
-          </div>
-        </div>
       <section className="rounded-3xl border border-amber-200 bg-amber-50/70 p-5 shadow-soft">
         <div className="flex items-start gap-3">
           <MapPinned className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
@@ -1044,50 +776,15 @@ export default function TransportationPlanner({ trip }) {
     car: activeOptions.filter((o) => o.mode === 'car' || o.mode === 'taxi').length,
   };
 
+  const friendlyNotes = [...new Set((plan?.notes || []).map(humanizePlanNote).filter(Boolean))].slice(0, 4);
+
   const manualLinks = manualRouteLinks(
     activeDirection === 'outbound' ? plan?.origin || trip.startingLocation : plan?.destination || trip.destination,
     activeDirection === 'outbound' ? plan?.destination || trip.destination : plan?.origin || trip.startingLocation
   );
-  const allOptions = [...outboundOptions, ...returnOptions];
-  const affordableAlternatives = allOptions.filter((option) => option.budgetImpactIncluded && baseSpend + optionBudgetCost(option) <= cap);
-  const friendlyNotes = [...new Set((plan?.notes || []).map(humanizePlanNote).filter(Boolean))].slice(0, 4);
-
-  const directionFareDisplay = (selectedOption, summaryAmount) => {
-    if (!selectedOption) return 'Not selected';
-    if (selectedOption.mode === 'walking') return 'Free';
-    if (hasAmount(summaryAmount)) return formatCurrency(summaryAmount);
-    return 'Fare unavailable';
-  };
 
   return (
-    <section className="space-y-5 rounded-3xl border border-slate-100 bg-slate-50 p-4 shadow-soft sm:p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[#087E83]">
-            <MapPinned className="h-5 w-5 shrink-0" />
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em]">Travel routes &amp; fares</p>
-          </div>
-          <h3 className="mt-1 font-display text-xl font-bold text-[#172B4D]">How to Get There</h3>
-          <p className="mt-1 flex flex-wrap items-center gap-1 break-words text-sm text-slate-600">
-            <span>{plan?.origin || trip.startingLocation}</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-            <span>{plan?.firstLocation || trip.destination}</span>
-          </p>
-          <p className="mt-1 break-words text-xs text-slate-500">
-            Return: {plan?.lastLocation || trip.destination} to {plan?.origin || trip.startingLocation} · {plan?.travelerCount || trip.members?.length || 1} accepted traveler{(plan?.travelerCount || trip.members?.length || 1) === 1 ? '' : 's'}
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={refreshing || loading}
-          onClick={() => runSearch(true)}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-[#087E83]/40 hover:text-[#087E83] disabled:opacity-60"
-        >
-          {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-          Refresh routes
-
-  return (
-    <section className="space-y-4 rounded-3xl border border-slate-100 bg-white p-4 sm:p-5 shadow-soft">
+    <section className="space-y-4 rounded-3xl border border-slate-100 bg-white p-4 shadow-soft sm:p-5">
       {/* Panel Header */}
       <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div className="min-w-0">
@@ -1120,94 +817,14 @@ export default function TransportationPlanner({ trip }) {
         <div className="rounded-2xl border border-slate-200 bg-slate-50/75 px-3 py-2 text-[11px] text-slate-600">
           <span className="font-semibold text-[#172B4D]">Matched rail hubs: </span>
           {[...(plan.nearbyStations.origin || []).slice(0, 1), ...(plan.nearbyStations.destination || []).slice(0, 1)]
-            .map((st) => `${st.name} (${st.code}${hasAmount(st.distanceKm) ? `, ${st.distanceKm} km` : ''})`)
+            .map((st) => `${st.name}${st.code ? ` (${st.code}` : ' ('}${hasAmount(st.distanceKm) ? `${st.code ? ', ' : ''}${st.distanceKm} km` : ''})`)
             .join(' → ')}
         </div>
       )}
 
-      {friendlyNotes.length > 0 && (
-        <div className="space-y-1.5 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-          {friendlyNotes.map((note, index) => (
-            <p key={`${index}-${note}`} className="flex gap-2 text-[11px] leading-relaxed text-slate-600">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-              {note}
-            </p>
-          ))}
-        </div>
-      )}
-
-      <div className="rounded-2xl border border-[#087E83]/15 bg-white p-4 sm:p-5">
-        <div className="flex items-center gap-2">
-          <Wallet className="h-4 w-4 text-[#087E83]" />
-          <h4 className="font-display font-bold text-[#172B4D]">Trip budget per person</h4>
-        </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Starting point → first stop</p>
-            <p className="mt-1 font-display text-base font-bold text-[#172B4D]">
-              {directionFareDisplay(selectedOutbound, budgetSummary.outboundJourneyPerPersonINR)}
-            </p>
-          </div>
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Local transport</p>
-            <p className="mt-1 font-display text-base font-bold text-[#172B4D]">{formatCurrency(localTransport)}</p>
-          </div>
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Return journey</p>
-            <p className="mt-1 font-display text-base font-bold text-[#172B4D]">
-              {directionFareDisplay(selectedReturn, budgetSummary.returnJourneyPerPersonINR)}
-            </p>
-          </div>
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Total budget</p>
-            <p className="mt-1 font-display text-lg font-bold text-[#172B4D]">{formatCurrency(cap)}</p>
-          </div>
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Est. trip / transport</p>
-            <p className="mt-1 font-display text-base font-bold text-[#087E83]">{formatCurrency(total)}</p>
-            <p className="text-[10px] text-slate-400">Transport {formatCurrency(transportTotal)} / person</p>
-            <p className={`text-[10px] font-semibold ${remaining < 0 ? 'text-rose-700' : 'text-slate-400'}`}>
-              {remaining < 0 ? `Over budget by ${formatCurrency(Math.abs(remaining))}` : `Remaining ${formatCurrency(Math.max(0, remaining))}`}
-            </p>
-          </div>
-        </div>
-
-        {hasSelectedIncomplete && (
-          <p className="mt-3 flex gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-            At least one selected route has an unavailable or incomplete fare, so it isn&apos;t included in the estimated total above. Your actual remaining budget may be lower.
-          </p>
-        )}
-
-        {budgetSummary.legacyTransportUnpacked && (
-          <p className="mt-3 flex gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
-            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-            This saved itinerary combines local and round-trip transport into one estimate, so that older figure is excluded here to avoid counting your route twice.
-          </p>
-        )}
-
-        {remaining < 0 && (
-          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs leading-relaxed text-amber-900">
-            <p className="font-semibold">Your selected routes put the trip over your per-person budget by {formatCurrency(Math.abs(remaining))}.</p>
-            {affordableAlternatives.length
-              ? <p className="mt-1">Compare the options marked &ldquo;Fits within your trip budget&rdquo; to find a lower-cost route.</p>
-              : <p className="mt-1">None of the routes with complete fares currently fit within this budget. You can choose another option or adjust your trip budget.</p>}
-          </div>
-        )}
-
-        {!selectedOutbound && !selectedReturn && (
-          <p className="mt-3 text-[11px] text-slate-500">
-            Select an outbound and return route to include available fares in your budget summary. Routes without fare estimates are never counted as ₹0.
-          </p>
-        )}
-      </div>
-
-      <p className="text-[10px] leading-relaxed text-slate-400">
-        Ticket prices can change before booking. Road routes show estimated distance and travel time, and fares are only included when a verified or estimated price is available. You can select the routes that fit your plans best.
-      </p>
       {/* Clean Selected-Only Budget Summary */}
       {isReady && budget && (
-        <div className="rounded-2xl border border-[#087E83]/20 bg-[#F4FBFB] p-3.5 space-y-2 text-xs">
+        <div className="space-y-2 rounded-2xl border border-[#087E83]/20 bg-[#F4FBFB] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-bold text-[#172B4D]">
               <Wallet className="h-3.5 w-3.5 text-[#087E83]" /> Selected Transport &amp; Trip Budget
@@ -1269,12 +886,12 @@ export default function TransportationPlanner({ trip }) {
         </div>
       )}
 
-      {!loading && plan?.notes?.length > 0 && (
+      {!loading && friendlyNotes.length > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50/75 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-900">
           <div className="flex items-start gap-2">
             <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <div className="space-y-0.5">
-              {plan.notes.map((note) => (
+              {friendlyNotes.map((note) => (
                 <p key={note}>{note}</p>
               ))}
             </div>
@@ -1348,10 +965,10 @@ export default function TransportationPlanner({ trip }) {
       {showVehicleCalc && (
         <form
           onSubmit={handleApplyVehicleSettings}
-          className="rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 space-y-2.5 text-xs"
+          className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs"
         >
           <div className="flex items-center justify-between">
-            <span className="font-bold text-[#172B4D] flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 font-bold text-[#172B4D]">
               <Fuel className="h-3.5 w-3.5 text-[#087E83]" /> Private Vehicle Calculator
             </span>
             <span className="text-[10px] text-slate-500">Shared per passenger</span>
@@ -1448,7 +1065,7 @@ export default function TransportationPlanner({ trip }) {
       ) : (
         <div className="space-y-2.5">
           {filteredOptions.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600 space-y-2">
+            <div className="space-y-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
               <p className="font-semibold text-[#172B4D]">
                 {modeFilter === 'train'
                   ? 'No direct or nearby train schedules returned for this route.'

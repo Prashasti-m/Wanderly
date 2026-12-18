@@ -461,7 +461,6 @@ async function verifyGeminiConfiguration() {
   };
 }
 
-async function requestGeminiOnce(prompt, model, apiKey, signal) {
 async function requestGeminiOnce(prompt, model, apiKey, signal, schema = responseSchema()) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
@@ -571,7 +570,7 @@ async function requestGemini(prompt, { signal, schema } = {}) {
         throw cancelled;
       }
       try {
-        const result = await requestGeminiOnce(prompt, model, apiKey, signal);
+        const result = await requestGeminiOnce(prompt, model, apiKey, signal, schema);
         if (modelIndex > 0) {
           console.info(`[Itinerary generation] Succeeded with fallback Gemini model ${model}.`);
         }
@@ -596,13 +595,6 @@ async function requestGemini(prompt, { signal, schema } = {}) {
     }
     if (modelIndex < models.length - 1) {
       console.warn(`[Itinerary generation] Model ${model} failed (${lastError?.statusCode || 'ERROR'}); trying fallback model ${models[modelIndex + 1]}.`);
-    try {
-      return await requestGeminiOnce(prompt, model, apiKey, signal, schema);
-    } catch (error) {
-      lastError = error;
-      if (signal?.aborted || !error.retryable || attempt >= maxRetries) throw error;
-      const delayMs = Number.isFinite(error.retryAfterMs) ? error.retryAfterMs : 800 * (attempt + 1);
-      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
   throw lastError;
@@ -709,8 +701,6 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     const expectedDate = isoDateAt(trip.startDate, index);
     if (!plannedDay || typeof plannedDay !== 'object' || Array.isArray(plannedDay) ||
         plannedDay.dayNumber !== dayNumber || plannedDay.date !== expectedDate ||
-        !Array.isArray(plannedDay.activities) || plannedDay.activities.length !== 3 ||
-        plannedDay.dayNumber !== index + 1 || plannedDay.date !== expectedDate ||
         !Array.isArray(plannedDay.activities) || plannedDay.activities.length < 1 || plannedDay.activities.length > 3 ||
         (enforceUniqueAcrossTrip && plannedDay.activities.length !== 3) ||
         !Array.isArray(plannedDay.foodRecommendations) || plannedDay.foodRecommendations.length < 1 ||
@@ -788,13 +778,11 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       dayActivitiesCost += cost;
       dayAttractions.push({ source: activity, place, cost, parsedHours });
     }
-    if (activitySlots.size !== 3) {
+    if (enforceUniqueAcrossTrip && activitySlots.size !== 3) {
       throw new ItineraryValidationError(
         `Gemini omitted a time slot on day ${dayNumber}. No changes were saved.`,
         { reason: 'omitted_time_slot', dayNumber }
       );
-    if (enforceUniqueAcrossTrip && activitySlots.size !== 3) {
-      throw new ItineraryError(`Gemini omitted a time slot on day ${index + 1}. No changes were saved.`, 502);
     }
     const dayFoodIds = new Set();
     const foodRecommendations = plannedDay.foodRecommendations.map((item) => {

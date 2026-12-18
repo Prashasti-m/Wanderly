@@ -102,14 +102,6 @@ export function TripProvider({ children }) {
     return newTrip;
   };
 
-  const fetchTripById = useCallback(async (tripId) => {
-    const trip = await tripService.getTripById(tripId);
-    if (trip) {
-      setTrips((prev) => {
-        const existing = prev.find((t) => t.id === trip.id);
-        if (!existing) return [trip, ...prev];
-        if (JSON.stringify(existing) === JSON.stringify(trip)) return prev;
-        return prev.map((t) => (t.id === trip.id ? trip : t));
   const fetchTripById = useCallback((tripId) => {
     const currentFetch = tripFetches.current.get(tripId);
     if (currentFetch) return currentFetch;
@@ -118,8 +110,10 @@ export function TripProvider({ children }) {
       .then((trip) => {
         if (trip) {
           setTrips((prev) => {
-            const exists = prev.some((item) => item.id === trip.id);
-            return exists ? prev.map((item) => (item.id === trip.id ? trip : item)) : [trip, ...prev];
+            const existing = prev.find((item) => item.id === trip.id);
+            if (!existing) return [trip, ...prev];
+            if (JSON.stringify(existing) === JSON.stringify(trip)) return prev;
+            return prev.map((item) => (item.id === trip.id ? trip : item));
           });
         }
         return trip;
