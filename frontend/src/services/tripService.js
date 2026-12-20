@@ -151,6 +151,11 @@ export const tripService = {
     };
   },
 
+  async retryTripGeneration(tripId) {
+    const data = await request(`/trips/${tripId}/generation/retry`, { method: 'POST' });
+    return data.trip;
+  },
+
   async createTripDraft(formData) {
     const data = await request('/trips/drafts', {
       method: 'POST',

@@ -466,6 +466,20 @@ const tripSchema = new mongoose.Schema(
       default: 'Planning',
     },
     draftExpiresAt: { type: Date, default: null },
+    // Stable id sent by the client for one-shot creation; prevents duplicate inserts on retry/refresh.
+    clientRequestId: { type: String, default: undefined },
+    invitationsDispatchedAt: { type: Date, default: null },
+    // Background AI itinerary generation state; the frontend polls this after refresh.
+    generation: {
+      status: { type: String, enum: ['idle', 'pending', 'running', 'succeeded', 'failed'], default: 'idle' },
+      mode: { type: String, default: 'preliminary' },
+      attempts: { type: Number, default: 0 },
+      startedAt: { type: Date, default: null },
+      finishedAt: { type: Date, default: null },
+      error: { type: String, default: '' },
+      errorCode: { type: String, default: '' },
+      budgetRecommendation: { type: mongoose.Schema.Types.Mixed, default: null },
+    },
     // Legacy group-level values remain readable for trips created before member preferences.
     budgetPerPerson: {
       type: Number,
@@ -557,5 +571,9 @@ const tripSchema = new mongoose.Schema(
 );
 
 tripSchema.index({ draftExpiresAt: 1 }, { expireAfterSeconds: 0 });
+tripSchema.index(
+  { createdBy: 1, clientRequestId: 1 },
+  { unique: true, partialFilterExpression: { clientRequestId: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('Trip', tripSchema);

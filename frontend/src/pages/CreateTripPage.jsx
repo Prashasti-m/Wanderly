@@ -93,9 +93,9 @@ export default function CreateTripPage() {
     tripService.getTripById(initialDraftId)
       .then((trip) => {
         if (cancelled) return;
-        if (trip.status !== 'Draft') {
+        if (trip.status !== 'Draft' || ['pending', 'running', 'failed'].includes(trip.generation?.status)) {
           sessionStorage.removeItem(draftStorageKey);
-          showToast('Your trip draft was already finalized.');
+          showToast('Your trip was already submitted. Opening it now.');
           navigate(`/trips/${trip.id}`, { replace: true });
           return;
         }
@@ -359,7 +359,7 @@ export default function CreateTripPage() {
     setStepError('');
     setBudgetRecommendation(null);
     setHasGenerationFailed(false);
-    setGenerationStatus('Researching verified local places, generating your itinerary, and checking the total per-person budget. This can take a couple of minutes.');
+    setGenerationStatus('Saving your trip. Your itinerary is generated in the background, so you can safely leave or refresh this page.');
     setIsSubmitting(true);
     try {
       const activeDraftId = draftTripId || await ensureDraftTrip(tripFormData);
@@ -370,7 +370,11 @@ export default function CreateTripPage() {
       );
       if (requestId !== submissionIdRef.current || controller.signal.aborted) return;
       sessionStorage.removeItem(draftStorageKey);
-      showToast(`"${created.name}" created and saved!`);
+      showToast(
+        created.generation && ['pending', 'running'].includes(created.generation.status)
+          ? `"${created.name}" saved! Your itinerary is being generated.`
+          : `"${created.name}" created and saved!`
+      );
       if (created.invitationWarnings?.length) {
         showToast(created.invitationWarnings[0], 'error');
       }

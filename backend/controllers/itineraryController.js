@@ -51,6 +51,9 @@ async function generateItinerary(req, res, next) {
     if (trip.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Only the trip creator can generate an itinerary.' });
     }
+    if (['pending', 'running'].includes(trip.generation?.status)) {
+      return res.status(409).json({ message: 'Itinerary generation is already in progress for this trip. Please wait for it to finish.' });
+    }
     const mode = req.body?.mode === 'preliminary' ? 'preliminary' : 'group';
     if (mode === 'group' && !req.body?.expectedReview) {
       return res.status(409).json({ message: 'Review current accepted-member preferences before regenerating this itinerary.' });

@@ -16,6 +16,7 @@ import {
   CheckSquare,
   Trash2,
   RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import AppLayout from '../layouts/AppLayout';
 import SmartImage from '../components/SmartImage';
@@ -61,6 +62,7 @@ export default function TripDetailsPage() {
     deleteTrip,
     updateTripDetails,
     markTripNotificationsRead,
+    retryTripGeneration,
   } = useTrips();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('overview');
@@ -69,6 +71,7 @@ export default function TripDetailsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [replanTrigger, setReplanTrigger] = useState(0);
   const [markingRead, setMarkingRead] = useState(false);
+  const [retryingGeneration, setRetryingGeneration] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [invitationLoad, setInvitationLoad] = useState({ tripId: '', status: 'loading' });
@@ -198,6 +201,23 @@ export default function TripDetailsPage() {
       showToast('Trip details updated and saved!');
     }
     return result;
+  };
+
+  const generationStatus = trip.generation?.status;
+  const isGenerating = generationStatus === 'pending' || generationStatus === 'running';
+  const generationFailed = generationStatus === 'failed' && !(trip.itinerary?.length > 0);
+  const budgetRecommendation = trip.generation?.budgetRecommendation || null;
+
+  const handleRetryGeneration = async () => {
+    setRetryingGeneration(true);
+    try {
+      await retryTripGeneration(trip.id);
+      showToast('Retrying itinerary generation…', 'info');
+    } catch (error) {
+      showToast(error.message || 'Unable to retry itinerary generation.', 'error');
+    } finally {
+      setRetryingGeneration(false);
+    }
   };
 
   const handleMarkNotificationsRead = async () => {
@@ -343,6 +363,45 @@ export default function TripDetailsPage() {
             })}
           </div>
         </div>
+
+        {isGenerating && (
+          <div role="status" aria-live="polite" className="flex items-start gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4">
+            <div className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+            <div>
+              <p className="text-sm font-bold text-[#172B4D]">Building your itinerary…</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#42526E]">
+                Your trip is saved. Wanderly is researching verified places in the background. You can safely refresh or leave this page; this workspace updates automatically.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {generationFailed && (
+          <div role="alert" className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-amber-950">Itinerary generation didn’t finish</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-amber-900">
+                  {trip.generation?.error || 'The itinerary could not be generated.'} Your trip is saved and nothing was lost.
+                </p>
+                {budgetRecommendation?.recommendedBudgetINR > 0 && (
+                  <p className="mt-1 text-xs leading-relaxed text-amber-900">
+                    Estimated minimum: {formatCurrency(budgetRecommendation.estimatedMinimumRequiredBudgetINR)} per person. Recommended budget: {formatCurrency(budgetRecommendation.recommendedBudgetINR)}.
+                    {isOrganizer ? ' Use Edit Trip to raise the budget, then retry.' : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+            {isOrganizer && (
+              <div className="flex justify-end">
+                <Button size="sm" onClick={handleRetryGeneration} disabled={retryingGeneration}>
+                  {retryingGeneration ? 'Retrying…' : 'Retry itinerary generation'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
 
         {unreadNotifications.length > 0 && (
           <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4 sm:flex-row sm:items-center sm:justify-between">

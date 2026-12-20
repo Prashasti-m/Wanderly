@@ -127,6 +127,21 @@ export function TripProvider({ children }) {
     return tripFetch;
   }, []);
 
+  // While any trip is still generating its itinerary in the background, keep refreshing it.
+  // The state lives in MongoDB, so this also resumes correctly after a browser refresh.
+  const generatingTripIds = trips
+    .filter((trip) => ['pending', 'running'].includes(trip.generation?.status))
+    .map((trip) => trip.id)
+    .join(',');
+  useEffect(() => {
+    if (!generatingTripIds) return undefined;
+    const ids = generatingTripIds.split(',');
+    const intervalId = setInterval(() => {
+      ids.forEach((id) => fetchTripById(id).catch(() => {}));
+    }, 4000);
+    return () => clearInterval(intervalId);
+  }, [generatingTripIds, fetchTripById]);
+
   const getTripById = (tripId) => trips.find((t) => t.id === tripId) || null;
 
   const updateTrip = (tripId, updater) => {
@@ -157,6 +172,14 @@ export function TripProvider({ children }) {
     if (invite) {
       prependActivity('declined invitation for', invite.tripName, invite.tripName, 'invite');
     }
+  };
+
+  const retryTripGeneration = async (tripId) => {
+    const updatedTrip = await tripService.retryTripGeneration(tripId);
+    setTrips((previous) => previous.map((item) => (
+      item.id === tripId ? { ...item, ...updatedTrip, invitations: item.invitations || [] } : item
+    )));
+    return updatedTrip;
   };
 
   const refreshTrip = async (tripId) => {
@@ -405,6 +428,7 @@ export function TripProvider({ children }) {
         invitations,
         activities,
         createTrip,
+        retryTripGeneration,
         fetchTripById,
         getTripById,
         updateTrip,
