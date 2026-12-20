@@ -102,16 +102,45 @@ export function TripProvider({ children }) {
     return newTrip;
   };
 
-  const fetchTripById = useCallback(async (tripId) => {
-    const trip = await tripService.getTripById(tripId);
-    if (trip) {
-      setTrips((prev) => {
-        const exists = prev.some((t) => t.id === trip.id);
-        return exists ? prev.map((t) => (t.id === trip.id ? trip : t)) : [trip, ...prev];
+  const fetchTripById = useCallback((tripId) => {
+    const currentFetch = tripFetches.current.get(tripId);
+    if (currentFetch) return currentFetch;
+
+    const tripFetch = tripService.getTripById(tripId)
+      .then((trip) => {
+        if (trip) {
+          setTrips((prev) => {
+            const existing = prev.find((item) => item.id === trip.id);
+            if (!existing) return [trip, ...prev];
+            if (JSON.stringify(existing) === JSON.stringify(trip)) return prev;
+            return prev.map((item) => (item.id === trip.id ? trip : item));
+          });
+        }
+        return trip;
+      })
+      .finally(() => {
+        if (tripFetches.current.get(tripId) === tripFetch) {
+          tripFetches.current.delete(tripId);
+        }
       });
-    }
-    return trip;
+    tripFetches.current.set(tripId, tripFetch);
+    return tripFetch;
   }, []);
+
+  // While any trip is still generating its itinerary in the background, keep refreshing it.
+  // The state lives in MongoDB, so this also resumes correctly after a browser refresh.
+  const generatingTripIds = trips
+    .filter((trip) => ['pending', 'running'].includes(trip.generation?.status))
+    .map((trip) => trip.id)
+    .join(',');
+  useEffect(() => {
+    if (!generatingTripIds) return undefined;
+    const ids = generatingTripIds.split(',');
+    const intervalId = setInterval(() => {
+      ids.forEach((id) => fetchTripById(id).catch(() => {}));
+    }, 4000);
+    return () => clearInterval(intervalId);
+  }, [generatingTripIds, fetchTripById]);
 
   const getTripById = (tripId) => trips.find((t) => t.id === tripId) || null;
 
@@ -143,6 +172,14 @@ export function TripProvider({ children }) {
     if (invite) {
       prependActivity('declined invitation for', invite.tripName, invite.tripName, 'invite');
     }
+  };
+
+  const retryTripGeneration = async (tripId) => {
+    const updatedTrip = await tripService.retryTripGeneration(tripId);
+    setTrips((previous) => previous.map((item) => (
+      item.id === tripId ? { ...item, ...updatedTrip, invitations: item.invitations || [] } : item
+    )));
+    return updatedTrip;
   };
 
   const refreshTrip = async (tripId) => {
@@ -289,6 +326,23 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
+  const analyzeWeatherImpact = async (tripId, options = {}) => {
+    return tripService.analyzeWeatherImpact(tripId, options);
+  };
+
+  const replanItinerary = async (tripId, options = {}) => {
+    return tripService.replanItinerary(tripId, options);
+  };
+
+  const applyItineraryReplan = async (tripId, acceptedChanges) => {
+    const data = await tripService.applyItineraryReplan(tripId, acceptedChanges);
+    if (data?.trip) {
+      mergeTripPreservingInvites(tripId, data.trip);
+      prependActivity('replanned weather-affected activities for', data.trip.destination, data.trip.name, 'itinerary');
+    }
+    return data;
+  };
+
   const mergeTripPreservingInvites = (tripId, updatedTrip) => {
     setTrips((prev) =>
       prev.map((item) =>
@@ -374,6 +428,7 @@ export function TripProvider({ children }) {
         invitations,
         activities,
         createTrip,
+        retryTripGeneration,
         fetchTripById,
         getTripById,
         updateTrip,
@@ -393,6 +448,9 @@ export function TripProvider({ children }) {
         markTripNotificationsRead,
         approveItinerary,
         addItineraryActivity,
+        analyzeWeatherImpact,
+        replanItinerary,
+        applyItineraryReplan,
         togglePackingItem,
         addPackingItem,
         removePackingItem,

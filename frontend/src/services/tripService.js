@@ -60,6 +60,30 @@ export const tripService = {
     return data.trip;
   },
 
+  async analyzeWeatherImpact(tripId, { signal } = {}) {
+    return request(`/trips/${tripId}/itinerary/weather-impact`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      signal,
+    });
+  },
+
+  async replanItinerary(tripId, { signal } = {}) {
+    return request(`/trips/${tripId}/itinerary/replan`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      signal,
+    });
+  },
+
+  async applyItineraryReplan(tripId, acceptedChanges) {
+    const data = await request(`/trips/${tripId}/itinerary/replan/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ acceptedChanges }),
+    });
+    return data;
+  },
+
   async searchTransportation(tripId, { refresh = false } = {}) {
     const data = await request(`/trips/${tripId}/transportation/search`, {
       method: 'POST',
@@ -72,6 +96,14 @@ export const tripService = {
     const data = await request(`/trips/${tripId}/transportation/selection`, {
       method: 'PUT',
       body: JSON.stringify({ direction, optionId }),
+    });
+    return { transportationPlan: data.transportationPlan, trip: data.trip };
+  },
+
+  async updateTransportationVehicleSettings(tripId, vehicleConfig) {
+    const data = await request(`/trips/${tripId}/transportation/vehicle-settings`, {
+      method: 'PUT',
+      body: JSON.stringify(vehicleConfig),
     });
     return { transportationPlan: data.transportationPlan, trip: data.trip };
   },
@@ -117,6 +149,11 @@ export const tripService = {
       invitationWarnings: data.invitationWarnings || [],
       itineraryWarning: data.itineraryWarning || '',
     };
+  },
+
+  async retryTripGeneration(tripId) {
+    const data = await request(`/trips/${tripId}/generation/retry`, { method: 'POST' });
+    return data.trip;
   },
 
   async createTripDraft(formData) {

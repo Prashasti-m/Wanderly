@@ -5,6 +5,7 @@ import {
   Bell,
   Calendar,
   MapPin,
+  MapPinned,
   LayoutGrid,
   Pencil,
   Sliders,
@@ -14,6 +15,8 @@ import {
   Receipt,
   CheckSquare,
   Trash2,
+  RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import AppLayout from '../layouts/AppLayout';
 import SmartImage from '../components/SmartImage';
@@ -25,6 +28,7 @@ import TripOverviewTab from '../features/trips/TripOverviewTab';
 import EditTripModal from '../features/trips/EditTripModal';
 import TripPreferencesTab from '../features/preferences/TripPreferencesTab';
 import TripItineraryTab from '../features/itinerary/TripItineraryTab';
+import TransportationPlanner from '../features/itinerary/TransportationPlanner';
 import TripVotingTab from '../features/voting/TripVotingTab';
 import TripMapTab from '../features/maps/TripMapTab';
 import TripExpensesTab from '../features/expenses/TripExpensesTab';
@@ -39,6 +43,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'preferences', label: 'Preferences', icon: Sliders },
   { id: 'itinerary', label: 'AI Itinerary', icon: Sparkles },
+  { id: 'transport', label: 'Transport', icon: MapPinned },
   { id: 'voting', label: 'Group Voting', icon: ThumbsUp },
   { id: 'map', label: 'Map', icon: MapIcon },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
@@ -57,13 +62,16 @@ export default function TripDetailsPage() {
     deleteTrip,
     updateTripDetails,
     markTripNotificationsRead,
+    retryTripGeneration,
   } = useTrips();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('overview');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingTrip, setDeletingTrip] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [replanTrigger, setReplanTrigger] = useState(0);
   const [markingRead, setMarkingRead] = useState(false);
+  const [retryingGeneration, setRetryingGeneration] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [invitationLoad, setInvitationLoad] = useState({ tripId: '', status: 'loading' });
@@ -79,21 +87,22 @@ export default function TripDetailsPage() {
       return undefined;
     }
 
-    setFetchingTrip(true);
-    setFetchError('');
-    setInvitationLoad({ tripId, status: 'loading' });
+    if (!hasTripRef.current) {
+      setFetchingTrip(true);
+      setFetchError('');
+    }
+    setInvitationLoad((prev) => (prev.tripId === tripId && prev.status === 'loaded' ? prev : { tripId, status: 'loading' }));
 
     fetchTripById(tripId)
       .then(() => {
         if (!cancelled) {
+          setFetchError('');
           setInvitationLoad({ tripId, status: 'loaded' });
         }
       })
       .catch((error) => {
-        if (!cancelled) {
-          if (!hasTripRef.current) {
-            setFetchError(error.message || "We couldn't find that trip.");
-          }
+        if (!cancelled && !hasTripRef.current) {
+          setFetchError(error.message || "We couldn't find that trip.");
           setInvitationLoad({ tripId, status: 'error' });
         }
       })
@@ -106,7 +115,12 @@ export default function TripDetailsPage() {
     return () => {
       cancelled = true;
     };
-  }, [tripId, tripsLoading, tripsInitialized, fetchTripById]);
+  }, [tripId, tripsLoading, tripsInitialized, activeTab, fetchTripById]);
+
+  const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
+  const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
+    ? fetchError
+    : '';
 
   const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
   const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
@@ -172,6 +186,23 @@ export default function TripDetailsPage() {
     return result;
   };
 
+  const generationStatus = trip.generation?.status;
+  const isGenerating = generationStatus === 'pending' || generationStatus === 'running';
+  const generationFailed = generationStatus === 'failed' && !(trip.itinerary?.length > 0);
+  const budgetRecommendation = trip.generation?.budgetRecommendation || null;
+
+  const handleRetryGeneration = async () => {
+    setRetryingGeneration(true);
+    try {
+      await retryTripGeneration(trip.id);
+      showToast('Retrying itinerary generation…', 'info');
+    } catch (error) {
+      showToast(error.message || 'Unable to retry itinerary generation.', 'error');
+    } finally {
+      setRetryingGeneration(false);
+    }
+  };
+
   const handleMarkNotificationsRead = async () => {
     setMarkingRead(true);
     try {
@@ -220,6 +251,19 @@ export default function TripDetailsPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {trip.itinerary?.length > 0 && trip.itineraryMeta?.status !== 'Finalized' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('itinerary');
+                      setReplanTrigger((prev) => prev + 1);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] transition-colors shadow-sm"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Replan Itinerary
+                  </button>
+                )}
                 {isOrganizer && (
                   <>
                     <button
@@ -303,6 +347,45 @@ export default function TripDetailsPage() {
           </div>
         </div>
 
+        {isGenerating && (
+          <div role="status" aria-live="polite" className="flex items-start gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4">
+            <div className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+            <div>
+              <p className="text-sm font-bold text-[#172B4D]">Building your itinerary…</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#42526E]">
+                Your trip is saved. Wanderly is researching verified places in the background. You can safely refresh or leave this page; this workspace updates automatically.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {generationFailed && (
+          <div role="alert" className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-amber-950">Itinerary generation didn’t finish</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-amber-900">
+                  {trip.generation?.error || 'The itinerary could not be generated.'} Your trip is saved and nothing was lost.
+                </p>
+                {budgetRecommendation?.recommendedBudgetINR > 0 && (
+                  <p className="mt-1 text-xs leading-relaxed text-amber-900">
+                    Estimated minimum: {formatCurrency(budgetRecommendation.estimatedMinimumRequiredBudgetINR)} per person. Recommended budget: {formatCurrency(budgetRecommendation.recommendedBudgetINR)}.
+                    {isOrganizer ? ' Use Edit Trip to raise the budget, then retry.' : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+            {isOrganizer && (
+              <div className="flex justify-end">
+                <Button size="sm" onClick={handleRetryGeneration} disabled={retryingGeneration}>
+                  {retryingGeneration ? 'Retrying…' : 'Retry itinerary generation'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
         {unreadNotifications.length > 0 && (
           <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
@@ -355,7 +438,27 @@ export default function TripDetailsPage() {
               onSwitchToItinerary={() => setActiveTab('itinerary')}
             />
           )}
-          {activeTab === 'itinerary' && <TripItineraryTab trip={trip} />}
+          {activeTab === 'transport' && (
+            (trip.itinerary || []).length > 0 ? (
+              <TransportationPlanner trip={trip} />
+            ) : (
+              <EmptyState
+                icon={MapPinned}
+                title="No itinerary routes yet"
+                description="Generate an itinerary first so Wanderly can plan outbound and return transportation to your first and last stops."
+                actionLabel="Go to AI Itinerary"
+                onAction={() => setActiveTab('itinerary')}
+              />
+            )
+          )}
+          {activeTab === 'itinerary' && (
+  <div className="w-full min-w-0">
+    <TripItineraryTab
+      trip={trip}
+      replanTrigger={replanTrigger}
+    />
+  </div>
+)}
           {activeTab === 'voting' && <TripVotingTab trip={trip} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}
           {activeTab === 'expenses' && <TripExpensesTab trip={trip} />}

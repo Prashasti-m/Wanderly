@@ -7,6 +7,7 @@ import { formatCurrency, formatDateRange } from '../utils/formatters';
 import { getGroupPreferences } from '../utils/preferences';
 
 const STATUS_STYLES = {
+  Draft: 'bg-slate-100 text-slate-600 border-slate-200',
   Planning: 'bg-[#FFAA5C]/20 text-[#C96B16] border-[#FFAA5C]/30',
   Confirmed: 'bg-[#087E83]/15 text-[#087E83] border-[#087E83]/25',
   Completed: 'bg-slate-100 text-slate-600 border-slate-200',
@@ -15,6 +16,9 @@ const STATUS_STYLES = {
 export default function TripCard({ trip }) {
   const memberCount = trip.members?.length || trip.expectedMembers || 1;
   const groupPreferences = getGroupPreferences(trip);
+  const generationStatus = trip.generation?.status;
+  const isGenerating = generationStatus === 'pending' || generationStatus === 'running';
+  const generationFailed = generationStatus === 'failed' && !(trip.itinerary?.length > 0);
 
   return (
     <Link
@@ -36,7 +40,7 @@ export default function TripCard({ trip }) {
               STATUS_STYLES[trip.status] || STATUS_STYLES.Planning
             }`}
           >
-            {trip.status}
+            {isGenerating ? 'Generating itinerary…' : generationFailed ? 'Generation failed – open to retry' : trip.status}
           </span>
           <span className="rounded-full bg-[#172B4D]/70 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-white">
             {groupPreferences.submittedCount}/{memberCount} preferences

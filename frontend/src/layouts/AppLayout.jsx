@@ -67,7 +67,7 @@ export default function AppLayout({ children, title, subtitle, headerActions }) 
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl">{children}</div>
+          <div className="mx-auto max-w-[1440px]">{children}</div>
         </main>
       </div>
     </div>

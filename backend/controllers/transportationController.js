@@ -7,6 +7,8 @@ const {
   getItineraryAnchors,
   planNeedsRefresh,
   calculateBudgetSummary,
+  buildSelectedSnapshot,
+  applyVehicleConfigToPlan,
 } = require('../services/transportationService');
 
 function ensureDbConnected(res) {
@@ -71,10 +73,20 @@ async function selectTransportationOption(req, res, next) {
     }
     const optionsKey = direction === 'outbound' ? 'outboundOptions' : 'returnOptions';
     const selectionKey = direction === 'outbound' ? 'selectedOutboundOptionId' : 'selectedReturnOptionId';
-    if (!(plan[optionsKey] || []).some((option) => option.id === optionId)) {
+    const snapshotKey = direction === 'outbound' ? 'selectedOutbound' : 'selectedReturn';
+    const chosen = (plan[optionsKey] || []).find((option) => option.id === optionId);
+    if (!chosen) {
       return res.status(404).json({ message: 'That transportation option is no longer available. Refresh the route options.' });
     }
+    const travelerCount = Math.max(1, trip.members?.length || Number(trip.expectedMembers) || 1);
     plan[selectionKey] = optionId;
+    plan[snapshotKey] = buildSelectedSnapshot(
+      chosen,
+      direction === 'outbound' ? plan.origin : plan.lastLocation,
+      direction === 'outbound' ? plan.firstLocation : plan.origin,
+      travelerCount
+    );
+    plan.lastUpdatedAt = new Date();
     plan.budgetSummary = calculateBudgetSummary(trip, plan);
     await trip.save();
     return res.status(200).json({ transportationPlan: plan, trip: serializeTrip(trip, req.user._id) });
@@ -83,4 +95,45 @@ async function selectTransportationOption(req, res, next) {
   }
 }
 
-module.exports = { searchTransportation, selectTransportationOption };
+async function updateVehicleSettings(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findMemberTrip(req, res);
+    if (!trip) return undefined;
+    const plan = trip.transportationPlan;
+    if (!plan?.generatedAt) {
+      return res.status(409).json({ message: 'Search for transportation options before updating vehicle cost settings.' });
+    }
+    const { fuelType, mileage, fuelPriceINR, tollChargesINR, otherCostsINR, passengers } = req.body || {};
+    if (mileage !== undefined && (!Number.isFinite(Number(mileage)) || Number(mileage) <= 0 || Number(mileage) > 500)) {
+      return res.status(400).json({ message: 'Enter a valid vehicle mileage greater than 0.' });
+    }
+    if (fuelPriceINR !== undefined && (!Number.isFinite(Number(fuelPriceINR)) || Number(fuelPriceINR) < 0 || Number(fuelPriceINR) > 10000)) {
+      return res.status(400).json({ message: 'Enter a valid fuel price.' });
+    }
+    if (tollChargesINR !== undefined && tollChargesINR !== null && tollChargesINR !== '' && (!Number.isFinite(Number(tollChargesINR)) || Number(tollChargesINR) < 0)) {
+      return res.status(400).json({ message: 'Toll charges cannot be negative.' });
+    }
+    if (otherCostsINR !== undefined && (!Number.isFinite(Number(otherCostsINR)) || Number(otherCostsINR) < 0)) {
+      return res.status(400).json({ message: 'Other vehicle costs cannot be negative.' });
+    }
+    if (passengers !== undefined && passengers !== null && passengers !== '' && (!Number.isInteger(Number(passengers)) || Number(passengers) < 1 || Number(passengers) > 30)) {
+      return res.status(400).json({ message: 'Passengers sharing the vehicle must be between 1 and 30.' });
+    }
+
+    applyVehicleConfigToPlan(trip, plan, {
+      fuelType,
+      mileage,
+      fuelPriceINR,
+      tollChargesINR: tollChargesINR === '' ? null : tollChargesINR,
+      otherCostsINR,
+      passengers: passengers === '' ? null : passengers,
+    });
+    await trip.save();
+    return res.status(200).json({ transportationPlan: plan, trip: serializeTrip(trip, req.user._id) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = { searchTransportation, selectTransportationOption, updateVehicleSettings };
