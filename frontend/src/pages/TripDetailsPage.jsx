@@ -117,27 +117,10 @@ export default function TripDetailsPage() {
     };
   }, [tripId, tripsLoading, tripsInitialized, activeTab, fetchTripById]);
 
-  useEffect(() => {
-    if (tripsLoading || !tripId) return undefined;
-    const syncLatestTrip = () => {
-      if (document.visibilityState === 'visible') {
-        fetchTripById(tripId).catch(() => {});
-      }
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        fetchTripById(tripId).catch(() => {});
-      }
-    };
-    window.addEventListener('focus', syncLatestTrip);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    const intervalId = setInterval(syncLatestTrip, 20000);
-    return () => {
-      window.removeEventListener('focus', syncLatestTrip);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      clearInterval(intervalId);
-    };
-  }, [tripId, tripsLoading, fetchTripById]);
+  const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
+  const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
+    ? fetchError
+    : '';
 
   const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
   const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
