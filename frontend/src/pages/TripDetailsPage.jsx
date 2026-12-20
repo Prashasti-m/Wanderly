@@ -122,10 +122,10 @@ export default function TripDetailsPage() {
     ? fetchError
     : '';
 
-  const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
-  const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
-    ? fetchError
-    : '';
+  // const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
+  // const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
+  //   ? fetchError
+  //   : '';
 
   if (!trip && (!tripsInitialized || tripsLoading || fetchingTrip || invitationsLoading)) {
     return (
