@@ -83,10 +83,10 @@ export default function DashboardPage() {
     >
       <div className="space-y-8">
         {/* Welcome Hero Banner */}
-        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#172B4D] via-[#1B3A5C] to-[#087E83] p-6 sm:p-8 text-white shadow-card">
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#123B63] via-[#397FC5] to-[#78B8ED] p-6 sm:p-8 text-white shadow-card">
           <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-[#FFAA5C] backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
                 <Compass className="h-3.5 w-3.5" />
                 Welcome back{user?.name ? `, ${user.name}` : ''}!
               </span>
@@ -145,7 +145,7 @@ export default function DashboardPage() {
 
         {/* Search bar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="font-display text-xl font-bold text-[#172B4D]">Your Trips</h3>
+          <h3 className="font-display text-xl font-bold text-[#172B45]">Your Trips</h3>
           <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -153,7 +153,7 @@ export default function DashboardPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter trips by destination..."
-              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-9 pr-4 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-2xl border border-[#DCE7F2] bg-white py-2.5 pl-9 pr-4 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
         </div>
@@ -164,8 +164,8 @@ export default function DashboardPage() {
             {/* Upcoming Trips */}
             <section>
               <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
-                  <Calendar className="h-4.5 w-4.5 text-[#087E83]" />
+                <h4 className="font-display text-base font-bold text-[#172B45] flex items-center gap-2">
+                  <Calendar className="h-4.5 w-4.5 text-[#397FC5]" />
                   Active & Upcoming Trips ({upcomingTrips.length})
                 </h4>
               </div>
@@ -182,7 +182,7 @@ export default function DashboardPage() {
               {tripsLoading && trips.length === 0 ? (
                 <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-14 shadow-soft">
                   <div className="flex flex-col items-center gap-3">
-                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
                     <p className="text-xs font-medium text-slate-500">Loading your trips...</p>
                   </div>
                 </div>
@@ -206,8 +206,8 @@ export default function DashboardPage() {
             {/* Invitations */}
             <section>
               <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
-                  <Mail className="h-4.5 w-4.5 text-[#F08E35]" />
+                <h4 className="font-display text-base font-bold text-[#172B45] flex items-center gap-2">
+                  <Mail className="h-4.5 w-4.5 text-[#397FC5]" />
                   Trip Invitations ({invitations.length})
                 </h4>
               </div>
@@ -231,9 +231,9 @@ export default function DashboardPage() {
                           alt={invite.destination}
                           className="h-full w-full object-cover"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/80 to-transparent" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#123B63]/85 to-transparent" />
                         <div className="absolute bottom-3 left-4 right-4 text-white">
-                          <span className="text-[11px] font-semibold text-[#FFAA5C]">
+                          <span className="text-[11px] font-semibold text-[#DCEEFF]">
                             Invited by {invite.invitedBy}
                           </span>
                           <h5 className="font-display text-base font-bold leading-snug">
@@ -244,14 +244,14 @@ export default function DashboardPage() {
 
                       <div className="flex flex-1 flex-col justify-between p-4">
                         <div className="space-y-1.5 text-xs text-slate-600">
-                          <p className="font-semibold text-[#172B4D]">{invite.destination}</p>
+                          <p className="font-semibold text-[#172B45]">{invite.destination}</p>
                           <p>{formatDateRange(invite.startDate, invite.endDate)}</p>
                           <div className="flex items-center justify-between pt-1">
                             <span className="inline-flex items-center gap-1">
-                              <Users className="h-3.5 w-3.5 text-[#087E83]" />
+                              <Users className="h-3.5 w-3.5 text-[#397FC5]" />
                               {invite.membersCount} travelers
                             </span>
-                            <span className="font-semibold text-[#087E83]">Individual preferences collected after joining</span>
+                            <span className="font-semibold text-[#397FC5]">Individual preferences collected after joining</span>
                           </div>
                         </div>
 
@@ -282,7 +282,7 @@ export default function DashboardPage() {
             {/* Previous Trips */}
             <section>
               <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
+                <h4 className="font-display text-base font-bold text-[#172B45] flex items-center gap-2">
                   <History className="h-4.5 w-4.5 text-slate-500" />
                   Previous Trips ({previousTrips.length})
                 </h4>
@@ -307,7 +307,7 @@ export default function DashboardPage() {
           {/* Right Column: Recent Activity */}
           <aside className="xl:col-span-4 space-y-4">
             <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-soft">
-              <h4 className="font-display text-base font-bold text-[#172B4D]">
+              <h4 className="font-display text-base font-bold text-[#172B45]">
                 Recent Group Activity
               </h4>
               <p className="mt-0.5 text-xs text-slate-500">

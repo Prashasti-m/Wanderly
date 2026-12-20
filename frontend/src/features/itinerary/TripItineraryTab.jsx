@@ -22,9 +22,9 @@ import { useAuth } from '../../context/AuthContext';
 import TransportationPlanner from './TransportationPlanner';
 
 const SLOT_CONFIG = {
-  Morning: { icon: Sun, badge: 'bg-[#FFAA5C]/20 text-[#C96B16]' },
-  Afternoon: { icon: Sunset, badge: 'bg-[#65B9D2]/20 text-[#087E83]' },
-  Evening: { icon: Moon, badge: 'bg-[#172B4D]/10 text-[#172B4D]' },
+  Morning: { icon: Sun, badge: 'bg-[#78B8ED]/20 text-[#123B63]' },
+  Afternoon: { icon: Sunset, badge: 'bg-[#78B8ED]/20 text-[#397FC5]' },
+  Evening: { icon: Moon, badge: 'bg-[#172B45]/10 text-[#172B45]' },
 };
 
 export default function TripItineraryTab({ trip }) {
@@ -230,19 +230,19 @@ export default function TripItineraryTab({ trip }) {
       {/* Top Action Bar */}
       <div className="flex flex-col gap-4 rounded-3xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between shadow-soft">
         <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#397FC5] to-[#78B8ED] text-white">
             <Bot className="h-5 w-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-display text-lg font-bold text-[#172B4D]">
+              <h3 className="font-display text-lg font-bold text-[#172B45]">
                 AI-Powered Day-Wise Itinerary
               </h3>
               <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                 displayedMeta.status === 'Finalized'
                   ? 'bg-emerald-50 text-emerald-700'
                   : displayedMeta.status === 'Group Personalized'
-                  ? 'bg-[#087E83]/10 text-[#087E83]'
+                  ? 'bg-[#397FC5]/10 text-[#397FC5]'
                   : 'bg-amber-50 text-amber-700'
               }`}>
                 {displayedMeta.status === 'Preliminary'
@@ -258,7 +258,7 @@ export default function TripItineraryTab({ trip }) {
                 : `A preliminary itinerary will use ${trip.startingLocation || 'your starting location'} and the creator’s preferences.`}
             </p>
             {displayedMeta.perPersonBudget > 0 && (
-              <p className="mt-1 text-xs font-medium text-[#087E83]">
+              <p className="mt-1 text-xs font-medium text-[#397FC5]">
                 Estimated total: {formatCurrency(displayedMeta.totalBudget)} / person · {formatCurrency((displayedMeta.totalBudget || 0) * displayedGroupSize)} for {displayedGroupSize} accepted · Cap: {formatCurrency(displayedMeta.perPersonBudget)} / person
               </p>
             )}
@@ -271,7 +271,7 @@ export default function TripItineraryTab({ trip }) {
                   ['Activities', displayedMeta.budgetBreakdown.activities],
                   ['Other', displayedMeta.budgetBreakdown.miscellaneous],
                 ].map(([label, amount]) => (
-                  <span key={label}>{label}: <strong className="text-[#42526E]">{formatCurrency(amount || 0)}</strong> / person</span>
+                  <span key={label}>{label}: <strong className="text-[#64748B]">{formatCurrency(amount || 0)}</strong> / person</span>
                 ))}
               </div>
             )}
@@ -288,7 +288,7 @@ export default function TripItineraryTab({ trip }) {
                   setSelectedVersion(event.target.value);
                   setSelectedDay(1);
                 }}
-                className="max-w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#087E83] focus:outline-none"
+                className="max-w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#397FC5] focus:outline-none"
               >
                 <option value="current">Current itinerary</option>
                 {versionHistory.slice().reverse().map((version) => (
@@ -383,14 +383,14 @@ export default function TripItineraryTab({ trip }) {
                   onClick={() => setSelectedDay(day.day)}
                   className={`shrink-0 text-left rounded-2xl border p-4 transition-all min-w-[170px] lg:min-w-0 ${
                     isSelected
-                      ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
-                      : 'border-slate-100 bg-white text-[#172B4D] hover:border-[#087E83]/40'
+                      ? 'border-[#397FC5] bg-[#397FC5] text-white shadow-sm'
+                      : 'border-slate-100 bg-white text-[#172B45] hover:border-[#397FC5]/40'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`text-xs font-bold uppercase tracking-wider ${
-                        isSelected ? 'text-[#FFAA5C]' : 'text-[#087E83]'
+                        isSelected ? 'text-[#78B8ED]' : 'text-[#397FC5]'
                       }`}
                     >
                       Day {day.day}
@@ -422,13 +422,13 @@ export default function TripItineraryTab({ trip }) {
           <div className="lg:col-span-9 space-y-4">
             {activeDay && (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#087E83]/10 via-[#65B9D2]/10 to-white border border-[#087E83]/15 px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#397FC5]/10 via-[#78B8ED]/10 to-white border border-[#397FC5]/15 px-5 py-4">
                   <div>
-                    <h4 className="font-display text-base font-bold text-[#172B4D]">
+                    <h4 className="font-display text-base font-bold text-[#172B45]">
                       Day {activeDay.day} — {activeDay.title}
                     </h4>
                     <p className="mt-0.5 text-xs text-slate-600 flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#087E83] shrink-0" />
+                      <Sparkles className="h-3.5 w-3.5 text-[#397FC5] shrink-0" />
                       {activeDay.aiNote}
                     </p>
                   </div>
@@ -436,7 +436,7 @@ export default function TripItineraryTab({ trip }) {
                     <span className="block text-[10px] uppercase tracking-wider text-slate-400">
                       Est. Day Cost
                     </span>
-                    <span className="font-display text-sm font-bold text-[#087E83]">
+                    <span className="font-display text-sm font-bold text-[#397FC5]">
                       {formatCurrency(dayEstimatedTotal)} / person
                     </span>
                   </div>
@@ -453,7 +453,7 @@ export default function TripItineraryTab({ trip }) {
                     ].map(([label, amount]) => (
                       <div key={label}>
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-                        <p className="mt-1 text-xs font-bold text-[#172B4D]">{formatCurrency(amount || 0)}</p>
+                        <p className="mt-1 text-xs font-bold text-[#172B45]">{formatCurrency(amount || 0)}</p>
                       </div>
                     ))}
                   </div>
@@ -486,18 +486,18 @@ export default function TripItineraryTab({ trip }) {
                                 {activity.slot}
                               </span>
                               {activity.aiRecommended && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[#087E83]/10 px-2.5 py-1 text-[11px] font-semibold text-[#087E83]">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#397FC5]/10 px-2.5 py-1 text-[11px] font-semibold text-[#397FC5]">
                                   <Sparkles className="h-3 w-3" />
                                   AI Recommended
                                 </span>
                               )}
                             </div>
 
-                            <h5 className="mt-3 font-display text-base font-bold text-[#172B4D]">
+                            <h5 className="mt-3 font-display text-base font-bold text-[#172B45]">
                               {activity.title}
                             </h5>
                             <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500">
-                              <MapPin className="h-3.5 w-3.5 text-[#087E83]" />
+                              <MapPin className="h-3.5 w-3.5 text-[#397FC5]" />
                               {activity.location}
                             </p>
                             {activity.description && (
@@ -507,7 +507,7 @@ export default function TripItineraryTab({ trip }) {
 
                           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
                             <span className="inline-flex items-center gap-1.5 text-slate-500">
-                              <Clock className="h-3.5 w-3.5 text-[#65B9D2]" />
+                              <Clock className="h-3.5 w-3.5 text-[#78B8ED]" />
                               {activity.duration}
                             </span>
                             {activity.travelTimeMinutes > 0 && (
@@ -521,7 +521,7 @@ export default function TripItineraryTab({ trip }) {
                                 {activity.travelEstimateSource === 'geographic' ? 'geographic estimate, no live traffic' : 'routing estimate, no live traffic'}
                               </span>
                             )}
-                            <span className="font-display text-sm font-bold text-[#172B4D]">
+                            <span className="font-display text-sm font-bold text-[#172B45]">
                               Est. {formatCurrency(activity.cost)}
                               <span className="font-sans text-xs font-normal text-slate-400">
                                 {' '}
@@ -529,7 +529,7 @@ export default function TripItineraryTab({ trip }) {
                               </span>
                             </span>
                             {activity.sourceUrl && (
-                              <a href={activity.sourceUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#087E83] hover:underline">
+                              <a href={activity.sourceUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#397FC5] hover:underline">
                                 OpenStreetMap source
                               </a>
                             )}
@@ -541,15 +541,15 @@ export default function TripItineraryTab({ trip }) {
                 </div>
 
                 {activeDay.foodRecommendations?.length > 0 && (
-                  <section className="rounded-2xl border border-[#FFAA5C]/30 bg-[#FFF9F2] p-4 sm:p-5">
-                    <h5 className="font-display text-sm font-bold text-[#172B4D]">Food recommendations</h5>
+                  <section className="rounded-2xl border border-[#78B8ED]/30 bg-[#FFF9F2] p-4 sm:p-5">
+                    <h5 className="font-display text-sm font-bold text-[#172B45]">Food recommendations</h5>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       {activeDay.foodRecommendations.map((food) => (
                         <div key={food.sourceId || food.name} className="rounded-xl border border-white bg-white p-3.5">
-                          <p className="text-sm font-semibold text-[#172B4D]">{food.name}</p>
+                          <p className="text-sm font-semibold text-[#172B45]">{food.name}</p>
                           <p className="mt-1 text-xs text-slate-500">{food.location}</p>
                           {food.recommendation && <p className="mt-2 text-xs leading-relaxed text-slate-600">{food.recommendation}</p>}
-                          {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-[#087E83] hover:underline">OpenStreetMap source</a>}
+                          {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-[#397FC5] hover:underline">OpenStreetMap source</a>}
                         </div>
                       ))}
                     </div>
@@ -571,8 +571,8 @@ export default function TripItineraryTab({ trip }) {
         subtitle="This generation uses preferences already submitted by accepted trip members."
       >
         <div className="space-y-4">
-          <div className="rounded-2xl border border-[#087E83]/15 bg-[#087E83]/5 p-4 text-sm text-[#42526E]">
-            <p className="font-semibold text-[#172B4D]">
+          <div className="rounded-2xl border border-[#397FC5]/15 bg-[#397FC5]/5 p-4 text-sm text-[#64748B]">
+            <p className="font-semibold text-[#172B45]">
               {previewPreferences.submittedCount} of {previewAcceptedCount} accepted members’ preferences will be considered.
             </p>
             <p className="mt-1 text-xs leading-relaxed">
@@ -583,7 +583,7 @@ export default function TripItineraryTab({ trip }) {
             {previewPreferences.members.map((member) => (
               <div key={member.userId} className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-white p-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[#172B4D]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
+                  <p className="truncate text-sm font-semibold text-[#172B45]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
                   {member.submitted ? (
                     <>
                       <p className="mt-1 text-xs text-slate-500">{formatCurrency(member.budget)} / person · {member.travelVibe} · {(member.interests || []).join(', ')}</p>
@@ -636,11 +636,11 @@ export default function TripItineraryTab({ trip }) {
         <form onSubmit={handleAddActivity} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Day</label>
+              <label className="block text-xs font-semibold text-[#172B45] mb-1">Day</label>
               <select
                 value={form.day}
                 onChange={(e) => setForm({ ...form, day: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
               >
                 {displayedItinerary.map((d) => (
                   <option key={d.day} value={d.day}>
@@ -650,11 +650,11 @@ export default function TripItineraryTab({ trip }) {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Time Slot</label>
+              <label className="block text-xs font-semibold text-[#172B45] mb-1">Time Slot</label>
               <select
                 value={form.slot}
                 onChange={(e) => setForm({ ...form, slot: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
               >
                 <option value="Morning">Morning</option>
                 <option value="Afternoon">Afternoon</option>
@@ -664,7 +664,7 @@ export default function TripItineraryTab({ trip }) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+            <label className="block text-xs font-semibold text-[#172B45] mb-1">
               Activity Title
             </label>
             <input
@@ -675,12 +675,12 @@ export default function TripItineraryTab({ trip }) {
                 setFormError('');
               }}
               placeholder="e.g., Sunset Kayak Tour"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Location</label>
+            <label className="block text-xs font-semibold text-[#172B45] mb-1">Location</label>
             <input
               type="text"
               value={form.location}
@@ -689,24 +689,24 @@ export default function TripItineraryTab({ trip }) {
                 setFormError('');
               }}
               placeholder="e.g., Harbor Pier 4"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Description (optional)</label>
+            <label className="block text-xs font-semibold text-[#172B45] mb-1">Description (optional)</label>
             <textarea
               rows={2}
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="What does the group plan to do here?"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+              <label className="block text-xs font-semibold text-[#172B45] mb-1">
                 Est. Cost (₹ / person)
               </label>
               <input
@@ -715,18 +715,18 @@ export default function TripItineraryTab({ trip }) {
                 step="1"
                 value={form.cost}
                 onChange={(e) => setForm({ ...form, cost: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Duration (minutes)</label>
+              <label className="block text-xs font-semibold text-[#172B45] mb-1">Duration (minutes)</label>
               <input
                 type="number"
                 min="15"
                 max="600"
                 value={form.visitDurationMinutes}
                 onChange={(e) => setForm({ ...form, visitDurationMinutes: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
               />
             </div>
           </div>

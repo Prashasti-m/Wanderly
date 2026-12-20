@@ -192,6 +192,29 @@ export const tripService = {
     return data.trip;
   },
 
+  async addExpense(tripId, expensePayload) {
+    const data = await request(`/trips/${tripId}/expenses`, {
+      method: 'POST',
+      body: JSON.stringify(expensePayload),
+    });
+    return data.trip;
+  },
+
+  async updateExpense(tripId, expenseId, expensePayload) {
+    const data = await request(`/trips/${tripId}/expenses/${encodeURIComponent(expenseId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(expensePayload),
+    });
+    return data.trip;
+  },
+
+  async deleteExpense(tripId, expenseId) {
+    const data = await request(`/trips/${tripId}/expenses/${encodeURIComponent(expenseId)}`, {
+      method: 'DELETE',
+    });
+    return data.trip;
+  },
+
   async refreshPackingList(tripId, options = { enrich: true }) {
     const data = await request(`/trips/${tripId}/packing/refresh`, {
       method: 'POST',

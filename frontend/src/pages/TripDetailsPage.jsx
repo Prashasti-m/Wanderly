@@ -118,7 +118,7 @@ export default function TripDetailsPage() {
       <AppLayout title="Loading Trip...">
         <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-20 shadow-soft">
           <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
             <p className="text-sm font-medium text-slate-500">Loading trip workspace...</p>
           </div>
         </div>
@@ -190,7 +190,7 @@ export default function TripDetailsPage() {
       headerActions={
         <Link
           to="/dashboard"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B45] hover:bg-slate-50"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Dashboard
@@ -199,20 +199,20 @@ export default function TripDetailsPage() {
     >
       <div className="space-y-6">
         {/* Trip Banner */}
-        <div className="relative overflow-hidden rounded-3xl bg-[#172B4D] text-white shadow-card">
+        <div className="relative overflow-hidden rounded-3xl bg-[#172B45] text-white shadow-card">
           <div className="absolute inset-0">
             <SmartImage
               src={trip.coverImage}
               alt={trip.destination}
               className="h-full w-full object-cover opacity-50"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/95 via-[#172B4D]/60 to-[#172B4D]/35" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#172B45]/95 via-[#172B45]/60 to-[#172B45]/35" />
           </div>
 
           <div className="relative z-10 p-6 sm:p-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[#FFAA5C] px-3 py-1 text-xs font-bold text-[#172B4D]">
+                <span className="rounded-full bg-[#78B8ED] px-3 py-1 text-xs font-bold text-[#172B45]">
                   {trip.status}
                 </span>
                 <span className="rounded-full bg-white/15 backdrop-blur-sm px-3 py-1 text-xs font-semibold text-white">
@@ -225,7 +225,7 @@ export default function TripDetailsPage() {
                     <button
                       type="button"
                       onClick={() => setEditOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#087E83] transition-colors backdrop-blur-sm"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#397FC5] transition-colors backdrop-blur-sm"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                       Edit Trip
@@ -248,11 +248,11 @@ export default function TripDetailsPage() {
                 <h2 className="font-display text-2xl font-extrabold break-words [overflow-wrap:anywhere] sm:text-3xl">{trip.name}</h2>
                 <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-white/90">
                   <span className="inline-flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 text-[#FFAA5C]" />
+                    <MapPin className="h-4 w-4 text-[#78B8ED]" />
                     {trip.destination}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4 text-[#65B9D2]" />
+                    <Calendar className="h-4 w-4 text-[#78B8ED]" />
                     {formatDateRange(trip.startDate, trip.endDate)}
                   </span>
                 </div>
@@ -269,7 +269,7 @@ export default function TripDetailsPage() {
                   <p className="text-[11px] uppercase tracking-wider text-white/70">
                     Total Group Budget
                   </p>
-                  <p className="font-display text-base font-bold text-[#FFAA5C]">
+                  <p className="font-display text-base font-bold text-[#78B8ED]">
                     {formatCurrency(groupPreferences.totalGroupBudget)}
                   </p>
                 </div>
@@ -279,7 +279,7 @@ export default function TripDetailsPage() {
         </div>
 
         {/* Tab Navigation */}
-        <div className="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 bg-[#F8FAFC]/95 backdrop-blur-sm py-1">
+        <div className="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 bg-[#F5F9FE]/95 backdrop-blur-sm py-1">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-soft">
             {TABS.map((tab) => {
               const Icon = tab.icon;
@@ -291,8 +291,8 @@ export default function TripDetailsPage() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition-all ${
                     isActive
-                      ? 'bg-[#087E83] text-white shadow-sm'
-                      : 'text-[#42526E] hover:bg-[#F8FAFC] hover:text-[#087E83]'
+                      ? 'bg-[#397FC5] text-white shadow-sm'
+                      : 'text-[#64748B] hover:bg-[#F5F9FE] hover:text-[#397FC5]'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -304,14 +304,14 @@ export default function TripDetailsPage() {
         </div>
 
         {unreadNotifications.length > 0 && (
-          <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#397FC5]/25 bg-[#397FC5]/5 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#087E83] text-white">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#397FC5] text-white">
                 <Bell className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-sm font-bold text-[#172B4D]">{unreadNotifications[0].title}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-[#42526E]">
+                <p className="text-sm font-bold text-[#172B45]">{unreadNotifications[0].title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[#64748B]">
                   {unreadNotifications[0].message}
                 </p>
               </div>

@@ -30,8 +30,8 @@ export default function SignUpPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] text-[#172B4D]">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F9FE] text-[#172B45]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
       </div>
     );
   }
@@ -90,6 +90,7 @@ export default function SignUpPage() {
 
   return (
     <AuthFormShell
+      centeredTravel
       title="Create your Wanderly account"
       subtitle="Start planning smarter group trips in under two minutes."
       footerText="Already have an account?"
@@ -121,7 +122,7 @@ export default function SignUpPage() {
         )}
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B4D] mb-1">Full Name</label>
+          <label className="block text-xs font-semibold text-[#172B45] mb-1">Full Name</label>
           <div className="relative">
             <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -133,14 +134,14 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your name"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
           </div>
           {errors.name && <p className="mt-1 text-xs text-rose-600">{errors.name}</p>}
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+          <label className="block text-xs font-semibold text-[#172B45] mb-1">
             Email Address
           </label>
           <div className="relative">
@@ -154,14 +155,14 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your email"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
           </div>
           {errors.email && <p className="mt-1 text-xs text-rose-600">{errors.email}</p>}
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B4D] mb-1">Password</label>
+          <label className="block text-xs font-semibold text-[#172B45] mb-1">Password</label>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -173,14 +174,14 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your password"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
           </div>
           {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+          <label className="block text-xs font-semibold text-[#172B45] mb-1">
             Confirm Password
           </label>
           <div className="relative">
@@ -194,7 +195,7 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Confirm your password"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
           </div>
           {errors.confirmPassword && (

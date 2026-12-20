@@ -12,6 +12,9 @@ const {
   getTripPreferences,
   saveTripPreferences,
   markTripNotificationsRead,
+  addTripExpense,
+  updateTripExpense,
+  deleteTripExpense,
 } = require('../controllers/tripController');
 const {
   listTripInvitations,
@@ -55,6 +58,9 @@ router.delete('/:tripId', deleteTrip);
 router.get('/:tripId/preferences', getTripPreferences);
 router.put('/:tripId/preferences', saveTripPreferences);
 router.post('/:tripId/notifications/read', markTripNotificationsRead);
+router.post('/:tripId/expenses', addTripExpense);
+router.patch('/:tripId/expenses/:expenseId', updateTripExpense);
+router.delete('/:tripId/expenses/:expenseId', deleteTripExpense);
 router.post('/:tripId/itinerary/generate', itineraryGenerationLimiter, generateItinerary);
 router.post('/:tripId/itinerary/reopen', reopenItinerary);
 router.post('/:tripId/itinerary/approve', approveItinerary);

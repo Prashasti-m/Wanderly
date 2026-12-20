@@ -27,7 +27,7 @@ const WEATHER_BADGE_MAP = {
   },
   mixed_forecast_and_seasonal: {
     text: 'Forecast + Multi-Year Climate',
-    classes: 'bg-[#65B9D2]/15 text-[#087E83] border-[#65B9D2]/30',
+    classes: 'bg-[#78B8ED]/15 text-[#397FC5] border-[#78B8ED]/30',
   },
   historical_seasonal_average: {
     text: 'Historical Seasonal Average',
@@ -45,7 +45,7 @@ const SOURCE_TAG_MAP = {
   activity: { label: 'Activity', classes: 'bg-sky-50 text-sky-700' },
   ai: { label: 'AI Tip', classes: 'bg-violet-50 text-violet-700' },
   user: { label: 'Custom', classes: 'bg-slate-100 text-slate-700' },
-  default: { label: 'Essential', classes: 'bg-[#087E83]/10 text-[#087E83]' },
+  default: { label: 'Essential', classes: 'bg-[#397FC5]/10 text-[#397FC5]' },
 };
 
 const CATEGORY_ICONS = {
@@ -137,7 +137,7 @@ export default function TripPackingTab({ trip }) {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#65B9D2]/15 px-3 py-1 text-xs font-semibold text-[#087E83]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#78B8ED]/15 px-3 py-1 text-xs font-semibold text-[#397FC5]">
                   <CloudSun className="h-3.5 w-3.5" />
                   Weather-Aware Checklist
                 </span>
@@ -147,7 +147,7 @@ export default function TripPackingTab({ trip }) {
                   {weatherBadge.text}
                 </span>
               </div>
-              <h3 className="mt-3 font-display text-lg font-bold text-[#172B4D]">
+              <h3 className="mt-3 font-display text-lg font-bold text-[#172B45]">
                 Smart Packing List
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-slate-600">
@@ -155,13 +155,13 @@ export default function TripPackingTab({ trip }) {
               </p>
 
               {hasTemps && (
-                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-medium text-[#172B4D]">
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-1">
-                    <Thermometer className="h-3.5 w-3.5 text-[#087E83]" />
+                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-medium text-[#172B45]">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#F5F9FE] border border-slate-100 px-2.5 py-1">
+                    <Thermometer className="h-3.5 w-3.5 text-[#397FC5]" />
                     {Math.round(weatherMeta.tempMinC)}°C – {Math.round(weatherMeta.tempMaxC)}°C
                   </span>
                   {(weatherMeta.rainProbabilityMax != null || weatherMeta.precipitationMm != null) && (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-1">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F5F9FE] border border-slate-100 px-2.5 py-1">
                       <Droplets className="h-3.5 w-3.5 text-sky-600" />
                       {weatherMeta.rainProbabilityMax != null
                         ? `${Math.round(weatherMeta.rainProbabilityMax)}% rain chance`
@@ -169,13 +169,13 @@ export default function TripPackingTab({ trip }) {
                     </span>
                   )}
                   {weatherMeta.uvIndexMax != null && (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-1">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F5F9FE] border border-slate-100 px-2.5 py-1">
                       <Sun className="h-3.5 w-3.5 text-amber-500" />
                       UV {weatherMeta.uvIndexMax}
                     </span>
                   )}
                   {weatherMeta.windSpeedMaxKmh != null && (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-1">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F5F9FE] border border-slate-100 px-2.5 py-1">
                       <Wind className="h-3.5 w-3.5 text-slate-500" />
                       {Math.round(weatherMeta.windSpeedMaxKmh)} km/h
                     </span>
@@ -202,7 +202,7 @@ export default function TripPackingTab({ trip }) {
               </div>
             </div>
             <div className="text-right shrink-0">
-              <span className="font-display text-2xl font-extrabold text-[#087E83]">
+              <span className="font-display text-2xl font-extrabold text-[#397FC5]">
                 {progress}%
               </span>
               <p className="text-xs text-slate-400">
@@ -214,7 +214,7 @@ export default function TripPackingTab({ trip }) {
           <div className="mt-5">
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#087E83] to-[#65B9D2] transition-all duration-300"
+                className="h-full rounded-full bg-gradient-to-r from-[#397FC5] to-[#78B8ED] transition-all duration-300"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -227,7 +227,7 @@ export default function TripPackingTab({ trip }) {
           className="lg:col-span-5 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft space-y-3"
         >
           <div className="flex items-center justify-between">
-            <h4 className="font-display text-sm font-bold text-[#172B4D]">Add Packing Item</h4>
+            <h4 className="font-display text-sm font-bold text-[#172B45]">Add Packing Item</h4>
             <span className="text-[11px] text-slate-400">Synced with group</span>
           </div>
           <input
@@ -236,14 +236,14 @@ export default function TripPackingTab({ trip }) {
             onChange={(e) => setItemName(e.target.value)}
             placeholder="e.g., Polarized sunglasses"
             disabled={adding}
-            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none disabled:opacity-60"
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none disabled:opacity-60"
           />
           <div className="flex gap-2">
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               disabled={adding}
-              className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none disabled:opacity-60"
+              className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none disabled:opacity-60"
             >
               {PACKING_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -265,7 +265,7 @@ export default function TripPackingTab({ trip }) {
               type="checkbox"
               checked={onlyUnpacked}
               onChange={(e) => setOnlyUnpacked(e.target.checked)}
-              className="rounded accent-[#087E83]"
+              className="rounded accent-[#397FC5]"
             />
             Show unpacked items only
           </label>
@@ -289,10 +289,10 @@ export default function TripPackingTab({ trip }) {
             >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#397FC5]/10 text-[#397FC5]">
                     <Icon className="h-4.5 w-4.5" />
                   </div>
-                  <h4 className="font-display text-sm font-bold text-[#172B4D] truncate">{cat}</h4>
+                  <h4 className="font-display text-sm font-bold text-[#172B45] truncate">{cat}</h4>
                 </div>
                 <span className="shrink-0 text-xs font-semibold text-slate-400">
                   {catPacked}/{catTotal}
@@ -313,7 +313,7 @@ export default function TripPackingTab({ trip }) {
                     return (
                       <div
                         key={item.id}
-                        className="group flex min-w-0 items-center justify-between gap-2 rounded-xl px-2 py-2 hover:bg-[#F8FAFC] transition-colors"
+                        className="group flex min-w-0 items-center justify-between gap-2 rounded-xl px-2 py-2 hover:bg-[#F5F9FE] transition-colors"
                       >
                         <button
                           type="button"
@@ -324,7 +324,7 @@ export default function TripPackingTab({ trip }) {
                           <span
                             className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
                               item.packed
-                                ? 'border-[#087E83] bg-[#087E83] text-white'
+                                ? 'border-[#397FC5] bg-[#397FC5] text-white'
                                 : 'border-slate-300 bg-white'
                             }`}
                           >
@@ -333,7 +333,7 @@ export default function TripPackingTab({ trip }) {
                           <span className="min-w-0 flex-1">
                             <span
                               className={`block break-words text-sm leading-snug ${
-                                item.packed ? 'text-slate-400 line-through' : 'text-[#172B4D]'
+                                item.packed ? 'text-slate-400 line-through' : 'text-[#172B45]'
                               }`}
                             >
                               {item.name}

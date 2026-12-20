@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const Trip = require('../models/Trip');
 const Invitation = require('../models/Invitation');
 const { createAndSendInvitation, deliverInvitation, serializeInvitation, INVITATION_TTL_MS } = require('../services/invitationService');
@@ -1240,6 +1241,119 @@ async function markTripNotificationsRead(req, res, next) {
   }
 }
 
+async function findTripForExpense(req, res) {
+  if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
+    res.status(400).json({ message: 'Invalid trip ID.' });
+    return null;
+  }
+  const trip = await Trip.findById(req.params.tripId);
+  if (!trip) {
+    res.status(404).json({ message: 'Trip not found.' });
+    return null;
+  }
+  const currentUserId = req.user._id.toString();
+  const isMember = trip.members.some((member) =>
+    member.userId?.toString() === currentUserId || member.id === currentUserId
+  );
+  if (!isMember) {
+    res.status(403).json({ message: 'Only trip members can manage expenses.' });
+    return null;
+  }
+  return trip;
+}
+
+function validateExpensePayload(payload, trip) {
+  const title = typeof payload?.title === 'string' ? payload.title.trim() : '';
+  const category = typeof payload?.category === 'string' ? payload.category.trim() : 'Other';
+  const amount = Number(payload?.amount);
+  const paidById = typeof payload?.paidById === 'string' ? payload.paidById.trim() : '';
+  const splitAmongIds = Array.isArray(payload?.splitAmongIds)
+    ? [...new Set(payload.splitAmongIds.map((id) => String(id)))]
+    : [];
+  const date = typeof payload?.date === 'string' ? payload.date.trim() : '';
+
+  if (!title || title.length > 160) return 'Enter an expense description up to 160 characters.';
+  if (!category || category.length > 80) return 'Enter a valid expense category.';
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000) {
+    return 'Enter a whole-rupee amount greater than zero (up to ₹10,00,000).';
+  }
+  const memberIds = new Set(trip.members.map((member) => member.id));
+  if (!paidById || !memberIds.has(paidById)) return 'Select a valid trip member who paid.';
+  if (!splitAmongIds.length || splitAmongIds.some((id) => !memberIds.has(id))) {
+    return 'Select at least one valid trip member to split this expense with.';
+  }
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Enter a valid expense date.';
+  return '';
+}
+
+async function addTripExpense(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTripForExpense(req, res);
+    if (!trip) return undefined;
+    const validationError = validateExpensePayload(req.body, trip);
+    if (validationError) return res.status(400).json({ message: validationError });
+
+    const expense = {
+      id: `exp-${crypto.randomUUID()}`,
+      title: req.body.title.trim(),
+      category: req.body.category.trim() || 'Other',
+      amount: Number(req.body.amount),
+      paidById: req.body.paidById.trim(),
+      splitAmongIds: [...new Set(req.body.splitAmongIds.map((id) => String(id)))],
+      date: typeof req.body.date === 'string' ? req.body.date.trim() : '',
+    };
+    trip.expenses.unshift(expense);
+    await trip.save();
+    return res.status(201).json({ trip: serializeTrip(trip, req.user._id), expense });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function updateTripExpense(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTripForExpense(req, res);
+    if (!trip) return undefined;
+    const expenseIndex = trip.expenses.findIndex((expense) => expense.id === req.params.expenseId);
+    if (expenseIndex < 0) return res.status(404).json({ message: 'Expense not found.' });
+
+    const existingExpense = trip.expenses[expenseIndex].toObject
+      ? trip.expenses[expenseIndex].toObject()
+      : trip.expenses[expenseIndex];
+    const mergedPayload = { ...existingExpense, ...req.body };
+    const validationError = validateExpensePayload(mergedPayload, trip);
+    if (validationError) return res.status(400).json({ message: validationError });
+    const existing = trip.expenses[expenseIndex];
+    existing.title = mergedPayload.title.trim();
+    existing.category = mergedPayload.category.trim() || 'Other';
+    existing.amount = Number(mergedPayload.amount);
+    existing.paidById = mergedPayload.paidById.trim();
+    existing.splitAmongIds = [...new Set(mergedPayload.splitAmongIds.map((id) => String(id)))];
+    existing.date = typeof mergedPayload.date === 'string' ? mergedPayload.date.trim() : '';
+    await trip.save();
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), expense: existing });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function deleteTripExpense(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findTripForExpense(req, res);
+    if (!trip) return undefined;
+    const expenseIndex = trip.expenses.findIndex((expense) => expense.id === req.params.expenseId);
+    if (expenseIndex < 0) return res.status(404).json({ message: 'Expense not found.' });
+    trip.expenses.splice(expenseIndex, 1);
+    await trip.save();
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   createTrip,
   createTripDraft,
@@ -1253,6 +1367,9 @@ module.exports = {
   getTripPreferences,
   saveTripPreferences,
   markTripNotificationsRead,
+  addTripExpense,
+  updateTripExpense,
+  deleteTripExpense,
   serializeTrip,
   watchClientDisconnect,
   _testOnly: { utcTodayIsoDate, validateTripDateRange, dateBasedTripStatus, syncTripDateStatus },

@@ -197,12 +197,10 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
-  const addExpense = (tripId, expensePayload) => {
+  const addExpense = async (tripId, expensePayload) => {
     const trip = getTripById(tripId);
     if (!trip) return;
-
-    const newExpense = {
-      id: `exp-${Date.now()}`,
+    const updatedTrip = await tripService.addExpense(tripId, {
       title: expensePayload.title.trim(),
       category: expensePayload.category,
       amount: Number(expensePayload.amount),
@@ -210,27 +208,33 @@ export function TripProvider({ children }) {
       splitAmongIds:
         expensePayload.splitAmongIds?.length > 0
           ? expensePayload.splitAmongIds
-          : trip.members.map((m) => m.id),
+          : trip.members.map((member) => member.id),
       date: expensePayload.date || new Date().toISOString().slice(0, 10),
-    };
-
-    updateTrip(tripId, (t) => ({
-      ...t,
-      expenses: [newExpense, ...t.expenses],
-    }));
+    });
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    const newExpense = (updatedTrip.expenses || []).find((expense) =>
+      expense.title === expensePayload.title.trim() &&
+      Number(expense.amount) === Number(expensePayload.amount)
+    );
     prependActivity(
-      `added ${formatCurrency(newExpense.amount)} expense for`,
-      newExpense.title,
+      `added ${formatCurrency(Number(expensePayload.amount))} expense for`,
+      expensePayload.title.trim(),
       trip.name,
       'expense'
     );
+    return newExpense || updatedTrip;
   };
 
-  const deleteExpense = (tripId, expenseId) => {
-    updateTrip(tripId, (t) => ({
-      ...t,
-      expenses: t.expenses.filter((e) => e.id !== expenseId),
-    }));
+  const deleteExpense = async (tripId, expenseId) => {
+    const updatedTrip = await tripService.deleteExpense(tripId, expenseId);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    return updatedTrip;
+  };
+
+  const updateExpense = async (tripId, expenseId, expensePayload) => {
+    const updatedTrip = await tripService.updateExpense(tripId, expenseId, expensePayload);
+    setTrips((previous) => previous.map((item) => item.id === tripId ? { ...item, ...updatedTrip } : item));
+    return updatedTrip;
   };
 
   const regenerateItinerary = async (tripId, options = {}) => {
@@ -386,6 +390,7 @@ export function TripProvider({ children }) {
         voteOnPlace,
         addVotingPlace,
         addExpense,
+        updateExpense,
         deleteExpense,
         regenerateItinerary,
         updateTripDetails,

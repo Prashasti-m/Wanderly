@@ -18,14 +18,14 @@ export default function BudgetSelector({
   return (
     <div>
       <div className="flex items-center justify-between gap-3 mb-2">
-        <label htmlFor={id} className="text-xs font-semibold text-[#172B4D]">{label}</label>
+        <label htmlFor={id} className="text-xs font-semibold text-[#172B45]">{label}</label>
         {Number.isSafeInteger(numericValue) && numericValue > 0 && (
-          <span className="font-display text-sm font-bold text-[#087E83]">
+          <span className="font-display text-sm font-bold text-[#397FC5]">
             {formatCurrency(numericValue)}
           </span>
         )}
       </div>
-      <div className="flex items-center rounded-xl border border-slate-200 bg-white focus-within:border-[#087E83] focus-within:ring-2 focus-within:ring-[#087E83]/10">
+      <div className="flex items-center rounded-xl border border-slate-200 bg-white focus-within:border-[#397FC5] focus-within:ring-2 focus-within:ring-[#397FC5]/10">
         <span aria-hidden="true" className="pl-3 text-sm font-semibold text-slate-500">₹</span>
         <input
           id={id}
@@ -37,7 +37,7 @@ export default function BudgetSelector({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="Enter your budget"
-          className="w-full rounded-xl border-0 bg-transparent px-2.5 py-2.5 text-sm text-[#172B4D] outline-none focus:ring-0"
+          className="w-full rounded-xl border-0 bg-transparent px-2.5 py-2.5 text-sm text-[#172B45] outline-none focus:ring-0"
         />
       </div>
       <input
@@ -48,7 +48,7 @@ export default function BudgetSelector({
         value={sliderValue}
         onChange={(event) => onChange(event.target.value)}
         aria-label={`${label} slider`}
-        className="mt-4 w-full accent-[#087E83]"
+        className="mt-4 w-full accent-[#397FC5]"
       />
       <div className="mt-1 flex justify-between text-[10px] text-slate-400">
         <span>₹1</span>
@@ -66,8 +66,8 @@ export default function BudgetSelector({
               aria-pressed={numericValue === amount}
               className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 numericValue === amount
-                  ? 'border-[#087E83] bg-[#087E83]/10 text-[#087E83]'
-                  : 'border-slate-200 bg-white text-[#42526E] hover:border-[#087E83]/50'
+                  ? 'border-[#397FC5] bg-[#397FC5]/10 text-[#397FC5]'
+                  : 'border-slate-200 bg-white text-[#64748B] hover:border-[#397FC5]/50'
               }`}
             >
               {formatCurrency(amount)}

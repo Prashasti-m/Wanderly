@@ -423,15 +423,15 @@ export default function CreateTripPage() {
                 <div
                   key={s.id}
                   className={`flex items-center gap-3 rounded-2xl p-2.5 transition-colors ${
-                    isCurrent ? 'bg-[#087E83]/10' : ''
+                    isCurrent ? 'bg-[#397FC5]/10' : ''
                   }`}
                 >
                   <div
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                       isCompleted
-                        ? 'bg-[#087E83] text-white'
+                        ? 'bg-[#397FC5] text-white'
                         : isCurrent
-                        ? 'bg-[#087E83] text-white ring-4 ring-[#087E83]/15'
+                        ? 'bg-[#397FC5] text-white ring-4 ring-[#397FC5]/15'
                         : 'bg-slate-100 text-slate-500'
                     }`}
                   >
@@ -440,7 +440,7 @@ export default function CreateTripPage() {
                   <div className="min-w-0">
                     <p
                       className={`truncate text-xs font-bold ${
-                        isCurrent || isCompleted ? 'text-[#172B4D]' : 'text-slate-400'
+                        isCurrent || isCompleted ? 'text-[#172B45]' : 'text-slate-400'
                       }`}
                     >
                       {s.title}
@@ -459,7 +459,7 @@ export default function CreateTripPage() {
           {step === 1 && (
             <div className="space-y-5">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#172B4D]">
+                <h2 className="font-display text-xl font-bold text-[#172B45]">
                   Step 1: Basic Trip Details
                 </h2>
                 <p className="text-sm text-slate-500">
@@ -468,7 +468,7 @@ export default function CreateTripPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
                   Trip Name
                 </label>
                 <input
@@ -479,16 +479,16 @@ export default function CreateTripPage() {
                     setStepError('');
                   }}
                   placeholder="e.g., Reunion Summer Trip "
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
                   Destination
                 </label>
                 <div className="relative">
-                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#087E83]" />
+                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#397FC5]" />
                   <input
                     type="text"
                     value={formData.destination}
@@ -497,7 +497,7 @@ export default function CreateTripPage() {
                       setStepError('');
                     }}
                     placeholder="City or Country (e.g., Goa or Mumbai, India)"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
                   />
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -517,7 +517,7 @@ export default function CreateTripPage() {
                             name: prev.name || `${d.name} Crew Trip`,
                           }))
                         }
-                        className="rounded-lg bg-[#F8FAFC] border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-[#42526E] hover:border-[#087E83]/40 hover:text-[#087E83]"
+                        className="rounded-lg bg-[#F5F9FE] border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-[#64748B] hover:border-[#397FC5]/40 hover:text-[#397FC5]"
                       >
                         {d.name}
                       </button>
@@ -527,11 +527,11 @@ export default function CreateTripPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
                   Starting Location
                 </label>
                 <div className="relative">
-                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#087E83]" />
+                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#397FC5]" />
                   <input
                     type="text"
                     value={formData.startingLocation || ''}
@@ -540,14 +540,14 @@ export default function CreateTripPage() {
                       setStepError('');
                     }}
                     placeholder="City or address you will travel from"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
                   />
                 </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
                     Starting Date
                   </label>
                   <input
@@ -563,11 +563,11 @@ export default function CreateTripPage() {
                       }));
                       setStepError('');
                     }}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
                     Ending Date
                   </label>
                   <input
@@ -578,11 +578,11 @@ export default function CreateTripPage() {
                       setFormData({ ...formData, endDate: e.target.value });
                       setStepError('');
                     }}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
                     Number of Members
                   </label>
                   <div className="relative">
@@ -595,7 +595,7 @@ export default function CreateTripPage() {
                       onChange={(e) =>
                         setFormData({ ...formData, memberCount: Number(e.target.value) })
                       }
-                      className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -607,7 +607,7 @@ export default function CreateTripPage() {
           {step === 2 && (
             <div className="space-y-5">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#172B4D]">
+                <h2 className="font-display text-xl font-bold text-[#172B45]">
                   Step 2: Invite Your Travel Crew
                 </h2>
                 <p className="text-sm text-slate-500">
@@ -633,7 +633,7 @@ export default function CreateTripPage() {
                       }
                     }}
                     placeholder="friend@gmail.com"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#087E83] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#397FC5] focus:outline-none"
                   />
                 </div>
                 <Button
@@ -646,7 +646,7 @@ export default function CreateTripPage() {
                 </Button>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
+              <div className="rounded-2xl border border-slate-100 bg-[#F5F9FE] p-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   Invited Members ({formData.invitedEmails.length})
                 </p>
@@ -664,7 +664,7 @@ export default function CreateTripPage() {
                       return (
                         <span
                           key={email}
-                          className="inline-flex items-center gap-2 rounded-full border border-[#087E83]/25 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#172B4D]"
+                          className="inline-flex items-center gap-2 rounded-full border border-[#397FC5]/25 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#172B45]"
                         >
                           <span>{email}</span>
                           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${accepted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
@@ -678,7 +678,7 @@ export default function CreateTripPage() {
                               type="button"
                               disabled={isInviting}
                               onClick={() => handleResendInvitation(invitation)}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#087E83]/10 px-2 py-1 text-[10px] font-bold text-[#087E83] disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#397FC5]/10 px-2 py-1 text-[10px] font-bold text-[#397FC5] disabled:opacity-50"
                               aria-label={`Resend invitation to ${email}`}
                             >
                               <RotateCw className="h-3 w-3" /> Retry
@@ -707,7 +707,7 @@ export default function CreateTripPage() {
           {step === 3 && (
             <div className="space-y-6">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#172B4D]">
+                <h2 className="font-display text-xl font-bold text-[#172B45]">
                   Your Budget &amp; Travel Preferences
                 </h2>
                 <p className="text-sm text-slate-500">
@@ -723,7 +723,7 @@ export default function CreateTripPage() {
 
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-[#172B4D]">
+                  <label className="block text-xs font-semibold text-[#172B45]">
                     Preferred Travel Vibe
                   </label>
                   <span className="text-[11px] text-slate-400">Select one or more</span>
@@ -739,8 +739,8 @@ export default function CreateTripPage() {
                         onClick={() => toggleVibe(vibe)}
                         className={`inline-flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold text-left transition-all ${
                           active
-                            ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
-                            : 'border-slate-200 bg-[#F8FAFC] text-[#172B4D] hover:border-[#087E83]/40'
+                            ? 'border-[#397FC5] bg-[#397FC5] text-white shadow-sm'
+                            : 'border-slate-200 bg-[#F5F9FE] text-[#172B45] hover:border-[#397FC5]/40'
                         }`}
                       >
                         <span>{vibe}</span>
@@ -752,7 +752,7 @@ export default function CreateTripPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-2">
+                <label className="block text-xs font-semibold text-[#172B45] mb-2">
                   Travel Interests
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -765,7 +765,7 @@ export default function CreateTripPage() {
                         onClick={() => toggleInterest(interest)}
                         className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all ${
                           active
-                            ? 'border-[#087E83] bg-[#087E83]/10 text-[#087E83] font-semibold'
+                            ? 'border-[#397FC5] bg-[#397FC5]/10 text-[#397FC5] font-semibold'
                             : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                         }`}
                       >
@@ -783,7 +783,7 @@ export default function CreateTripPage() {
           {step === 4 && (
             <div className="space-y-6">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#172B4D]">
+                <h2 className="font-display text-xl font-bold text-[#172B45]">
                   Step 4: Review &amp; Launch Trip
                 </h2>
                 <p className="text-sm text-slate-500">
@@ -791,12 +791,12 @@ export default function CreateTripPage() {
                 </p>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 rounded-3xl border border-slate-100 bg-[#F8FAFC] p-5">
+              <div className="grid gap-4 sm:grid-cols-2 rounded-3xl border border-slate-100 bg-[#F5F9FE] p-5">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Trip Name
                   </p>
-                  <p className="mt-1 font-display text-base font-bold text-[#172B4D]">
+                  <p className="mt-1 font-display text-base font-bold text-[#172B45]">
                     {formData.name}
                   </p>
                 </div>
@@ -804,7 +804,7 @@ export default function CreateTripPage() {
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Destination
                   </p>
-                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#087E83]">
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#397FC5]">
                     <MapPin className="h-4 w-4" />
                     {formData.destination}
                   </p>
@@ -813,13 +813,13 @@ export default function CreateTripPage() {
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Starting Location
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-[#172B4D]">{formData.startingLocation}</p>
+                  <p className="mt-1 text-sm font-semibold text-[#172B45]">{formData.startingLocation}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Travel Dates
                   </p>
-                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[#172B4D]">
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[#172B45]">
                     <Calendar className="h-4 w-4 text-slate-400" />
                     {formatDateRange(formData.startDate, formData.endDate)}
                   </p>
@@ -828,8 +828,8 @@ export default function CreateTripPage() {
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Your Budget &amp; Vibe
                   </p>
-                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#172B4D]">
-                    <Wallet className="h-4 w-4 text-[#FFAA5C]" />
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#172B45]">
+                    <Wallet className="h-4 w-4 text-[#78B8ED]" />
                     {formatCurrency(formData.budgetPerPerson)} / person · {formData.vibe}
                   </p>
                 </div>
@@ -853,7 +853,7 @@ export default function CreateTripPage() {
                       {formData.interests.map((i) => (
                         <span
                           key={i}
-                          className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-medium text-[#42526E]"
+                          className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-medium text-[#64748B]"
                         >
                           {i}
                         </span>
@@ -866,9 +866,9 @@ export default function CreateTripPage() {
           )}
 
           {step === 4 && isSubmitting && (
-            <div role="status" aria-live="polite" className="mt-5 flex items-start gap-3 rounded-2xl border border-[#087E83]/20 bg-[#087E83]/5 px-4 py-3.5">
-              <div className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
-              <p className="text-sm leading-5 text-[#42526E]">{generationStatus}</p>
+            <div role="status" aria-live="polite" className="mt-5 flex items-start gap-3 rounded-2xl border border-[#397FC5]/20 bg-[#397FC5]/5 px-4 py-3.5">
+              <div className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
+              <p className="text-sm leading-5 text-[#64748B]">{generationStatus}</p>
             </div>
           )}
 
