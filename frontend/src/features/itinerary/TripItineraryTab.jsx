@@ -1,18 +1,17 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
-  Sun,
-  Sunset,
-  Moon,
-  MapPin,
-  Clock,
   Plus,
   Loader2,
   Bot,
+  Utensils,
+  MapPinned,
+  CloudSun,
+  Info,
+  RefreshCw,
 } from 'lucide-react';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
-import SmartImage from '../../components/SmartImage';
 import EmptyState from '../../components/EmptyState';
 import { useTrips } from '../../context/TripContext';
 import { useToast } from '../../context/ToastContext';
@@ -20,19 +19,20 @@ import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getGroupPreferences } from '../../utils/preferences';
 import { useAuth } from '../../context/AuthContext';
 import TransportationPlanner from './TransportationPlanner';
+import DailyRouteMap from './DailyRouteMap';
+import ItineraryActivityCard from './ItineraryActivityCard';
+import ItineraryReplanModal from './ItineraryReplanModal';
+import WeatherImpactModal from './WeatherImpactModal';
 
-const SLOT_CONFIG = {
-  Morning: { icon: Sun, badge: 'bg-[#FFAA5C]/20 text-[#C96B16]' },
-  Afternoon: { icon: Sunset, badge: 'bg-[#65B9D2]/20 text-[#087E83]' },
-  Evening: { icon: Moon, badge: 'bg-[#172B4D]/10 text-[#172B4D]' },
-};
-
-export default function TripItineraryTab({ trip }) {
+export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
   const {
     regenerateItinerary,
     reopenItinerary,
     approveItinerary,
     addItineraryActivity,
+    analyzeWeatherImpact,
+    replanItinerary,
+    applyItineraryReplan,
     fetchTripById,
   } = useTrips();
   const { showToast } = useToast();
@@ -64,6 +64,17 @@ export default function TripItineraryTab({ trip }) {
     visitDurationMinutes: '120',
   });
   const [formError, setFormError] = useState('');
+  const [replanOpen, setReplanOpen] = useState(false);
+  const [replanLoading, setReplanLoading] = useState(false);
+  const [replanError, setReplanError] = useState('');
+  const [replanData, setReplanData] = useState(null);
+  const [applyingReplan, setApplyingReplan] = useState(false);
+  const replanAbortRef = useRef(null);
+  const [impactOpen, setImpactOpen] = useState(false);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState('');
+  const [impactData, setImpactData] = useState(null);
+  const impactAbortRef = useRef(null);
 
   const itinerary = trip.itinerary || [];
   const versionHistory = trip.itineraryVersions || [];
@@ -202,6 +213,131 @@ export default function TripItineraryTab({ trip }) {
     }
   };
 
+  const handleOpenReplan = useCallback(async () => {
+    if (!trip.itinerary?.length || itineraryStatus === 'Finalized') return;
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    replanAbortRef.current = controller;
+    setSelectedVersion('current');
+    setReplanOpen(true);
+    setReplanLoading(true);
+    setReplanError('');
+    setReplanData(null);
+    try {
+      const data = await replanItinerary(trip.id, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setReplanData(data);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setReplanError(error.message || 'Unable to analyze weather impact right now.');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setReplanLoading(false);
+      }
+    }
+  }, [trip.id, trip.itinerary?.length, itineraryStatus, replanItinerary]);
+
+  const handleCloseReplan = () => {
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+      replanAbortRef.current = null;
+    }
+    setReplanOpen(false);
+    setReplanLoading(false);
+    setReplanError('');
+  };
+
+  const handleKeepOriginal = () => {
+    handleCloseReplan();
+    if (replanData?.suggestions?.length) {
+      showToast('Kept your original itinerary unchanged.', 'info');
+    }
+  };
+
+  const handleAcceptReplan = async (selectedChanges) => {
+    if (!selectedChanges?.length) return;
+    setApplyingReplan(true);
+    try {
+      const payload = selectedChanges.map((item) => ({
+        activityId: item.activityId,
+        day: item.day,
+        suggestionToken: item.suggestionToken,
+      }));
+      const result = await applyItineraryReplan(trip.id, payload);
+      setReplanOpen(false);
+      setReplanData(null);
+      setSelectedDay(selectedChanges[0].day || 1);
+      const count = result?.updatedCount || selectedChanges.length;
+      showToast(`Updated ${count} weather-affected activit${count === 1 ? 'y' : 'ies'} in your itinerary.`);
+    } catch (error) {
+      showToast(error.message || 'Unable to apply itinerary changes.', 'error');
+    } finally {
+      setApplyingReplan(false);
+    }
+  };
+
+  useEffect(() => {
+    if (replanTrigger > 0) {
+      handleOpenReplan();
+    }
+  }, [replanTrigger]);
+
+  useEffect(() => () => {
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+    }
+    if (impactAbortRef.current) {
+      impactAbortRef.current.abort();
+    }
+  }, []);
+
+  const handleOpenWeatherImpact = useCallback(async () => {
+    if (!trip.itinerary?.length) return;
+    if (impactAbortRef.current) {
+      impactAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    impactAbortRef.current = controller;
+    setSelectedVersion('current');
+    setImpactOpen(true);
+    setImpactLoading(true);
+    setImpactError('');
+    setImpactData(null);
+    try {
+      const data = await analyzeWeatherImpact(trip.id, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setImpactData(data);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setImpactError(error.message || 'Unable to analyze weather impact right now.');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setImpactLoading(false);
+      }
+    }
+  }, [trip.id, trip.itinerary?.length, analyzeWeatherImpact]);
+
+  const handleCloseWeatherImpact = () => {
+    if (impactAbortRef.current) {
+      impactAbortRef.current.abort();
+      impactAbortRef.current = null;
+    }
+    setImpactOpen(false);
+    setImpactLoading(false);
+    setImpactError('');
+  };
+
+  const handleProceedToReplanFromImpact = () => {
+    handleCloseWeatherImpact();
+    handleOpenReplan();
+  };
+
   const dayEstimatedTotal = Number(activeDay?.budgetBreakdown?.total) ||
     (activeDay?.activities || []).reduce((sum, activity) => sum + (Number(activity.cost) || 0), 0);
   const approvalCount = (itineraryMeta.approvedBy || []).length;
@@ -227,140 +363,263 @@ export default function TripItineraryTab({ trip }) {
 
   return (
     <div className="space-y-6">
-      {/* Top Action Bar */}
-      <div className="flex flex-col gap-4 rounded-3xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between shadow-soft">
-        <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
-            <Bot className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-display text-lg font-bold text-[#172B4D]">
-                AI-Powered Day-Wise Itinerary
-              </h3>
-              <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                displayedMeta.status === 'Finalized'
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : displayedMeta.status === 'Group Personalized'
-                  ? 'bg-[#087E83]/10 text-[#087E83]'
-                  : 'bg-amber-50 text-amber-700'
-              }`}>
-                {displayedMeta.status === 'Preliminary'
-                  ? 'Preliminary – Based on Trip Creator’s Preferences'
-                  : displayedMeta.status === 'Group Personalized'
-                  ? 'Group Personalized – Based on Available Group Preferences'
-                  : 'Finalized – Reviewed and Approved by the Group'}
-              </span>
+      {/* ROW 1: Two-Column Summary (62-65% Left) + How to Get There (35-38% Right) */}
+      <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
+        {/* LEFT COLUMN: AI-Powered Day-Wise Itinerary Summary */}
+        <section className="min-w-0 space-y-4 rounded-3xl border border-slate-100 bg-white p-5 sm:p-6 shadow-soft">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
+              <Bot className="h-5 w-5" />
             </div>
-            <p className="text-xs text-slate-500">
-              {itinerary.length
-                ? `${displayedMeta.preferenceMemberCount || 0} of ${displayedGroupSize} accepted members’ preferences considered · ${displayedGroupSize} accepted member${displayedGroupSize === 1 ? '' : 's'} in the expense estimate.`
-                : `A preliminary itinerary will use ${trip.startingLocation || 'your starting location'} and the creator’s preferences.`}
-            </p>
-            {displayedMeta.perPersonBudget > 0 && (
-              <p className="mt-1 text-xs font-medium text-[#087E83]">
-                Estimated total: {formatCurrency(displayedMeta.totalBudget)} / person · {formatCurrency((displayedMeta.totalBudget || 0) * displayedGroupSize)} for {displayedGroupSize} accepted · Cap: {formatCurrency(displayedMeta.perPersonBudget)} / person
-              </p>
-            )}
-            {displayedMeta.budgetBreakdown && (
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                {[
-                  ['Stay', displayedMeta.budgetBreakdown.accommodation],
-                  ['Food', displayedMeta.budgetBreakdown.food],
-                  ['Transport', displayedMeta.budgetBreakdown.transport],
-                  ['Activities', displayedMeta.budgetBreakdown.activities],
-                  ['Other', displayedMeta.budgetBreakdown.miscellaneous],
-                ].map(([label, amount]) => (
-                  <span key={label}>{label}: <strong className="text-[#42526E]">{formatCurrency(amount || 0)}</strong> / person</span>
-                ))}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-display text-lg font-bold text-[#172B4D]">
+                  AI-Powered Day-Wise Itinerary
+                </h3>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    displayedMeta.status === 'Finalized'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : displayedMeta.status === 'Group Personalized'
+                      ? 'bg-[#087E83]/10 text-[#087E83]'
+                      : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {displayedMeta.status === 'Preliminary'
+                    ? 'Preliminary – Based on Creator Preferences'
+                    : displayedMeta.status === 'Group Personalized'
+                    ? 'Group Personalized – Available Group Preferences'
+                    : 'Finalized – Approved by Group'}
+                </span>
               </div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                {itinerary.length
+                  ? `${displayedMeta.preferenceMemberCount || 0} of ${displayedGroupSize} accepted members’ preferences considered · ${displayedGroupSize} accepted member${displayedGroupSize === 1 ? '' : 's'} in expense estimate.`
+                  : `A preliminary itinerary will use ${trip.startingLocation || 'your starting location'} and the creator’s preferences.`}
+              </p>
+            </div>
+          </div>
+
+          {/* Budget & Cost Summary Cards */}
+          {displayedMeta.perPersonBudget > 0 && (
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  Est. Total / Person
+                </p>
+                <p className="mt-0.5 font-display text-base font-extrabold text-[#087E83]">
+                  {formatCurrency(displayedMeta.totalBudget || 0)}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  Total Group ({displayedGroupSize})
+                </p>
+                <p className="mt-0.5 font-display text-base font-extrabold text-[#172B4D]">
+                  {formatCurrency((displayedMeta.totalBudget || 0) * displayedGroupSize)}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  Per-Person Budget Cap
+                </p>
+                <p className="mt-0.5 font-display text-base font-extrabold text-[#172B4D]">
+                  {formatCurrency(displayedMeta.perPersonBudget)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 5-Category Expense Breakdown */}
+          {displayedMeta.budgetBreakdown && (
+            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3 sm:grid-cols-5">
+              {[
+                ['Accommodation', displayedMeta.budgetBreakdown.accommodation],
+                ['Food', displayedMeta.budgetBreakdown.food],
+                ['Transport', displayedMeta.budgetBreakdown.transport],
+                ['Activities', displayedMeta.budgetBreakdown.activities],
+                ['Other', displayedMeta.budgetBreakdown.miscellaneous],
+              ].map(([label, amount]) => (
+                <div key={label} className="min-w-0">
+                  <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    {label}
+                  </p>
+                  <p className="mt-0.5 text-xs font-bold text-[#172B4D]">
+                    {formatCurrency(amount || 0)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Controls: Version Selector, Add Activity, Regenerate, Approve */}
+          <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-3">
+            {versionHistory.length > 0 && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                <span className="sr-only">Itinerary version</span>
+                <select
+                  value={selectedArchive ? String(selectedArchive.version) : 'current'}
+                  onChange={(event) => {
+                    setSelectedVersion(event.target.value);
+                    setSelectedDay(1);
+                  }}
+                  className="max-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#087E83] focus:outline-none"
+                >
+                  <option value="current">Current itinerary</option>
+                  {versionHistory.slice().reverse().map((version) => (
+                    <option key={version.version} value={String(version.version)}>
+                      Version {version.version} · {version.status} · {formatDate(version.savedAt)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
+              <Button
+                variant="outline"
+                size="sm"
+                iconLeft={<Plus className="h-4 w-4" />}
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, day: activeDay?.day || 1 }));
+                  setAddModalOpen(true);
+                }}
+              >
+                Add Activity
+              </Button>
+            )}
+            {itinerary.length > 0 && !viewingArchive && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={impactLoading}
+                onClick={handleOpenWeatherImpact}
+                iconLeft={
+                  impactLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CloudSun className="h-4 w-4 text-[#087E83]" />
+                  )
+                }
+              >
+                Check Weather Impact
+              </Button>
+            )}
+            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={replanLoading}
+                onClick={handleOpenReplan}
+                iconLeft={
+                  replanLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )
+                }
+              >
+                Replan Itinerary
+              </Button>
+            )}
+            {isCreator && !viewingArchive && itineraryStatus !== 'Finalized' && (
+              <Button
+                size="sm"
+                disabled={generating || loadingReview}
+                onClick={handleGenerateAI}
+                iconLeft={
+                  generating || loadingReview ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )
+                }
+              >
+                {generating
+                  ? 'Researching Places...'
+                  : loadingReview
+                  ? 'Refreshing Preferences...'
+                  : itinerary.length
+                  ? 'Regenerate for Group'
+                  : 'Generate Itinerary'}
+              </Button>
+            )}
+            {isCreator && !viewingArchive && itineraryStatus === 'Finalized' && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={reopening}
+                onClick={handleReopenFinalized}
+              >
+                {reopening ? 'Reopening...' : 'Reopen Finalized Itinerary'}
+              </Button>
+            )}
+            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && !hasApproved && (
+              <Button variant="outline" size="sm" disabled={approving} onClick={handleApprove}>
+                {approving ? 'Saving approval...' : `Approve Itinerary (${approvalCount}/${acceptedCount})`}
+              </Button>
+            )}
+            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && hasApproved && (
+              <span className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                Approved ({approvalCount}/{acceptedCount})
+              </span>
             )}
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {versionHistory.length > 0 && (
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-              <span className="sr-only">Itinerary version</span>
-              <select
-                value={selectedArchive ? String(selectedArchive.version) : 'current'}
-                onChange={(event) => {
-                  setSelectedVersion(event.target.value);
-                  setSelectedDay(1);
-                }}
-                className="max-w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#087E83] focus:outline-none"
-              >
-                <option value="current">Current itinerary</option>
-                {versionHistory.slice().reverse().map((version) => (
-                  <option key={version.version} value={String(version.version)}>
-                    Version {version.version} · {version.status} · {formatDate(version.savedAt)}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {trip.weatherSummary && (
+            <p className="flex items-center gap-2 rounded-xl bg-[#F0F9FC] px-3.5 py-2 text-xs text-[#172B4D]">
+              <CloudSun className="h-4 w-4 shrink-0 text-[#087E83]" />
+              <span>{trip.weatherSummary}</span>
+            </p>
           )}
-          {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
-            <Button
-              variant="outline"
-              size="sm"
-              iconLeft={<Plus className="h-4 w-4" />}
-              onClick={() => {
-                setForm((prev) => ({ ...prev, day: activeDay?.day || 1 }));
-                setAddModalOpen(true);
-              }}
-            >
-              Add Activity
-            </Button>
+
+          {displayedMeta.limitedAttractionsNotice && (
+            <div role="status" className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs leading-relaxed text-sky-900">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+              <span>{displayedMeta.limitedAttractionsNotice}</span>
+            </div>
           )}
-          {isCreator && !viewingArchive && itineraryStatus !== 'Finalized' && (
-            <Button
-              size="sm"
-              disabled={generating || loadingReview}
-              onClick={handleGenerateAI}
-              iconLeft={generating || loadingReview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            >
-              {generating ? 'Researching Places...' : loadingReview ? 'Refreshing Preferences...' : itinerary.length ? 'Regenerate for Group' : 'Generate Itinerary'}
-            </Button>
+
+          {itineraryNeedsGroupRefresh && !viewingArchive && (
+            <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+              {itineraryMeta.staleReason
+                ? `${itineraryMeta.staleReason}. Regenerate for the group to recalculate places, routes, and budget with the latest trip details and member preferences.`
+                : 'New accepted members or preference updates are available. This version still reflects the preferences listed above; the creator can regenerate for the group to include current preferences and group size. No preferences are assumed for members who have not submitted them.'}
+            </div>
           )}
-          {isCreator && !viewingArchive && itineraryStatus === 'Finalized' && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={reopening}
-              onClick={handleReopenFinalized}
-            >
-              {reopening ? 'Reopening...' : 'Reopen Finalized Itinerary'}
-            </Button>
+
+          {viewingArchive && (
+            <div role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
+              You are viewing a saved itinerary version. It is read only; switch to the current itinerary to add activities, approve, or regenerate.
+            </div>
           )}
-          {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && !hasApproved && (
-            <Button variant="outline" size="sm" disabled={approving} onClick={handleApprove}>
-              {approving ? 'Saving approval...' : `Approve Itinerary (${approvalCount}/${acceptedCount})`}
-            </Button>
-          )}
-          {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && hasApproved && (
-            <span className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
-              Your approval is recorded ({approvalCount}/{acceptedCount})
-            </span>
+        </section>
+
+        {/* RIGHT COLUMN: How to Get There (Existing Component Reused in Compact Mode) */}
+        <div className="min-w-0">
+          {itinerary.length > 0 && !viewingArchive ? (
+            <TransportationPlanner trip={trip} compact />
+          ) : (
+            <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-soft">
+              <div className="flex items-center gap-2 text-[#087E83]">
+                <MapPinned className="h-4.5 w-4.5" />
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em]">
+                  Transportation planning
+                </p>
+              </div>
+              <h3 className="mt-1 font-display text-lg font-bold text-[#172B4D]">
+                How to Get There
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                {viewingArchive
+                  ? 'Switch back to Current itinerary to view and manage live outbound and return journey selections.'
+                  : `Generate your itinerary first to compare verified outbound and return routes between ${trip.startingLocation || 'your starting location'} and ${trip.destination}.`}
+              </p>
+            </section>
           )}
         </div>
       </div>
 
-      {itineraryNeedsGroupRefresh && !viewingArchive && (
-        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-          {itineraryMeta.staleReason
-            ? `${itineraryMeta.staleReason}. Regenerate for the group to recalculate places, routes, and budget with the latest trip details and member preferences.`
-            : 'New accepted members or preference updates are available. This version still reflects the preferences listed above; the creator can regenerate for the group to include current preferences and group size. No preferences are assumed for members who have not submitted them.'}
-        </div>
-      )}
-
-      {viewingArchive && (
-        <div role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
-          You are viewing a saved itinerary version. It is read only; switch to the current itinerary to add activities, approve, or regenerate.
-        </div>
-      )}
-
-      {itinerary.length > 0 && !viewingArchive && <TransportationPlanner trip={trip} />}
-
+      {/* ROW 2: FULL-WIDTH DAY-WISE ITINERARY */}
       {itinerary.length === 0 ? (
         <EmptyState
           icon={Sparkles}
@@ -418,145 +677,130 @@ export default function TripItineraryTab({ trip }) {
             })}
           </div>
 
-          {/* Active Day Timeline */}
-          <div className="lg:col-span-9 space-y-4">
+          {/* Active Day Full Timeline */}
+          <div className="lg:col-span-9 space-y-5 min-w-0">
             {activeDay && (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#087E83]/10 via-[#65B9D2]/10 to-white border border-[#087E83]/15 px-5 py-4">
-                  <div>
-                    <h4 className="font-display text-base font-bold text-[#172B4D]">
-                      Day {activeDay.day} — {activeDay.title}
-                    </h4>
-                    <p className="mt-0.5 text-xs text-slate-600 flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-gradient-to-r from-[#087E83]/10 via-[#65B9D2]/10 to-white border border-[#087E83]/15 px-5 py-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-display text-lg font-bold text-[#172B4D]">
+                        {activeDay.title}
+                      </h4>
+                      <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-[#087E83] border border-[#087E83]/20">
+                        {formatDate(activeDay.date)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5 text-[#087E83] shrink-0" />
-                      {activeDay.aiNote}
+                      <span>{activeDay.paceNote ? `${activeDay.paceNote} · ` : ''}{activeDay.aiNote}</span>
                     </p>
                   </div>
-                  <div className="rounded-xl bg-white px-3.5 py-2 border border-slate-200/80 text-right">
+                  <div className="rounded-2xl bg-white px-4 py-2.5 border border-slate-200/80 text-right shrink-0">
                     <span className="block text-[10px] uppercase tracking-wider text-slate-400">
-                      Est. Day Cost
+                      Est. Daily Cost
                     </span>
-                    <span className="font-display text-sm font-bold text-[#087E83]">
+                    <span className="font-display text-base font-extrabold text-[#087E83]">
                       {formatCurrency(dayEstimatedTotal)} / person
                     </span>
                   </div>
                 </div>
 
                 {activeDay.budgetBreakdown && (
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-white p-4 sm:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-100 bg-white p-4 sm:grid-cols-5 shadow-soft">
                     {[
-                      ['Stay', activeDay.budgetBreakdown.accommodation],
+                      ['Accommodation', activeDay.budgetBreakdown.accommodation],
                       ['Food', activeDay.budgetBreakdown.food],
-                      ['Transport', activeDay.budgetBreakdown.transport],
+                      ['Transportation', activeDay.budgetBreakdown.transport],
                       ['Activities', activeDay.budgetBreakdown.activities],
                       ['Other', activeDay.budgetBreakdown.miscellaneous],
                     ].map(([label, amount]) => (
                       <div key={label}>
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-                        <p className="mt-1 text-xs font-bold text-[#172B4D]">{formatCurrency(amount || 0)}</p>
+                        <p className="mt-1 text-sm font-bold text-[#172B4D]">{formatCurrency(amount || 0)}</p>
                       </div>
                     ))}
                   </div>
                 )}
 
-                <div className="space-y-4">
-                  {activeDay.activities.map((activity) => {
-                    const slotCfg = SLOT_CONFIG[activity.slot] || SLOT_CONFIG.Morning;
-                    const SlotIcon = slotCfg.icon;
-                    return (
+                {activeDay.mealBreaks?.length > 0 && (
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    {activeDay.mealBreaks.map((brk) => (
                       <div
-                        key={activity.id}
-                        className="group flex flex-col sm:flex-row overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-soft transition-all hover:shadow-card"
+                        key={brk.meal}
+                        className="flex items-start gap-2.5 rounded-2xl border border-[#FFAA5C]/25 bg-[#FFF9F2] px-3.5 py-2.5"
                       >
-                        <div className="sm:w-52 h-44 sm:h-auto shrink-0 overflow-hidden">
-                          <SmartImage
-                            src={activity.image}
-                            alt={activity.title}
-                            fallbackLabel={activity.location}
-                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                        </div>
-                        <div className="flex flex-1 flex-col justify-between p-5">
-                          <div>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span
-                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${slotCfg.badge}`}
-                              >
-                                <SlotIcon className="h-3.5 w-3.5" />
-                                {activity.slot}
-                              </span>
-                              {activity.aiRecommended && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[#087E83]/10 px-2.5 py-1 text-[11px] font-semibold text-[#087E83]">
-                                  <Sparkles className="h-3 w-3" />
-                                  AI Recommended
-                                </span>
-                              )}
-                            </div>
-
-                            <h5 className="mt-3 font-display text-base font-bold text-[#172B4D]">
-                              {activity.title}
-                            </h5>
-                            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500">
-                              <MapPin className="h-3.5 w-3.5 text-[#087E83]" />
-                              {activity.location}
-                            </p>
-                            {activity.description && (
-                              <p className="mt-2 text-sm leading-relaxed text-slate-600">{activity.description}</p>
-                            )}
-                          </div>
-
-                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
-                            <span className="inline-flex items-center gap-1.5 text-slate-500">
-                              <Clock className="h-3.5 w-3.5 text-[#65B9D2]" />
-                              {activity.duration}
-                            </span>
-                            {activity.travelTimeMinutes > 0 && (
-                              <span className="text-xs text-slate-500">
-                                Est. ~{activity.travelTimeMinutes < 60
-                                  ? `${activity.travelTimeMinutes} min`
-                                  : `${Math.floor(activity.travelTimeMinutes / 60)} hr ${activity.travelTimeMinutes % 60} min`}
-                                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''}
-                                {` from ${activity.travelFrom || 'previous stop'}`}
-                                {' · '}
-                                {activity.travelEstimateSource === 'geographic' ? 'geographic estimate, no live traffic' : 'routing estimate, no live traffic'}
-                              </span>
-                            )}
-                            <span className="font-display text-sm font-bold text-[#172B4D]">
-                              Est. {formatCurrency(activity.cost)}
-                              <span className="font-sans text-xs font-normal text-slate-400">
-                                {' '}
-                                / person
-                              </span>
-                            </span>
-                            {activity.sourceUrl && (
-                              <a href={activity.sourceUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#087E83] hover:underline">
-                                OpenStreetMap source
-                              </a>
-                            )}
-                          </div>
+                        <Utensils className="mt-0.5 h-4 w-4 shrink-0 text-[#C96B16]" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#172B4D]">
+                            {brk.meal} · <span className="font-semibold text-[#C96B16]">{brk.timeWindow}</span>
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-600 line-clamp-2">{brk.note}</p>
                         </div>
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
+                )}
+
+                {/* Daily Route Map showing attractions in visiting order */}
+                <DailyRouteMap day={activeDay} />
+
+                {/* Redesigned Attraction Cards */}
+                <div className="space-y-4">
+                  {activeDay.activities.map((activity, idx) => (
+                    <ItineraryActivityCard
+                      key={activity.id}
+                      activity={activity}
+                      stopNumber={idx + 1}
+                    />
+                  ))}
                 </div>
 
                 {activeDay.foodRecommendations?.length > 0 && (
-                  <section className="rounded-2xl border border-[#FFAA5C]/30 bg-[#FFF9F2] p-4 sm:p-5">
-                    <h5 className="font-display text-sm font-bold text-[#172B4D]">Food recommendations</h5>
+                  <section className="rounded-3xl border border-[#FFAA5C]/30 bg-[#FFF9F2] p-4 sm:p-5">
+                    <h5 className="font-display text-sm font-bold text-[#172B4D]">
+                      Verified Food &amp; Dining Picks
+                    </h5>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       {activeDay.foodRecommendations.map((food) => (
-                        <div key={food.sourceId || food.name} className="rounded-xl border border-white bg-white p-3.5">
-                          <p className="text-sm font-semibold text-[#172B4D]">{food.name}</p>
+                        <div key={food.sourceId || food.name} className="rounded-2xl border border-white bg-white p-4 shadow-soft">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-bold text-[#172B4D]">{food.name}</p>
+                            {food.cuisine && (
+                              <span className="rounded-full bg-[#FFAA5C]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#C96B16]">
+                                {food.cuisine}
+                              </span>
+                            )}
+                          </div>
                           <p className="mt-1 text-xs text-slate-500">{food.location}</p>
-                          {food.recommendation && <p className="mt-2 text-xs leading-relaxed text-slate-600">{food.recommendation}</p>}
-                          {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-[#087E83] hover:underline">OpenStreetMap source</a>}
+                          {food.openingHours && (
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              Hours: {food.openingHours}
+                            </p>
+                          )}
+                          {food.recommendation && (
+                            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                              {food.recommendation}
+                            </p>
+                          )}
+                          {food.sourceUrl && (
+                            <a
+                              href={food.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-2 inline-block text-xs font-semibold text-[#087E83] hover:underline"
+                            >
+                              OpenStreetMap source
+                            </a>
+                          )}
                         </div>
                       ))}
                     </div>
                   </section>
                 )}
+
                 <p className="text-[11px] leading-relaxed text-slate-400">
-                  Costs are estimates, not live prices. Place names and locations: OpenStreetMap contributors. Travel times and distances are routing or geographic estimates and do not reflect live traffic conditions.
+                  Costs are estimates, not live prices. Place names, opening hours, and locations: OpenStreetMap contributors. Attraction photographs: Wikimedia Commons / Wikipedia with verified attribution. Travel times and distances are routing or geographic estimates and do not reflect live traffic conditions.
                 </p>
               </>
             )}
@@ -741,6 +985,31 @@ export default function TripItineraryTab({ trip }) {
           </div>
         </form>
       </Modal>
+
+      <WeatherImpactModal
+        isOpen={impactOpen}
+        onClose={handleCloseWeatherImpact}
+        trip={trip}
+        loading={impactLoading}
+        error={impactError}
+        impactData={impactData}
+        isFinalized={itineraryStatus === 'Finalized'}
+        onRetry={handleOpenWeatherImpact}
+        onProceedToReplan={handleProceedToReplanFromImpact}
+      />
+
+      <ItineraryReplanModal
+        isOpen={replanOpen}
+        onClose={handleCloseReplan}
+        trip={trip}
+        loading={replanLoading}
+        error={replanError}
+        replanData={replanData}
+        applying={applyingReplan}
+        onRetry={handleOpenReplan}
+        onAcceptChanges={handleAcceptReplan}
+        onKeepOriginal={handleKeepOriginal}
+      />
     </div>
   );
 }

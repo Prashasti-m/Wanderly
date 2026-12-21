@@ -26,6 +26,9 @@ const {
   reopenItinerary,
   approveItinerary,
   addItineraryActivity,
+  analyzeItineraryWeatherImpact,
+  replanItinerary,
+  applyItineraryReplan,
   addVotingPlace,
   voteOnPlace,
 } = require('../controllers/itineraryController');
@@ -56,6 +59,9 @@ router.get('/:tripId/preferences', getTripPreferences);
 router.put('/:tripId/preferences', saveTripPreferences);
 router.post('/:tripId/notifications/read', markTripNotificationsRead);
 router.post('/:tripId/itinerary/generate', itineraryGenerationLimiter, generateItinerary);
+router.post('/:tripId/itinerary/weather-impact', itineraryGenerationLimiter, analyzeItineraryWeatherImpact);
+router.post('/:tripId/itinerary/replan', itineraryGenerationLimiter, replanItinerary);
+router.post('/:tripId/itinerary/replan/apply', applyItineraryReplan);
 router.post('/:tripId/itinerary/reopen', reopenItinerary);
 router.post('/:tripId/itinerary/approve', approveItinerary);
 router.post('/:tripId/itinerary/activities', addItineraryActivity);

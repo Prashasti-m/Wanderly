@@ -26,6 +26,7 @@ export default function SmartImage({ src, alt, className = '', fallbackLabel = '
       src={src}
       alt={alt}
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       className={className}
     />

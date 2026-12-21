@@ -1,7 +1,15 @@
 const crypto = require('crypto');
 const Trip = require('../models/Trip');
 const { ResearchError, geocodeDestination, fetchDestinationResearch, estimateTravelRoutes, validateCandidate } = require('./itineraryResearchService');
+const { enrichPlacesWithMedia } = require('./placeMediaService');
 const { appendTripNotifications } = require('./notificationService');
+const {
+  parseOpeningHours,
+  formatMinutes12h,
+  getWeekdayName,
+  isOpenOnDate,
+  fitVisitInOpeningHours,
+} = require('../utils/openingHours');
 
 const DAY_SLOTS = ['Morning', 'Afternoon', 'Evening'];
 const MAX_VERSION_HISTORY = 10;
@@ -211,17 +219,58 @@ function responseSchema() {
   };
 }
 
+function scoreCandidateForPreferences(place, memberProfiles) {
+  const haystack = [
+    place.name,
+    place.category,
+    place.description,
+    place.cuisine,
+    ...(place.dietary || []),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  let score = 0;
+  for (const member of memberProfiles) {
+    const tokens = [
+      member.travelVibe,
+      ...(member.interests || []),
+      ...(member.foodPreferences || []),
+      ...(member.activityPreferences || []),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .split(/[\s,/&]+/)
+      .filter((t) => t.length >= 3);
+
+    for (const token of tokens) {
+      if (haystack.includes(token)) score += 3;
+    }
+
+    const vibeLower = String(member.travelVibe || '').toLowerCase();
+    if (vibeLower.includes('nature') && /\b(park|garden|waterfall|peak|beach|valley|nature|viewpoint|cliff)\b/.test(haystack)) {
+      score += 4;
+    }
+    if (vibeLower.includes('cultur') || vibeLower.includes('food')) {
+      if (/\b(museum|monument|fort|palace|heritage|temple|gallery|archaeological|restaurant|cafe)\b/.test(haystack)) {
+        score += 4;
+      }
+    }
+    if (vibeLower.includes('adventure') && /\b(peak|waterfall|cliff|fort|trail|beach|cave)\b/.test(haystack)) {
+      score += 4;
+    }
+    if (vibeLower.includes('relax') && /\b(park|garden|beach|lake|viewpoint|cafe)\b/.test(haystack)) {
+      score += 4;
+    }
+  }
+  if (place.wikipediaTag || place.wikidataTag) score += 2;
+  if (place.openingHoursVerified) score += 1;
+  return score;
+}
+
 function promptFor(trip, mode, preferences, research, optimizationFeedback = '') {
-  const candidates = [
-    ...research.attractions.map((place) => ({
-      id: place.id, name: place.name, kind: place.kind, category: place.category,
-      location: place.location, latitude: place.lat, longitude: place.lon, source: place.sourceUrl,
-    })),
-    ...research.food.map((place) => ({
-      id: place.id, name: place.name, kind: place.kind, category: place.category,
-      location: place.location, latitude: place.lat, longitude: place.lon, source: place.sourceUrl,
-    })),
-  ];
   const memberProfiles = preferences.considered.map((member) => ({
     member: member.name,
     perPersonBudgetINR: member.budget,
@@ -231,28 +280,81 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
     accommodationPreferences: member.accommodationPreferences || [],
     activityPreferences: member.activityPreferences || [],
   }));
+
+  const rankedAttractions = [...research.attractions]
+    .sort((a, b) => scoreCandidateForPreferences(b, memberProfiles) - scoreCandidateForPreferences(a, memberProfiles))
+    .slice(0, 50);
+  const rankedFood = [...research.food]
+    .sort((a, b) => scoreCandidateForPreferences(b, memberProfiles) - scoreCandidateForPreferences(a, memberProfiles))
+    .slice(0, 25);
+
+  const candidates = [
+    ...rankedAttractions.map((place) => ({
+      id: place.id,
+      name: place.name,
+      kind: place.kind,
+      category: place.category,
+      location: place.location,
+      latitude: place.lat,
+      longitude: place.lon,
+      openingHours: place.openingHours || 'Hours not verified',
+      operatingDays: place.operatingDays || '',
+      feeTag: place.feeTag || '',
+      chargeTag: place.chargeTag || '',
+      distanceFromCenterKm: place.distanceFromDestinationKm ?? null,
+      source: place.sourceUrl,
+    })),
+    ...rankedFood.map((place) => ({
+      id: place.id,
+      name: place.name,
+      kind: place.kind,
+      category: place.category,
+      location: place.location,
+      cuisine: place.cuisine || '',
+      dietary: place.dietary || [],
+      openingHours: place.openingHours || 'Hours not verified',
+      latitude: place.lat,
+      longitude: place.lon,
+      source: place.sourceUrl,
+    })),
+  ];
+
   const duration = Math.round((Date.parse(`${trip.endDate}T00:00:00Z`) - Date.parse(`${trip.startDate}T00:00:00Z`)) / 86400000) + 1;
   const dailyCaps = Array.from({ length: duration }, (_, index) =>
     Math.floor(preferences.perPersonBudget / duration) + (index < preferences.perPersonBudget % duration ? 1 : 0)
   );
+  const dateScheduleContext = Array.from({ length: duration }, (_, index) => {
+    const iso = isoDateAt(trip.startDate, index);
+    return {
+      dayNumber: index + 1,
+      date: iso,
+      weekday: getWeekdayName(iso),
+      dayType: duration === 1 ? 'single_day' : index === 0 ? 'arrival_day' : index === duration - 1 ? 'departure_day' : 'full_day',
+    };
+  });
+  const relaxedMode = memberProfiles.some((m) => /relax/i.test(String(m.travelVibe || '')));
 
   return [
     'Create a realistic, source-constrained, day-wise travel itinerary as JSON.',
+    'Attractions and food venues MUST be selected only by exact id from the supplied OpenStreetMap candidate list. Never invent, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.',
+    `Use ${rankedAttractions.length >= duration * 3 ? 'three distinct attraction candidates per day (Morning, Afternoon, Evening) and NEVER repeat an attraction across different days' : 'up to three distinct attraction candidates per day without inventing places when candidates are limited'}. Choose nearby places on the same day. Respect each place\'s openingHours and operatingDays for the exact weekday of that date—never schedule a place on a day it is closed. Keep total planned visit time plus travel within about ${relaxedMode ? '7–8' : '9–10'} hours/day, accounting for arrival on Day 1 and departure on the final day. Use 1 to 2 verified food venues per day matching foodPreferences when available.`,
     'Attractions and food venues MUST be selected only by exact id from the supplied verifiedOpenStreetMapCandidates list (use kind="attraction" ids ONLY in activities and kind="food" ids ONLY in foodRecommendations). Never invent, modify, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.',
     'Use exactly three distinct attraction candidates per day, assigning each of Morning, Afternoon, and Evening exactly once per day with no duplicate placeIds and no duplicate time slots. Avoid repeating attraction placeIds across different days when enough candidates are available. Keep total planned visit time plus travel within about 10 hours/day. Use at least one verified food venue per day and no more than two distinct food venues per day.',
     'The per-person budget is a hard maximum for the complete trip, not a per-day budget. Estimate the full trip total across every date and keep its sum at or below perPersonBudgetINR. Daily allocations are planning targets that sum to the whole-trip budget; costs may be higher on some days and lower on others as long as the complete trip total stays within the cap.',
-    'Include per-person estimates in Indian Rupees for accommodation, food, local in-destination transport only, activity fees, and miscellaneous expenses. Do not include travel from the starting location to the destination, airport/station transfers for that main journey, or the return journey; those costs are planned separately by Wanderly transportation options. Divide shared group expenses by accepted group size. These are estimates, not live prices. Prefer free attractions, affordable local food, and public transport when needed to fit the whole-trip cap. Avoid costly activities. Use zero only for genuinely free costs, not to hide unknown costs; make a reasonable conservative estimate for unknown local expenses.',
-    'For group plans balance the supplied members interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
+    'Include per-person estimates in Indian Rupees for accommodation, food, local in-destination transport only, activity fees, and miscellaneous expenses. Do not include travel from the starting location to the destination, airport/station transfers for that main journey, or the return journey; those costs are planned separately by Wanderly transportation options. Divide shared group expenses by accepted group size. These are estimates, not live prices. Prefer free attractions (feeTag="no"), affordable local food, and public transport when needed to fit the whole-trip cap.',
+    'For group plans balance all supplied members\' interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description and weather summary when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
     'Return exactly one day for every date, in order, from the trip start through end date. Use short, useful activity descriptions and meal guidance. No markdown.',
     JSON.stringify({
       trip: {
         destination: trip.destination,
         startingLocation: trip.startingLocation || trip.destination,
         description: trip.description || '',
+        weatherSummary: trip.weatherSummary || '',
         startingLocationCoordinates: research.originPoint
           ? { latitude: research.originPoint.lat, longitude: research.originPoint.lon }
           : null,
         dates: { start: trip.startDate, end: trip.endDate, durationDays: duration },
+        dateScheduleContext,
         mode,
         expectedTravellers: Number(trip.expectedMembers) || preferences.groupSize,
         acceptedGroupSize: preferences.groupSize,
@@ -333,6 +435,7 @@ async function checkSingleGeminiModel(model, apiKey) {
   }
 }
 
+async function requestGeminiOnce(prompt, model, apiKey, signal, schema = responseSchema()) {
 async function verifyGeminiConfiguration() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -380,7 +483,7 @@ async function requestGeminiOnce(prompt, model, apiKey, signal) {
           temperature: 0.2,
           maxOutputTokens: 8192,
           responseMimeType: 'application/json',
-          responseJsonSchema: responseSchema(),
+          responseJsonSchema: schema,
         },
       }),
     });
@@ -452,52 +555,82 @@ async function requestGeminiOnce(prompt, model, apiKey, signal) {
   }
 }
 
-async function requestGemini(prompt, { signal } = {}) {
+async function requestGemini(prompt, { signal, schema } = {}) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
   const models = configuredGeminiModels();
   const configuredRetries = Number(process.env.GEMINI_RETRIES);
   const primaryMaxRetries = Number.isFinite(configuredRetries) ? Math.max(0, Math.min(3, configuredRetries)) : 2;
-
   let lastError;
+
   for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
     const model = models[modelIndex];
-    const maxRetries = modelIndex === 0 ? primaryMaxRetries : Math.min(1, primaryMaxRetries);
+    const maxRetries = modelIndex === 0
+      ? primaryMaxRetries
+      : Math.min(1, primaryMaxRetries);
+
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       if (signal?.aborted) {
-        const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
+        const cancelled = new ItineraryError(
+          'Itinerary generation was cancelled.',
+          499
+        );
         cancelled.code = 'GENERATION_CANCELLED';
         throw cancelled;
       }
+
       try {
-        const result = await requestGeminiOnce(prompt, model, apiKey, signal);
+        const result = await requestGeminiOnce(
+          prompt,
+          model,
+          apiKey,
+          signal,
+          schema
+        );
+
         if (modelIndex > 0) {
-          console.info(`[Itinerary generation] Succeeded with fallback Gemini model ${model}.`);
+          console.info(
+            `[Itinerary generation] Succeeded with fallback Gemini model ${model}.`
+          );
         }
+
         return result;
       } catch (error) {
         lastError = error;
-        if (signal?.aborted || error.code === 'GENERATION_CANCELLED' || error.authFailed) {
+
+        if (
+          signal?.aborted ||
+          error.code === 'GENERATION_CANCELLED' ||
+          error.authFailed
+        ) {
           throw error;
         }
+
         if (error.modelUnavailable) {
           break;
         }
+
         if (!error.retryable) {
           throw error;
         }
+
         if (error.skipModelRetries || attempt >= maxRetries) {
           break;
         }
+
         const delayMs = backoffDelayMs(error, attempt);
-        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
       }
     }
-    if (modelIndex < models.length - 1) {
-      console.warn(`[Itinerary generation] Model ${model} failed (${lastError?.statusCode || 'ERROR'}); trying fallback model ${models[modelIndex + 1]}.`);
-    }
   }
-  throw lastError;
+
+  throw lastError || new ItineraryError(
+    'All configured Gemini models failed. Try again later.',
+    502
+  );
 }
 
 function isoDateAt(startDate, dayIndex) {
@@ -536,8 +669,44 @@ function isVerifiedResearchPlace(place, destinationPoint) {
   try { sourceUrl = new URL(place.sourceUrl); } catch { return false; }
   if (sourceUrl.protocol !== 'https:' || sourceUrl.hostname !== 'www.openstreetmap.org') return false;
   const configuredRadius = Number(process.env.OSM_SEARCH_RADIUS_METERS);
-  const radiusMeters = Math.min(30000, Math.max(12000, Number.isFinite(configuredRadius) && configuredRadius > 0 ? configuredRadius : 18000));
+  const radiusMeters = Math.min(35000, Math.max(12000, Number.isFinite(configuredRadius) && configuredRadius > 0 ? configuredRadius : 25000));
   return validateCandidate(place, destinationPoint, radiusMeters, place.countryBoundaryVerified === true).ok;
+}
+
+function buildMealBreaks(dayActivities, isRelaxed) {
+  const morningEnd = dayActivities[0]?.endTimeMinutes;
+  const lunchStart = Number.isFinite(morningEnd) ? Math.max(12 * 60 + 15, morningEnd + 10) : 12 * 60 + 30;
+  const lunchEnd = lunchStart + (isRelaxed ? 75 : 60);
+  const eveningEnd = dayActivities[dayActivities.length - 1]?.endTimeMinutes;
+  const dinnerStart = Number.isFinite(eveningEnd) ? Math.max(19 * 60, eveningEnd + 20) : 19 * 60 + 30;
+
+  return [
+    {
+      meal: 'Breakfast',
+      timeWindow: isRelaxed ? '08:15 AM – 09:15 AM' : '08:00 AM – 08:45 AM',
+      note: 'Start with a relaxed breakfast before heading to your first stop.',
+    },
+    {
+      meal: 'Lunch',
+      timeWindow: `${formatMinutes12h(lunchStart)} – ${formatMinutes12h(lunchEnd)}`,
+      note: 'Midday meal break near your afternoon attractions.',
+    },
+    {
+      meal: 'Dinner',
+      timeWindow: `${formatMinutes12h(dinnerStart)} – ${formatMinutes12h(dinnerStart + 60)}`,
+      note: 'Evening dinner break at a verified local spot.',
+    },
+  ];
+}
+
+function resolvePriceMeta(place, cost) {
+  if (place?.feeTag === 'no' && cost === 0) {
+    return { priceStatus: 'verified', priceNote: 'Free entry (OpenStreetMap)' };
+  }
+  if (cost > 0) {
+    return { priceStatus: 'estimated', priceNote: 'Estimated per-person cost (not live)' };
+  }
+  return { priceStatus: 'unavailable', priceNote: 'Entry fee not published; check locally' };
 }
 
 function validateAndNormalize(plan, trip, mode, preferences, research, routeTimes) {
@@ -553,22 +722,39 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
   const budgetBreakdown = { accommodation: 0, food: 0, transport: 0, activities: 0, miscellaneous: 0, total: 0 };
   const days = [];
   const allSelectedAttractions = [];
+  const tripUsedPlaceIds = new Set();
+  const enforceUniqueAcrossTrip = research.attractions.length >= durationDays * 3;
+  const isRelaxedVibe = (preferences.considered || []).some((m) => /relax/i.test(String(m.vibe || '')));
+  const limitedAttractionsNotice = !enforceUniqueAcrossTrip && durationDays > 1
+    ? `OpenStreetMap verified ${research.attractions.length} distinct attraction${research.attractions.length === 1 ? '' : 's'} near ${trip.destination}. Wanderly paced the trip without inventing unverified places.`
+    : '';
 
   plan.days.forEach((plannedDay, index) => {
-    const dayNumber = index + 1;
-    const expectedDate = isoDateAt(trip.startDate, index);
-    if (!plannedDay || typeof plannedDay !== 'object' || Array.isArray(plannedDay) ||
-        plannedDay.dayNumber !== dayNumber || plannedDay.date !== expectedDate ||
-        !Array.isArray(plannedDay.activities) || plannedDay.activities.length !== 3 ||
-        !Array.isArray(plannedDay.foodRecommendations) || plannedDay.foodRecommendations.length < 1 ||
-        plannedDay.foodRecommendations.length > 2) {
-      throw new ItineraryValidationError(
-        `Gemini returned an invalid plan for day ${dayNumber}. No changes were saved.`,
-        { reason: 'invalid_day_plan', dayNumber }
-      );
-    }
-    const activitySlots = new Set();
-    const dayPlaceIds = new Set();
+  const dayNumber = index + 1;
+const expectedDate = isoDateAt(trip.startDate, index);
+
+if (
+  !plannedDay ||
+  typeof plannedDay !== 'object' ||
+  Array.isArray(plannedDay) ||
+  plannedDay.dayNumber !== dayNumber ||
+  plannedDay.date !== expectedDate ||
+  !Array.isArray(plannedDay.activities) ||
+  plannedDay.activities.length < 1 ||
+  plannedDay.activities.length > 3 ||
+  (enforceUniqueAcrossTrip && plannedDay.activities.length !== 3) ||
+  !Array.isArray(plannedDay.foodRecommendations) ||
+  plannedDay.foodRecommendations.length < 1 ||
+  plannedDay.foodRecommendations.length > 2
+) {
+  throw new ItineraryValidationError(
+    `Gemini returned an invalid plan for day ${dayNumber}. No changes were saved.`,
+    { reason: 'invalid_day_plan', dayNumber }
+  );
+}
+
+const activitySlots = new Set();
+const dayPlaceIds = new Set();
     const dayAttractions = [];
     let dayActivitiesCost = 0;
     for (const activity of plannedDay.activities) {
@@ -613,6 +799,13 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
           { reason: 'duplicate_place_id', dayNumber, placeId: place.id, slot: activity.slot }
         );
       }
+      if (enforceUniqueAcrossTrip && tripUsedPlaceIds.has(place.id)) {
+        throw new ItineraryError(`Gemini repeated an attraction across multiple days (${place.name}). No changes were saved; try again.`, 502);
+      }
+      const parsedHours = parseOpeningHours(place.openingHoursRaw || place.openingHours);
+      if (parsedHours.verified && !isOpenOnDate(parsedHours, expectedDate)) {
+        throw new ItineraryError(`${place.name} appears closed on ${expectedDate} (${getWeekdayName(expectedDate)}). Regenerating with open stops.`, 502);
+      }
       if (typeof activity.description !== 'string' || activity.description.trim().length < 8 ||
           activity.description.length > 400 || !Number.isInteger(activity.visitDurationMinutes) ||
           activity.visitDurationMinutes < 30 || activity.visitDurationMinutes > 300) {
@@ -624,15 +817,19 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       const cost = ensureNonNegativeWhole(activity.estimatedCostPerPersonINR, 'activity cost');
       activitySlots.add(activity.slot);
       dayPlaceIds.add(place.id);
+      tripUsedPlaceIds.add(place.id);
       dayActivitiesCost += cost;
-      dayAttractions.push({ source: activity, place, cost });
+      dayAttractions.push({ source: activity, place, cost, parsedHours });
     }
-    if (activitySlots.size !== 3) {
-      throw new ItineraryValidationError(
-        `Gemini omitted a time slot on day ${dayNumber}. No changes were saved.`,
-        { reason: 'omitted_time_slot', dayNumber }
-      );
-    }
+if (
+  activitySlots.size !== plannedDay.activities.length ||
+  (enforceUniqueAcrossTrip && activitySlots.size !== 3)
+) {
+  throw new ItineraryValidationError(
+    `Gemini omitted or duplicated a time slot on day ${dayNumber}. No changes were saved.`,
+    { reason: 'invalid_time_slots', dayNumber }
+  );
+}
     const dayFoodIds = new Set();
     const foodRecommendations = plannedDay.foodRecommendations.map((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -670,7 +867,9 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       dayFoodIds.add(place.id);
       return {
         name: place.name,
-        location: place.location || trip.destination,
+        location: place.address || place.location || trip.destination,
+        cuisine: place.cuisine || '',
+        openingHours: place.openingHours || 'Hours not verified',
         recommendation: item.recommendation.trim(),
         sourceId: place.id,
         sourceUrl: place.sourceUrl,
@@ -692,29 +891,57 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     const dayTitle = typeof plannedDay.title === 'string' && plannedDay.title.trim()
       ? plannedDay.title.trim().slice(0, 100)
       : `Day ${index + 1} in ${trip.destination}`;
+    const isArrivalDay = durationDays > 1 && index === 0 && Boolean(trip.startingLocation && trip.startingLocation.toLowerCase() !== trip.destination.toLowerCase());
+    const isDepartureDay = durationDays > 1 && index === durationDays - 1;
+    const paceNote = isArrivalDay
+      ? 'Arrival day pacing with extra check-in buffer.'
+      : isDepartureDay
+      ? 'Departure day pacing with earlier wrap-up for return travel.'
+      : isRelaxedVibe
+      ? 'Relaxed pace with extra transition and meal breaks.'
+      : '';
+
     days.push({
       day: index + 1,
       date: expectedDate,
       title: `Day ${index + 1}: ${dayTitle.replace(/^Day\s+\d+\s*:?\s*/i, '')}`,
       aiNote: `Estimated per-person spend: ₹${total.toLocaleString('en-IN')}. Prices are estimates, not live rates.`,
-      activities: dayAttractions.map(({ source, place, cost }) => ({
-        id: `osm-${crypto.randomUUID()}`,
-        slot: source.slot,
-        title: place.name,
-        location: place.location || trip.destination,
-        description: source.description.trim(),
-        cost,
-        duration: durationLabel(source.visitDurationMinutes),
-        visitDurationMinutes: source.visitDurationMinutes,
-        travelTimeMinutes: 0,
-      travelFrom: '',
-        aiRecommended: true,
-        image: '',
-        coords: [place.lat, place.lon],
-        sourceId: place.id,
-        sourceUrl: place.sourceUrl,
-      })),
+      paceNote,
+      activities: dayAttractions.map(({ source, place, cost, parsedHours }) => {
+        const priceMeta = resolvePriceMeta(place, cost);
+        return {
+          id: `osm-${crypto.randomUUID()}`,
+          slot: source.slot,
+          title: place.name,
+          location: place.location || trip.destination,
+          address: place.address || place.location || trip.destination,
+          description: source.description.trim(),
+          startTime: '',
+          endTime: '',
+          openingHours: parsedHours.verified ? parsedHours.label : 'Hours not verified',
+          operatingDays: parsedHours.operatingDays || '',
+          cost,
+          priceStatus: priceMeta.priceStatus,
+          priceNote: priceMeta.priceNote,
+          duration: durationLabel(source.visitDurationMinutes),
+          visitDurationMinutes: source.visitDurationMinutes,
+          travelTimeMinutes: 0,
+          travelDistanceKm: 0,
+          travelEstimateSource: '',
+          travelFrom: '',
+          aiRecommended: true,
+          image: '',
+          imageAttribution: '',
+          imageLicense: '',
+          imageSourceUrl: '',
+          coords: [place.lat, place.lon],
+          sourceId: place.id,
+          sourceUrl: place.sourceUrl,
+          _parsedHours: parsedHours,
+        };
+      }),
       foodRecommendations,
+      mealBreaks: [],
       budgetBreakdown: { ...categoryCosts, total },
     });
     allSelectedAttractions.push(...dayAttractions.map(({ place }) => place));
@@ -752,31 +979,48 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     };
   };
 
-  days.forEach((day) => {
+  days.forEach((day, dayIdx) => {
     const ordered = [];
     const pending = day.activities.map((activity) => ({
       activity,
       place: research.attractions.find((item) => item.id === activity.sourceId),
     }));
-    // The journey from the actual trip origin is planned separately in the
-    // transportation comparison. Daily itinerary routing starts in-destination
-    // so a long-distance origin never distorts day-one pacing.
+    const isArrivalDay = durationDays > 1 && dayIdx === 0 && Boolean(trip.startingLocation && trip.startingLocation.toLowerCase() !== trip.destination.toLowerCase());
+    let cursorMinutes = (isArrivalDay || isRelaxedVibe) ? 9 * 60 + 30 : 9 * 60;
     let previous = center;
+
     while (pending.length) {
       pending.sort((left, right) => legMetric(previous, left.place).durationMinutes - legMetric(previous, right.place).durationMinutes);
       const next = pending.shift();
       const leg = legMetric(previous, next.place);
+      const travelBuffer = ordered.length === 0 ? 10 : (ordered.length === 1 ? (isRelaxedVibe ? 75 : 60) : 20);
+      const desiredStart = ordered.length === 0 ? cursorMinutes : cursorMinutes + leg.durationMinutes + travelBuffer;
+      const visitMins = next.activity.visitDurationMinutes || 90;
+      const fittedStart = fitVisitInOpeningHours(next.activity._parsedHours, day.date, desiredStart, visitMins);
+      const startMinutes = fittedStart !== null ? fittedStart : desiredStart;
+      const endMinutes = startMinutes + visitMins;
+
       next.activity.travelTimeMinutes = leg.durationMinutes;
       next.activity.travelDistanceKm = leg.distanceKm;
       next.activity.travelEstimateSource = leg.source;
       next.activity.travelFrom = ordered.length === 0
         ? 'Destination center'
         : ordered[ordered.length - 1].title;
-      next.activity.slot = DAY_SLOTS[ordered.length];
+      next.activity.slot = DAY_SLOTS[ordered.length] || 'Evening';
+      next.activity.startTime = formatMinutes12h(startMinutes);
+      next.activity.endTime = formatMinutes12h(endMinutes);
+      next.activity.endTimeMinutes = endMinutes;
+      delete next.activity._parsedHours;
+
       ordered.push(next.activity);
+      cursorMinutes = endMinutes;
       previous = next.place;
     }
+
+    day.mealBreaks = buildMealBreaks(ordered, isRelaxedVibe);
+    ordered.forEach((act) => { delete act.endTimeMinutes; });
     day.activities = ordered;
+
     const dayHours = ordered.reduce((sum, activity) => sum + activity.visitDurationMinutes + activity.travelTimeMinutes, 0);
     if (dayHours > 600) {
       throw new ItineraryError(`The route for day ${day.day} is too long to be realistic. No changes were saved; try again.`, 422);
@@ -789,6 +1033,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     summary: typeof plan.summary === 'string' ? plan.summary.trim().slice(0, 600) : '',
     durationDays,
     routePointCount: allRoutePoints.length,
+    limitedAttractionsNotice,
   };
 }
 
@@ -968,6 +1213,26 @@ async function generateAndSaveItinerary(trip, {
   }
   if (!normalized) throw previousBudgetFailure || lastPlanFailure || new ItineraryError('Unable to build a valid itinerary. Try again.', 502);
 
+  // Enrich finalized attraction cards with verified Wikipedia/Wikimedia photographs
+  const selectedPlaceIds = [...new Set(
+    normalized.days.flatMap((day) => day.activities.map((act) => act.sourceId).filter(Boolean))
+  )];
+  const selectedAttractionObjects = selectedPlaceIds
+    .map((id) => research.attractions.find((p) => p.id === id))
+    .filter(Boolean);
+  const mediaMap = await enrichPlacesWithMedia(selectedAttractionObjects);
+  normalized.days.forEach((day) => {
+    day.activities.forEach((activity) => {
+      const media = mediaMap.get(activity.sourceId);
+      if (media) {
+        if (media.image) activity.image = media.image;
+        if (media.imageAttribution) activity.imageAttribution = media.imageAttribution;
+        if (media.imageLicense) activity.imageLicense = media.imageLicense;
+        if (media.imageSourceUrl) activity.imageSourceUrl = media.imageSourceUrl;
+      }
+    });
+  });
+
   if (signal?.aborted) {
     const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
     cancelled.code = 'GENERATION_CANCELLED';
@@ -1001,7 +1266,9 @@ async function generateAndSaveItinerary(trip, {
     budgetBreakdown: normalized.budgetBreakdown,
     transportCostBasis: 'local_only',
     priceBasis: 'Estimated only; prices are not live.',
-    sourceAttribution: 'Place names, locations, and coordinates from OpenStreetMap contributors.',
+    sourceAttribution: 'Place names, locations, and coordinates from OpenStreetMap contributors. Attraction images via Wikimedia Commons / Wikipedia.',
+    limitedAttractionsNotice: normalized.limitedAttractionsNotice || '',
+    weatherNote: latestTrip.weatherSummary || '',
     version,
     modifiedAt: null,
     needsRegeneration: false,
@@ -1033,7 +1300,12 @@ module.exports = {
   reopenFinalizedItinerary,
   snapshotCurrent,
   verifyGeminiConfiguration,
+  requestGemini,
   durationLabel,
+  isVerifiedResearchPlace,
+  resolvePriceMeta,
+  scoreCandidateForPreferences,
+  geographicDistanceKm,
   _testOnly: {
     validateAndNormalize,
     BudgetExceededError,

@@ -14,6 +14,7 @@ import {
   Receipt,
   CheckSquare,
   Trash2,
+  RefreshCw,
 } from 'lucide-react';
 import AppLayout from '../layouts/AppLayout';
 import SmartImage from '../components/SmartImage';
@@ -63,6 +64,7 @@ export default function TripDetailsPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingTrip, setDeletingTrip] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [replanTrigger, setReplanTrigger] = useState(0);
   const [markingRead, setMarkingRead] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
@@ -220,6 +222,19 @@ export default function TripDetailsPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {trip.itinerary?.length > 0 && trip.itineraryMeta?.status !== 'Finalized' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('itinerary');
+                      setReplanTrigger((prev) => prev + 1);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] transition-colors shadow-sm"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Replan Itinerary
+                  </button>
+                )}
                 {isOrganizer && (
                   <>
                     <button
@@ -355,7 +370,7 @@ export default function TripDetailsPage() {
               onSwitchToItinerary={() => setActiveTab('itinerary')}
             />
           )}
-          {activeTab === 'itinerary' && <TripItineraryTab trip={trip} />}
+          {activeTab === 'itinerary' && <TripItineraryTab trip={trip} replanTrigger={replanTrigger} />}
           {activeTab === 'voting' && <TripVotingTab trip={trip} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}
           {activeTab === 'expenses' && <TripExpensesTab trip={trip} />}
