@@ -5,6 +5,8 @@ const FORECAST_HORIZON_DAYS = 16;
 const HISTORICAL_YEARS_COUNT = 3;
 const ARCHIVE_LAG_DAYS = 5;
 const WEATHER_TIMEOUT_MS = 9000;
+const WEATHER_MAX_RETRIES = 2;
+const WEATHER_RETRY_BASE_MS = 350;
 
 const weatherCache = new Map();
 const weatherInFlight = new Map();
@@ -35,11 +37,13 @@ function shiftIsoYear(isoDate, targetYear) {
 function priorYearsForRange(startIso, endIso, todayIso, count = HISTORICAL_YEARS_COUNT) {
   const cutoffIso = addDaysIso(todayIso, -ARCHIVE_LAG_DAYS);
   const startYear = Number(startIso.slice(0, 4));
+  const endYear = Number(endIso.slice(0, 4));
+  const yearSpan = Math.max(0, endYear - startYear);
   const todayYear = Number(todayIso.slice(0, 4));
   const years = [];
   let candidateYear = Math.min(startYear, todayYear);
   while (years.length < count && candidateYear >= 1950) {
-    const shiftedEnd = shiftIsoYear(endIso, candidateYear);
+    const shiftedEnd = shiftIsoYear(endIso, candidateYear + yearSpan);
     if (shiftedEnd <= cutoffIso) {
       years.push(candidateYear);
     }
@@ -48,24 +52,65 @@ function priorYearsForRange(startIso, endIso, todayIso, count = HISTORICAL_YEARS
   return years;
 }
 
-async function fetchWeatherJson(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), WEATHER_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (weather planning)',
-        Accept: 'application/json',
-      },
-    });
-    if (!response.ok) {
-      throw new Error(`Weather API HTTP ${response.status}`);
+function retryDelayMs(response, attempt) {
+  const retryAfter = response?.headers?.get?.('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(2500, Math.max(100, seconds * 1000));
     }
-    return await response.json();
-  } finally {
-    clearTimeout(timer);
   }
+  return Math.min(2000, WEATHER_RETRY_BASE_MS * (2 ** attempt));
+}
+
+async function fetchWeatherJson(url) {
+  let lastError;
+  for (let attempt = 0; attempt <= WEATHER_MAX_RETRIES; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), WEATHER_TIMEOUT_MS);
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (weather planning)',
+          Accept: 'application/json',
+        },
+      });
+      if (!response.ok) {
+        const errorBody = await response.text().catch(() => '');
+        let detail = '';
+        if (errorBody) {
+          try {
+            const parsed = JSON.parse(errorBody);
+            detail = String(parsed?.reason || parsed?.error?.message || parsed?.message || '').trim();
+          } catch {
+            detail = errorBody.replace(/\s+/g, ' ').trim();
+          }
+        }
+        const suffix = detail ? `: ${detail.slice(0, 180)}` : '';
+        const httpError = new Error(`Weather API HTTP ${response.status}${suffix}`);
+        httpError.statusCode = response.status;
+        if ((response.status === 429 || response.status >= 500) && attempt < WEATHER_MAX_RETRIES) {
+          lastError = httpError;
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs(response, attempt)));
+          continue;
+        }
+        throw httpError;
+      }
+      return await response.json();
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        lastError = new Error('Weather API request timed out');
+        lastError.statusCode = 504;
+      } else {
+        lastError = error;
+      }
+      throw lastError;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError || new Error('Weather API request failed');
 }
 
 function describeWeatherCode(code) {
@@ -243,9 +288,14 @@ async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
   const years = priorYearsForRange(startDate, endDate, todayIso, HISTORICAL_YEARS_COUNT);
   if (!years.length) return null;
 
-  const samples = await Promise.allSettled(years.map((year) => {
+  const yearSpan = Math.max(0, Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)));
+  const valid = [];
+  const failures = [];
+
+  // Query sequentially to avoid triggering per-second rate limits on shared deployment IPs.
+  for (const year of years) {
     const shiftedStart = shiftIsoYear(startDate, year);
-    const shiftedEnd = shiftIsoYear(endDate, year);
+    const shiftedEnd = shiftIsoYear(endDate, year + yearSpan);
     const url = new URL(base);
     url.searchParams.set('latitude', String(lat));
     url.searchParams.set('longitude', String(lon));
@@ -253,12 +303,20 @@ async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
     url.searchParams.set('end_date', shiftedEnd);
     url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code');
     url.searchParams.set('timezone', 'auto');
-    return fetchWeatherJson(url).then((payload) => aggregateDailyRows(payload?.daily, 'historical_seasonal_average'));
-  }));
+    try {
+      const payload = await fetchWeatherJson(url);
+      const aggregated = aggregateDailyRows(payload?.daily, 'historical_seasonal_average');
+      if (aggregated) valid.push(aggregated);
+    } catch (error) {
+      failures.push(`${shiftedStart}..${shiftedEnd}: ${String(error.message || 'failed').slice(0, 120)}`);
+    }
+  }
 
-  const valid = samples
-    .filter((entry) => entry.status === 'fulfilled' && entry.value)
-    .map((entry) => entry.value);
+  if (failures.length && !valid.length) {
+    console.warn(`[Weather] Open-Meteo archive failed for all ${years.length} sampled years (${failures.join(' | ')})`);
+  } else if (failures.length) {
+    console.warn(`[Weather] Open-Meteo archive partial failure (${failures.join(' | ')})`);
+  }
   if (!valid.length) return null;
 
   const targetDates = enumerateDates(startDate, endDate);
@@ -281,13 +339,43 @@ async function fetchHistoricalSegment(lat, lon, startDate, endDate, todayIso) {
   };
 }
 
+async function geocodeWithOpenMeteo(destination) {
+  const base = (process.env.OPEN_METEO_GEOCODING_URL || 'https://geocoding-api.open-meteo.com/v1/search').trim();
+  const trimmed = String(destination || '').trim();
+  if (!trimmed) throw new Error('Empty destination');
+  const candidates = [trimmed];
+  const leading = trimmed.split(',')[0]?.trim();
+  if (leading && leading !== trimmed) candidates.push(leading);
+
+  for (const name of candidates) {
+    const url = new URL(base);
+    url.searchParams.set('name', name);
+    url.searchParams.set('count', '1');
+    url.searchParams.set('language', 'en');
+    url.searchParams.set('format', 'json');
+    const payload = await fetchWeatherJson(url);
+    const match = payload?.results?.[0];
+    const lat = Number(match?.latitude);
+    const lon = Number(match?.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+      return { lat, lon };
+    }
+  }
+  throw new Error(`Open-Meteo geocoding found no match for "${trimmed}"`);
+}
+
 async function resolveCoordinates(destination, knownCoords = []) {
   if (Array.isArray(knownCoords) && knownCoords.length === 2 &&
       Number.isFinite(Number(knownCoords[0])) && Number.isFinite(Number(knownCoords[1]))) {
     return { lat: Number(knownCoords[0]), lon: Number(knownCoords[1]) };
   }
-  const point = await geocodeDestination(destination);
-  return { lat: point.lat, lon: point.lon };
+  try {
+    const point = await geocodeDestination(destination);
+    return { lat: point.lat, lon: point.lon };
+  } catch (nominatimError) {
+    console.warn(`[Weather] Nominatim geocoding failed for "${destination}", trying Open-Meteo fallback: ${String(nominatimError.message || 'failed').slice(0, 140)}`);
+    return geocodeWithOpenMeteo(destination);
+  }
 }
 
 async function getTripWeather({ destination, startDate, endDate, knownCoords = [], todayIso = new Date().toISOString().slice(0, 10) }) {
@@ -319,7 +407,8 @@ async function getTripWeather({ destination, startDate, endDate, knownCoords = [
   let coords;
   try {
     coords = await resolveCoordinates(destination, knownCoords);
-  } catch {
+  } catch (error) {
+    console.warn(`[Weather] Could not resolve coordinates for "${destination}": ${String(error.message || 'failed').slice(0, 160)}`);
     return unavailable;
   }
 

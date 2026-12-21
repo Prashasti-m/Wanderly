@@ -435,7 +435,6 @@ async function checkSingleGeminiModel(model, apiKey) {
   }
 }
 
-async function requestGeminiOnce(prompt, model, apiKey, signal, schema = responseSchema()) {
 async function verifyGeminiConfiguration() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -464,7 +463,7 @@ async function verifyGeminiConfiguration() {
   };
 }
 
-async function requestGeminiOnce(prompt, model, apiKey, signal) {
+async function requestGeminiOnce(prompt, model, apiKey, signal, schema = responseSchema()) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
