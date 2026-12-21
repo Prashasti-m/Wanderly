@@ -8,6 +8,7 @@ const {
   finalizeTripDraft,
   updateTripDraft,
   updateTripDetails,
+  deleteTrip,
   saveTripPreferences,
   markTripNotificationsRead,
   serializeTrip,
@@ -141,7 +142,9 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
   const realTripFindById = Trip.findById;
   const realTripFindOneAndUpdate = Trip.findOneAndUpdate;
   const realTripUpdateOne = Trip.updateOne;
+  const realTripDeleteOne = Trip.deleteOne;
   const realInvitationFind = Invitation.find;
+  const realInvitationDeleteMany = Invitation.deleteMany;
   const realReadyStateDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
 
   const envKeys = [
@@ -613,12 +616,57 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
         Trip.create = realTripCreate;
       }
     });
+
+    await t.test('permanently deletes a trip and its invitations only when requested by the organizer', async () => {
+      const creatorId = new mongoose.Types.ObjectId();
+      const friendId = new mongoose.Types.ObjectId();
+      const doc = makeTripDoc({ creatorId, friendId, status: 'Planning', itineraryStatus: 'Group Personalized' });
+      let storedTrip = doc;
+      const deletedFilters = { trips: [], invitations: [] };
+      Trip.findById = async (id) => (storedTrip && id === storedTrip._id.toString() ? storedTrip : null);
+      Trip.deleteOne = async (filter) => {
+        deletedFilters.trips.push(filter);
+        if (storedTrip && filter?._id?.toString() === storedTrip._id.toString()) {
+          storedTrip = null;
+        }
+        return { deletedCount: 1 };
+      };
+      Invitation.deleteMany = async (filter) => {
+        deletedFilters.invitations.push(filter);
+        return { deletedCount: 1 };
+      };
+
+      const invalidIdRes = mockRes();
+      await deleteTrip({ params: { tripId: 'not-an-id' }, user: { _id: creatorId } }, invalidIdRes, (err) => { throw err; });
+      assert.equal(invalidIdRes.statusCode, 400);
+
+      const forbiddenRes = mockRes();
+      await deleteTrip({ params: { tripId: doc._id.toString() }, user: { _id: friendId } }, forbiddenRes, (err) => { throw err; });
+      assert.equal(forbiddenRes.statusCode, 403);
+      assert.equal(deletedFilters.trips.length, 0);
+      assert.equal(deletedFilters.invitations.length, 0);
+
+      const deleteRes = mockRes();
+      await deleteTrip({ params: { tripId: doc._id.toString() }, user: { _id: creatorId } }, deleteRes, (err) => { throw err; });
+      assert.equal(deleteRes.statusCode, 200);
+      assert.equal(deleteRes.body.tripId, doc._id.toString());
+      assert.equal(deletedFilters.invitations.length, 1);
+      assert.equal(deletedFilters.invitations[0].tripId.toString(), doc._id.toString());
+      assert.equal(deletedFilters.trips.length, 1);
+      assert.equal(deletedFilters.trips[0]._id.toString(), doc._id.toString());
+
+      const notFoundRes = mockRes();
+      await deleteTrip({ params: { tripId: doc._id.toString() }, user: { _id: creatorId } }, notFoundRes, (err) => { throw err; });
+      assert.equal(notFoundRes.statusCode, 404);
+    });
   } finally {
     global.fetch = realFetch;
     Trip.findById = realTripFindById;
     Trip.findOneAndUpdate = realTripFindOneAndUpdate;
     Trip.updateOne = realTripUpdateOne;
+    Trip.deleteOne = realTripDeleteOne;
     Invitation.find = realInvitationFind;
+    Invitation.deleteMany = realInvitationDeleteMany;
     if (realReadyStateDescriptor) {
       Object.defineProperty(mongoose.connection, 'readyState', realReadyStateDescriptor);
     }

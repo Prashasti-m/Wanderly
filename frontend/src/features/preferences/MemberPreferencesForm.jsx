@@ -99,11 +99,15 @@ function TagGroupSelector({
 export default function MemberPreferencesForm({
   initialPreferences,
   onSubmit,
+  onCancel,
   isSaving = false,
   title = 'Update My Preferences',
   description = 'These preferences are yours and can be updated later.',
   submitLabel = 'Save My Preferences',
   budgetLabel = 'Your Individual Budget',
+  budgetInputId = 'member-budget',
+  showHeader = true,
+  className = 'space-y-5 rounded-3xl border border-slate-100 bg-white p-5 shadow-soft sm:p-6',
 }) {
   const [budget, setBudget] = useState('');
   const [vibes, setVibes] = useState([]);
@@ -113,31 +117,32 @@ export default function MemberPreferencesForm({
   const [activityPreferences, setActivityPreferences] = useState([]);
   const [error, setError] = useState('');
 
+  const serializedInitial = JSON.stringify({
+    submitted: Boolean(initialPreferences?.submitted),
+    budget: initialPreferences?.budget ?? null,
+    travelVibe: initialPreferences?.travelVibe || '',
+    interests: initialPreferences?.interests || [],
+    foodPreferences: initialPreferences?.foodPreferences || [],
+    accommodationPreferences: initialPreferences?.accommodationPreferences || [],
+    activityPreferences: initialPreferences?.activityPreferences || [],
+  });
+
   useEffect(() => {
-    const submitted = Boolean(initialPreferences?.submitted);
-    setBudget(submitted && initialPreferences?.budget ? String(initialPreferences.budget) : '');
+    const parsed = JSON.parse(serializedInitial);
+    const submitted = Boolean(parsed.submitted);
+    setBudget(submitted && parsed.budget ? String(parsed.budget) : '');
     const parsedVibes = submitted
-      ? (Array.isArray(initialPreferences?.travelVibe)
-          ? initialPreferences.travelVibe
-          : String(initialPreferences?.travelVibe || '')
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean))
+      ? String(parsed.travelVibe || '')
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean)
       : [];
     setVibes(parsedVibes);
-    setInterests(submitted ? initialPreferences?.interests || [] : []);
-    setFoodPreferences(submitted ? initialPreferences?.foodPreferences || [] : []);
-    setAccommodationPreferences(submitted ? initialPreferences?.accommodationPreferences || [] : []);
-    setActivityPreferences(submitted ? initialPreferences?.activityPreferences || [] : []);
-  }, [
-    initialPreferences?.submitted,
-    initialPreferences?.budget,
-    initialPreferences?.travelVibe,
-    initialPreferences?.interests,
-    initialPreferences?.foodPreferences,
-    initialPreferences?.accommodationPreferences,
-    initialPreferences?.activityPreferences,
-  ]);
+    setInterests(submitted ? parsed.interests : []);
+    setFoodPreferences(submitted ? parsed.foodPreferences : []);
+    setAccommodationPreferences(submitted ? parsed.accommodationPreferences : []);
+    setActivityPreferences(submitted ? parsed.activityPreferences : []);
+  }, [serializedInitial]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -170,19 +175,21 @@ export default function MemberPreferencesForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5 rounded-3xl border border-slate-100 bg-white p-5 shadow-soft sm:p-6">
-      <div className="flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]">
-          <Sliders className="h-4.5 w-4.5" />
+    <form onSubmit={handleSubmit} className={className}>
+      {showHeader && (
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]">
+            <Sliders className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-[#172B4D]">{title}</h2>
+            <p className="text-xs text-slate-500">{description}</p>
+          </div>
         </div>
-        <div>
-          <h2 className="font-display text-base font-bold text-[#172B4D]">{title}</h2>
-          <p className="text-xs text-slate-500">{description}</p>
-        </div>
-      </div>
+      )}
 
       <BudgetSelector
-        id="member-budget"
+        id={budgetInputId}
         label={budgetLabel}
         value={budget}
         onChange={setBudget}
@@ -231,9 +238,16 @@ export default function MemberPreferencesForm({
       />
 
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
-      <Button type="submit" className="w-full" disabled={isSaving}>
-        {isSaving ? 'Saving...' : submitLabel}
-      </Button>
+      <div className={onCancel ? 'flex flex-wrap justify-end gap-2 pt-1' : ''}>
+        {onCancel && (
+          <Button type="button" variant="ghost" disabled={isSaving} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button type="submit" className={onCancel ? '' : 'w-full'} disabled={isSaving}>
+          {isSaving ? 'Saving...' : submitLabel}
+        </Button>
+      </div>
     </form>
   );
 }

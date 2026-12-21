@@ -6,6 +6,7 @@ const {
   updateTripDetails,
   finalizeTripDraft,
   deleteTripDraft,
+  deleteTrip,
   getTrips,
   getTripById,
   getTripPreferences,
@@ -53,6 +54,7 @@ router.patch('/:tripId/draft', updateTripDraft);
 router.patch('/:tripId', updateTripDetails);
 router.post('/:tripId/finalize', itineraryGenerationLimiter, finalizeTripDraft);
 router.delete('/:tripId/draft', deleteTripDraft);
+router.delete('/:tripId', deleteTrip);
 router.get('/:tripId/preferences', getTripPreferences);
 router.put('/:tripId/preferences', saveTripPreferences);
 router.post('/:tripId/notifications/read', markTripNotificationsRead);

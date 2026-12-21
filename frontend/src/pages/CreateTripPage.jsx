@@ -478,7 +478,7 @@ export default function CreateTripPage() {
                     setFormData({ ...formData, name: e.target.value });
                     setStepError('');
                   }}
-                  placeholder="e.g., Summer Euro Rail Reunion"
+                  placeholder="e.g., Reunion Summer Trip "
                   className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
                 />
               </div>
@@ -496,7 +496,7 @@ export default function CreateTripPage() {
                       setFormData({ ...formData, destination: e.target.value });
                       setStepError('');
                     }}
-                    placeholder="City or Country (e.g., Kyoto & Osaka, Japan)"
+                    placeholder="City or Country (e.g., Goa or Mumbai, India)"
                     className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
                   />
                 </div>
@@ -960,7 +960,7 @@ export default function CreateTripPage() {
               </Button>
             ) : (
               <Button
-                onClick={()=>handleCreateTrip()}
+                onClick={() => handleCreateTrip()}
                 variant="primary"
                 disabled={isSubmitting}
                 iconLeft={<Sparkles className="h-4 w-4" />}

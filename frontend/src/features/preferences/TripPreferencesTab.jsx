@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Clock3, Sparkles } from 'lucide-react';
+import { CheckCircle2, Clock3, Pencil, Sparkles } from 'lucide-react';
+import Button from '../../components/Button';
 import MemberAvatar from '../../components/MemberAvatar';
+import Modal from '../../components/Modal';
 import MemberPreferencesForm from './MemberPreferencesForm';
 import { useAuth } from '../../context/AuthContext';
 import { useTrips } from '../../context/TripContext';
@@ -13,6 +15,7 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
   const { submitMemberPreferences } = useTrips();
   const { showToast } = useToast();
   const [isSaving, setIsSaving] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
   const groupPreferences = getGroupPreferences(trip);
   const isOrganizer = String(
     typeof trip.createdBy === 'object' ? trip.createdBy?.id || trip.createdBy?._id : trip.createdBy
@@ -25,6 +28,7 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
     try {
       await submitMemberPreferences(trip.id, preferences);
       showToast('Your individual preferences were saved!');
+      setEditModalOpen(false);
     } catch (error) {
       showToast(error.message || 'Unable to save your preferences.', 'error');
       throw error;
@@ -54,14 +58,29 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
                 {groupPreferences.submittedCount} submitted · {groupPreferences.pendingCount} pending · each budget belongs to that member.
               </p>
             </div>
-            <div className="rounded-2xl bg-[#087E83]/10 px-4 py-2.5 text-right">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#087E83]">Combined Submitted Budgets</p>
-              <p className="font-display text-lg font-extrabold text-[#172B4D]">{formatCurrency(groupPreferences.totalGroupBudget)}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              {currentMember && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  iconLeft={<Pencil className="h-3.5 w-3.5" />}
+                  onClick={() => setEditModalOpen(true)}
+                >
+                  {currentMember.preferencesSubmitted ? 'Edit My Preferences' : 'Add My Preferences'}
+                </Button>
+              )}
+              <div className="rounded-2xl bg-[#087E83]/10 px-4 py-2.5 text-right">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#087E83]">Combined Submitted Budgets</p>
+                <p className="font-display text-lg font-extrabold text-[#172B4D]">{formatCurrency(groupPreferences.totalGroupBudget)}</p>
+              </div>
             </div>
           </div>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {groupPreferences.members.map((member) => (
+            {groupPreferences.members.map((member) => {
+              const isCurrentUser = String(member.userId) === String(user?.id);
+              return (
               <article key={member.userId} className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
@@ -69,7 +88,7 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-[#172B4D]">{member.name}</p>
                       <p className="text-xs text-slate-500">
-                        {String(member.userId) === String(user?.id) ? 'Your preferences' : 'Individual preferences'}
+                        {isCurrentUser ? 'Your preferences' : 'Individual preferences'}
                       </p>
                     </div>
                   </div>
@@ -111,8 +130,21 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
                 ) : (
                   <p className="mt-4 text-xs text-slate-500">Waiting for this member to add their own budget and travel preferences.</p>
                 )}
+                {isCurrentUser && (
+                  <div className="mt-4 border-t border-slate-200/70 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setEditModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#087E83]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#087E83] hover:bg-[#087E83] hover:text-white transition-colors"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      {member.submitted ? 'Edit Preferences' : 'Add Preferences'}
+                    </button>
+                  </div>
+                )}
               </article>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -152,6 +184,28 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
           </div>
         )}
       </section>
+
+      {currentMember && (
+        <Modal
+          isOpen={editModalOpen}
+          onClose={() => !isSaving && setEditModalOpen(false)}
+          title="Edit Your Travel Preferences"
+          subtitle="Update your budget, travel style, interests, food, stay, and activity preferences."
+          size="lg"
+        >
+          <MemberPreferencesForm
+            initialPreferences={initialPreferences}
+            onSubmit={handleSave}
+            onCancel={() => setEditModalOpen(false)}
+            isSaving={isSaving}
+            showHeader={false}
+            submitLabel="Save Preferences"
+            budgetLabel="Your Individual Budget"
+            budgetInputId="member-budget-modal"
+            className="space-y-5"
+          />
+        </Modal>
+      )}
     </div>
   );
 }

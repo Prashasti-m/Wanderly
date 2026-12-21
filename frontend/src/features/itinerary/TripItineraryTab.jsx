@@ -192,8 +192,16 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
     }
     setSavingActivity(true);
     try {
-      await addItineraryActivity(trip.id, form.day, form);
-      showToast('Added stop to your itinerary!');
+      const updatedTrip = await addItineraryActivity(trip.id, form.day, form);
+      const targetDay = updatedTrip?.itinerary?.find((d) => d.day === Number(form.day));
+      const lastAdded = targetDay?.activities?.[targetDay.activities.length - 1];
+      const hasVerifiedPin = Array.isArray(lastAdded?.coords) && lastAdded.coords.length === 2;
+      showToast(
+        hasVerifiedPin
+          ? 'Added stop to your itinerary and verified its map pin!'
+          : 'Added stop to your itinerary! Map pin omitted because coordinates could not be verified.',
+        hasVerifiedPin ? 'success' : 'info'
+      );
       setSelectedDay(Number(form.day));
       setForm({ day: 1, slot: 'Morning', title: '', location: '', description: '', cost: '2500', visitDurationMinutes: '120' });
       setFormError('');

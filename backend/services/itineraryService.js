@@ -14,12 +14,22 @@ const {
 const DAY_SLOTS = ['Morning', 'Afternoon', 'Evening'];
 const MAX_VERSION_HISTORY = 10;
 const GEMINI_TIMEOUT_MS = 50000;
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
 
 class ItineraryError extends Error {
   constructor(message, statusCode = 502) {
     super(message);
     this.statusCode = statusCode;
     this.code = 'ITINERARY_GENERATION_ERROR';
+  }
+}
+
+class ItineraryValidationError extends ItineraryError {
+  constructor(message, details = {}) {
+    super(message, 502);
+    this.code = 'ITINERARY_PLAN_VALIDATION_ERROR';
+    this.details = details;
   }
 }
 
@@ -328,6 +338,8 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
     'Create a realistic, source-constrained, day-wise travel itinerary as JSON.',
     'Attractions and food venues MUST be selected only by exact id from the supplied OpenStreetMap candidate list. Never invent, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.',
     `Use ${rankedAttractions.length >= duration * 3 ? 'three distinct attraction candidates per day (Morning, Afternoon, Evening) and NEVER repeat an attraction across different days' : 'up to three distinct attraction candidates per day without inventing places when candidates are limited'}. Choose nearby places on the same day. Respect each place\'s openingHours and operatingDays for the exact weekday of that date—never schedule a place on a day it is closed. Keep total planned visit time plus travel within about ${relaxedMode ? '7–8' : '9–10'} hours/day, accounting for arrival on Day 1 and departure on the final day. Use 1 to 2 verified food venues per day matching foodPreferences when available.`,
+    'Attractions and food venues MUST be selected only by exact id from the supplied verifiedOpenStreetMapCandidates list (use kind="attraction" ids ONLY in activities and kind="food" ids ONLY in foodRecommendations). Never invent, modify, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.',
+    'Use exactly three distinct attraction candidates per day, assigning each of Morning, Afternoon, and Evening exactly once per day with no duplicate placeIds and no duplicate time slots. Avoid repeating attraction placeIds across different days when enough candidates are available. Keep total planned visit time plus travel within about 10 hours/day. Use at least one verified food venue per day and no more than two distinct food venues per day.',
     'The per-person budget is a hard maximum for the complete trip, not a per-day budget. Estimate the full trip total across every date and keep its sum at or below perPersonBudgetINR. Daily allocations are planning targets that sum to the whole-trip budget; costs may be higher on some days and lower on others as long as the complete trip total stays within the cap.',
     'Include per-person estimates in Indian Rupees for accommodation, food, local in-destination transport only, activity fees, and miscellaneous expenses. Do not include travel from the starting location to the destination, airport/station transfers for that main journey, or the return journey; those costs are planned separately by Wanderly transportation options. Divide shared group expenses by accepted group size. These are estimates, not live prices. Prefer free attractions (feeTag="no"), affordable local food, and public transport when needed to fit the whole-trip cap.',
     'For group plans balance all supplied members\' interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description and weather summary when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
@@ -356,12 +368,26 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
   ].join('\n\n');
 }
 
-async function verifyGeminiConfiguration() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
-  }
-  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+function configuredGeminiModels() {
+  const primary = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  const rawFallbacks = process.env.GEMINI_FALLBACK_MODELS;
+  const fallbacks = rawFallbacks !== undefined
+    ? String(rawFallbacks).split(',').map((item) => item.trim()).filter(Boolean)
+    : DEFAULT_GEMINI_FALLBACK_MODELS;
+  return [...new Set([primary, ...fallbacks].filter(Boolean))];
+}
+
+function backoffDelayMs(error, attempt) {
+  if (Number.isFinite(error.retryAfterMs)) return Math.max(0, error.retryAfterMs);
+  const configuredBase = Number(process.env.GEMINI_RETRY_BASE_MS);
+  const baseMs = Number.isFinite(configuredBase) && configuredBase >= 0 ? Math.min(5000, configuredBase) : 800;
+  if (baseMs === 0) return 0;
+  const expMs = Math.min(8000, baseMs * (2 ** attempt));
+  const jitterMs = Math.floor(Math.random() * 150);
+  return expMs + jitterMs;
+}
+
+async function checkSingleGeminiModel(model, apiKey) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
@@ -377,17 +403,25 @@ async function verifyGeminiConfiguration() {
         ? errorPayload.error.message.slice(0, 200)
         : '';
       if (response.status === 401 || response.status === 403 || /api key/i.test(detail)) {
-        throw new ItineraryError('Gemini API authentication failed. Check GEMINI_API_KEY in the backend environment.', 502);
+        const authError = new ItineraryError('Gemini API authentication failed. Check GEMINI_API_KEY in the backend environment.', 502);
+        authError.authFailed = true;
+        throw authError;
       }
       if (response.status === 404) {
-        throw new ItineraryError(`Configured Gemini model "${model}" is not supported or unavailable.`, 502);
+        const missingError = new ItineraryError(`Configured Gemini model "${model}" is not supported or unavailable.`, 502);
+        missingError.modelUnavailable = true;
+        throw missingError;
       }
-      throw new ItineraryError(`Gemini model check failed (HTTP ${response.status}).`, 502);
+      const statusError = new ItineraryError(`Gemini model check failed (HTTP ${response.status}).`, response.status >= 500 ? 503 : 502);
+      statusError.retryable = response.status === 429 || response.status >= 500;
+      throw statusError;
     }
     const payload = await response.json().catch(() => null);
     const methods = Array.isArray(payload?.supportedGenerationMethods) ? payload.supportedGenerationMethods : [];
     if (methods.length && !methods.includes('generateContent')) {
-      throw new ItineraryError(`Configured Gemini model "${model}" does not support generateContent.`, 502);
+      const unsupportedError = new ItineraryError(`Configured Gemini model "${model}" does not support generateContent.`, 502);
+      unsupportedError.modelUnavailable = true;
+      throw unsupportedError;
     }
     return { model, supported: true };
   } catch (error) {
@@ -402,6 +436,35 @@ async function verifyGeminiConfiguration() {
 }
 
 async function requestGeminiOnce(prompt, model, apiKey, signal, schema = responseSchema()) {
+async function verifyGeminiConfiguration() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
+  }
+  const models = configuredGeminiModels();
+  const availableModels = [];
+  let lastError = null;
+  for (const model of models) {
+    try {
+      await checkSingleGeminiModel(model, apiKey);
+      availableModels.push(model);
+    } catch (error) {
+      lastError = error;
+      if (error.authFailed) throw error;
+    }
+  }
+  if (!availableModels.length) {
+    throw lastError || new ItineraryError('No configured Gemini models are available.', 502);
+  }
+  return {
+    model: availableModels[0],
+    supported: true,
+    availableModels,
+    configuredModels: models,
+  };
+}
+
+async function requestGeminiOnce(prompt, model, apiKey, signal) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
@@ -433,6 +496,7 @@ async function requestGeminiOnce(prompt, model, apiKey, signal, schema = respons
       }
       const timeoutError = new ItineraryError('Gemini took too long to respond. Try generating the itinerary again.', 504);
       timeoutError.retryable = true;
+      timeoutError.skipModelRetries = true;
       throw timeoutError;
     }
     const networkDetail = String(error.cause?.code || error.name || 'network error').slice(0, 120);
@@ -464,10 +528,14 @@ async function requestGeminiOnce(prompt, model, apiKey, signal, schema = respons
       throw serverError;
     }
     if (response.status === 401 || response.status === 403 || (response.status === 400 && /api[_ ]key/i.test(detail))) {
-      throw new ItineraryError('Gemini API authentication failed. Check GEMINI_API_KEY in the backend environment.', 502);
+      const authError = new ItineraryError('Gemini API authentication failed. Check GEMINI_API_KEY in the backend environment.', 502);
+      authError.authFailed = true;
+      throw authError;
     }
     if (response.status === 404) {
-      throw new ItineraryError(`Configured Gemini model "${model}" is not supported or unavailable.`, 502);
+      const missingError = new ItineraryError(`Configured Gemini model "${model}" is not supported or unavailable.`, 502);
+      missingError.modelUnavailable = true;
+      throw missingError;
     }
     throw new ItineraryError(`Gemini rejected the itinerary request (HTTP ${response.status}). Check the backend model and API configuration.`, 502);
   }
@@ -490,27 +558,79 @@ async function requestGeminiOnce(prompt, model, apiKey, signal, schema = respons
 async function requestGemini(prompt, { signal, schema } = {}) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new ItineraryError('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.', 503);
-  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+  const models = configuredGeminiModels();
   const configuredRetries = Number(process.env.GEMINI_RETRIES);
-  const maxRetries = Number.isFinite(configuredRetries) ? Math.max(0, Math.min(2, configuredRetries)) : 1;
-
+  const primaryMaxRetries = Number.isFinite(configuredRetries) ? Math.max(0, Math.min(3, configuredRetries)) : 2;
   let lastError;
-  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    if (signal?.aborted) {
-      const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
-      cancelled.code = 'GENERATION_CANCELLED';
-      throw cancelled;
-    }
-    try {
-      return await requestGeminiOnce(prompt, model, apiKey, signal, schema);
-    } catch (error) {
-      lastError = error;
-      if (signal?.aborted || !error.retryable || attempt >= maxRetries) throw error;
-      const delayMs = Number.isFinite(error.retryAfterMs) ? error.retryAfterMs : 800 * (attempt + 1);
-      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+    const model = models[modelIndex];
+    const maxRetries = modelIndex === 0
+      ? primaryMaxRetries
+      : Math.min(1, primaryMaxRetries);
+
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      if (signal?.aborted) {
+        const cancelled = new ItineraryError(
+          'Itinerary generation was cancelled.',
+          499
+        );
+        cancelled.code = 'GENERATION_CANCELLED';
+        throw cancelled;
+      }
+
+      try {
+        const result = await requestGeminiOnce(
+          prompt,
+          model,
+          apiKey,
+          signal,
+          schema
+        );
+
+        if (modelIndex > 0) {
+          console.info(
+            `[Itinerary generation] Succeeded with fallback Gemini model ${model}.`
+          );
+        }
+
+        return result;
+      } catch (error) {
+        lastError = error;
+
+        if (
+          signal?.aborted ||
+          error.code === 'GENERATION_CANCELLED' ||
+          error.authFailed
+        ) {
+          throw error;
+        }
+
+        if (error.modelUnavailable) {
+          break;
+        }
+
+        if (!error.retryable) {
+          throw error;
+        }
+
+        if (error.skipModelRetries || attempt >= maxRetries) {
+          break;
+        }
+
+        const delayMs = backoffDelayMs(error, attempt);
+
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+      }
     }
   }
-  throw lastError;
+
+  throw lastError || new ItineraryError(
+    'All configured Gemini models failed. Try again later.',
+    502
+  );
 }
 
 function isoDateAt(startDate, dayIndex) {
@@ -520,7 +640,10 @@ function isoDateAt(startDate, dayIndex) {
 
 function ensureNonNegativeWhole(value, label) {
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw new ItineraryError(`Gemini returned an invalid ${label} estimate. No changes were saved.`, 502);
+    throw new ItineraryValidationError(`Gemini returned an invalid ${label} estimate. No changes were saved.`, {
+      reason: 'invalid_cost_estimate',
+      field: label,
+    });
   }
   return value;
 }
@@ -589,7 +712,10 @@ function resolvePriceMeta(place, cost) {
 function validateAndNormalize(plan, trip, mode, preferences, research, routeTimes) {
   const durationDays = Math.round((Date.parse(`${trip.endDate}T00:00:00Z`) - Date.parse(`${trip.startDate}T00:00:00Z`)) / 86400000) + 1;
   if (!plan || !Array.isArray(plan.days) || plan.days.length !== durationDays) {
-    throw new ItineraryError('Gemini returned an incomplete itinerary. No changes were saved; try again.', 502);
+    throw new ItineraryValidationError(
+      `Gemini returned an incomplete itinerary (expected ${durationDays} days, received ${Array.isArray(plan?.days) ? plan.days.length : 0}). No changes were saved; try again.`,
+      { reason: 'incomplete_itinerary', expectedDays: durationDays }
+    );
   }
   const attractionById = new Map(research.attractions.map((place) => [place.id, place]));
   const foodById = new Map(research.food.map((place) => [place.id, place]));
@@ -604,26 +730,74 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     : '';
 
   plan.days.forEach((plannedDay, index) => {
-    const expectedDate = isoDateAt(trip.startDate, index);
-    if (!plannedDay || typeof plannedDay !== 'object' || Array.isArray(plannedDay) ||
-        plannedDay.dayNumber !== index + 1 || plannedDay.date !== expectedDate ||
-        !Array.isArray(plannedDay.activities) || plannedDay.activities.length < 1 || plannedDay.activities.length > 3 ||
-        (enforceUniqueAcrossTrip && plannedDay.activities.length !== 3) ||
-        !Array.isArray(plannedDay.foodRecommendations) || plannedDay.foodRecommendations.length < 1 ||
-        plannedDay.foodRecommendations.length > 2) {
-      throw new ItineraryError(`Gemini returned an invalid plan for day ${index + 1}. No changes were saved.`, 502);
-    }
-    const activitySlots = new Set();
-    const dayPlaceIds = new Set();
+  const dayNumber = index + 1;
+const expectedDate = isoDateAt(trip.startDate, index);
+
+if (
+  !plannedDay ||
+  typeof plannedDay !== 'object' ||
+  Array.isArray(plannedDay) ||
+  plannedDay.dayNumber !== dayNumber ||
+  plannedDay.date !== expectedDate ||
+  !Array.isArray(plannedDay.activities) ||
+  plannedDay.activities.length < 1 ||
+  plannedDay.activities.length > 3 ||
+  (enforceUniqueAcrossTrip && plannedDay.activities.length !== 3) ||
+  !Array.isArray(plannedDay.foodRecommendations) ||
+  plannedDay.foodRecommendations.length < 1 ||
+  plannedDay.foodRecommendations.length > 2
+) {
+  throw new ItineraryValidationError(
+    `Gemini returned an invalid plan for day ${dayNumber}. No changes were saved.`,
+    { reason: 'invalid_day_plan', dayNumber }
+  );
+}
+
+const activitySlots = new Set();
+const dayPlaceIds = new Set();
     const dayAttractions = [];
     let dayActivitiesCost = 0;
     for (const activity of plannedDay.activities) {
       if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
-        throw new ItineraryError(`Gemini returned invalid activity data for day ${index + 1}. No changes were saved.`, 502);
+        throw new ItineraryValidationError(
+          `Gemini returned invalid activity data for day ${dayNumber}. No changes were saved.`,
+          { reason: 'invalid_activity_data', dayNumber }
+        );
       }
-      const place = attractionById.get(activity.placeId);
-      if (!isVerifiedResearchPlace(place, research.destinationPoint) || !DAY_SLOTS.includes(activity.slot) || activitySlots.has(activity.slot) || dayPlaceIds.has(place.id)) {
-        throw new ItineraryError(`Gemini selected an unknown or duplicate place for day ${index + 1}. No changes were saved.`, 502);
+      const rawPlaceId = typeof activity.placeId === 'string' ? activity.placeId.trim() : '';
+      const place = attractionById.get(rawPlaceId);
+      if (!place) {
+        const usedFoodId = foodById.has(rawPlaceId);
+        throw new ItineraryValidationError(
+          `Gemini selected an unknown or duplicate place for day ${dayNumber} (unknown attraction placeId "${rawPlaceId || 'empty'}"${usedFoodId ? ', which is a food venue ID' : ''}). No changes were saved.`,
+          { reason: 'unknown_place_id', dayNumber, placeId: rawPlaceId, slot: activity.slot }
+        );
+      }
+      if (!isVerifiedResearchPlace(place, research.destinationPoint)) {
+        throw new ItineraryValidationError(
+          `Gemini selected an unknown or duplicate place for day ${dayNumber} (unverified OpenStreetMap place "${place.id}"). No changes were saved.`,
+          { reason: 'unverified_place', dayNumber, placeId: place.id, slot: activity.slot }
+        );
+      }
+      if (!DAY_SLOTS.includes(activity.slot) || activitySlots.has(activity.slot)) {
+        const slotIssue = !DAY_SLOTS.includes(activity.slot)
+          ? `invalid time slot "${activity.slot}"`
+          : `duplicate time slot "${activity.slot}"`;
+        throw new ItineraryValidationError(
+          `Gemini selected an unknown or duplicate place for day ${dayNumber} (${slotIssue}). No changes were saved.`,
+          {
+            reason: !DAY_SLOTS.includes(activity.slot) ? 'invalid_slot' : 'duplicate_time_slot',
+            dayNumber,
+            placeId: place.id,
+            slot: activity.slot,
+          }
+        );
+      }
+      if (dayPlaceIds.has(place.id)) {
+        throw new ItineraryValidationError(
+          `Gemini selected an unknown or duplicate place for day ${dayNumber} (duplicate placeId "${place.id}" - "${place.name}"). No changes were saved.`,
+          { reason: 'duplicate_place_id', dayNumber, placeId: place.id, slot: activity.slot }
+        );
       }
       if (enforceUniqueAcrossTrip && tripUsedPlaceIds.has(place.id)) {
         throw new ItineraryError(`Gemini repeated an attraction across multiple days (${place.name}). No changes were saved; try again.`, 502);
@@ -635,7 +809,10 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       if (typeof activity.description !== 'string' || activity.description.trim().length < 8 ||
           activity.description.length > 400 || !Number.isInteger(activity.visitDurationMinutes) ||
           activity.visitDurationMinutes < 30 || activity.visitDurationMinutes > 300) {
-        throw new ItineraryError(`Gemini returned invalid activity details for day ${index + 1}. No changes were saved.`, 502);
+        throw new ItineraryValidationError(
+          `Gemini returned invalid activity details for day ${dayNumber}. No changes were saved.`,
+          { reason: 'invalid_activity_details', dayNumber, placeId: place.id, slot: activity.slot }
+        );
       }
       const cost = ensureNonNegativeWhole(activity.estimatedCostPerPersonINR, 'activity cost');
       activitySlots.add(activity.slot);
@@ -644,17 +821,50 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       dayActivitiesCost += cost;
       dayAttractions.push({ source: activity, place, cost, parsedHours });
     }
-    if (enforceUniqueAcrossTrip && activitySlots.size !== 3) {
-      throw new ItineraryError(`Gemini omitted a time slot on day ${index + 1}. No changes were saved.`, 502);
-    }
+if (
+  activitySlots.size !== plannedDay.activities.length ||
+  (enforceUniqueAcrossTrip && activitySlots.size !== 3)
+) {
+  throw new ItineraryValidationError(
+    `Gemini omitted or duplicated a time slot on day ${dayNumber}. No changes were saved.`,
+    { reason: 'invalid_time_slots', dayNumber }
+  );
+}
+    const dayFoodIds = new Set();
     const foodRecommendations = plannedDay.foodRecommendations.map((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        throw new ItineraryError(`Gemini returned invalid food data for day ${index + 1}. No changes were saved.`, 502);
+        throw new ItineraryValidationError(
+          `Gemini returned invalid food data for day ${dayNumber}. No changes were saved.`,
+          { reason: 'invalid_food_data', dayNumber }
+        );
       }
-      const place = foodById.get(item.placeId);
-      if (!isVerifiedResearchPlace(place, research.destinationPoint) || typeof item.recommendation !== 'string' || item.recommendation.trim().length < 3 || item.recommendation.length > 180) {
-        throw new ItineraryError(`Gemini selected an unknown food venue for day ${index + 1}. No changes were saved.`, 502);
+      const rawFoodId = typeof item.placeId === 'string' ? item.placeId.trim() : '';
+      const place = foodById.get(rawFoodId);
+      if (!place) {
+        throw new ItineraryValidationError(
+          `Gemini selected an unknown food venue for day ${dayNumber} (unknown food placeId "${rawFoodId || 'empty'}"). No changes were saved.`,
+          { reason: 'unknown_food_venue', dayNumber, placeId: rawFoodId }
+        );
       }
+      if (!isVerifiedResearchPlace(place, research.destinationPoint)) {
+        throw new ItineraryValidationError(
+          `Gemini selected an unknown food venue for day ${dayNumber} (unverified OpenStreetMap place "${place.id}"). No changes were saved.`,
+          { reason: 'unverified_food_venue', dayNumber, placeId: place.id }
+        );
+      }
+      if (dayFoodIds.has(place.id)) {
+        throw new ItineraryValidationError(
+          `Gemini selected a duplicate food venue for day ${dayNumber} ("${place.id}"). No changes were saved.`,
+          { reason: 'duplicate_food_venue', dayNumber, placeId: place.id }
+        );
+      }
+      if (typeof item.recommendation !== 'string' || item.recommendation.trim().length < 3 || item.recommendation.length > 180) {
+        throw new ItineraryValidationError(
+          `Gemini returned invalid food recommendation text for day ${dayNumber}. No changes were saved.`,
+          { reason: 'invalid_food_recommendation', dayNumber, placeId: place.id }
+        );
+      }
+      dayFoodIds.add(place.id);
       return {
         name: place.name,
         location: place.address || place.location || trip.destination,
@@ -863,6 +1073,32 @@ function reopenFinalizedItinerary(trip, reason = 'Reopened from finalized itiner
   return true;
 }
 
+function buildCorrectiveFeedback(error, research, preferences) {
+  const verifiedAttractions = (research.attractions || [])
+    .map((place) => `${place.id} (${place.name})`)
+    .join('; ');
+  const verifiedFood = (research.food || [])
+    .map((place) => `${place.id} (${place.name})`)
+    .join('; ');
+
+  if (error instanceof BudgetExceededError) {
+    return [
+      `The prior plan estimated ${error.budgetRecommendation.estimatedMinimumRequiredBudgetINR} INR per person, which exceeded the hard total cap of ${preferences.perPersonBudget} INR.`,
+      'Regenerate the complete trip with cheaper/free attractions, lower-cost meals and public transport. Reduce total costs across all days; do not merely move them between days.',
+      `Use ONLY exact verified attraction placeIds: ${verifiedAttractions}.`,
+      `Use ONLY exact verified food placeIds: ${verifiedFood}.`,
+    ].join(' ');
+  }
+
+  return [
+    `CORRECTION REQUIRED: Your previous itinerary failed validation: ${error.message}`,
+    'Regenerate the complete itinerary fixing this failure.',
+    'Rules: (1) Use ONLY exact placeId values from the verified OpenStreetMap lists below—never invent, alter, shorten, or mix attraction and food IDs. (2) Within every day, choose 3 distinct attraction placeIds and assign each of Morning, Afternoon, and Evening exactly once with no duplicate places and no duplicate slots. (3) Avoid repeating attractions across days when enough candidates exist. (4) Use 1 to 2 distinct verified food placeIds per day.',
+    `Verified attraction placeIds (activities ONLY): ${verifiedAttractions}.`,
+    `Verified food placeIds (foodRecommendations ONLY): ${verifiedFood}.`,
+  ].join(' ');
+}
+
 async function generateAndSaveItinerary(trip, {
   mode = 'group',
   preserveCurrentVersion = false,
@@ -894,33 +1130,31 @@ async function generateAndSaveItinerary(trip, {
   let research;
   try {
     const destinationPoint = await geocodeDestination(trip.destination);
-    const centerCoords = [destinationPoint.lat, destinationPoint.lon];
-    trip.centerCoords = centerCoords;
-    trip.centerDestination = trip.destination;
-    // Persist the verified center before place research/Gemini so a later provider failure
-    // cannot leave a new trip centered on a hard-coded sample city.
-    await Trip.updateOne(
-      { _id: trip._id, destination: trip.destination },
-      { $set: { centerCoords, centerDestination: trip.destination } },
-      { runValidators: true }
-    );
     console.info(`[Itinerary research] Verified destination center=${destinationPoint.lat.toFixed(5)},${destinationPoint.lon.toFixed(5)} country=${destinationPoint.countryCode || 'unknown'}`);
     research = await fetchDestinationResearch(trip.destination, origin, destinationPoint);
   } catch (error) {
     if (error instanceof ResearchError) throw new ItineraryError(error.message, error.statusCode);
     throw error;
   }
+  const MAX_CORRECTIVE_ATTEMPTS = 2;
+  const configuredValidationDelay = Number(process.env.GEMINI_VALIDATION_RETRY_DELAY_MS ?? process.env.GEMINI_RETRY_BASE_MS);
+  const validationDelayBaseMs = Number.isFinite(configuredValidationDelay) && configuredValidationDelay >= 0
+    ? Math.min(5000, configuredValidationDelay)
+    : 600;
+
   let normalized;
   let previousBudgetFailure = null;
-  const durationDays = Math.round((Date.parse(`${trip.endDate}T00:00:00Z`) - Date.parse(`${trip.startDate}T00:00:00Z`)) / 86400000) + 1;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let lastPlanFailure = null;
+  let budgetRetryCount = 0;
+  let validationRetryCount = 0;
+  for (;;) {
     if (signal?.aborted) {
       const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
       cancelled.code = 'GENERATION_CANCELLED';
       throw cancelled;
     }
-    const optimizationFeedback = previousBudgetFailure
-      ? `The prior plan estimated ${previousBudgetFailure.budgetRecommendation.estimatedMinimumRequiredBudgetINR} INR per person, which exceeded the hard total cap of ${preferenceData.perPersonBudget} INR. Regenerate the complete trip with cheaper/free attractions, lower-cost meals and public transport. Reduce total costs across all days; do not merely move them between days.`
+    const optimizationFeedback = lastPlanFailure
+      ? buildCorrectiveFeedback(lastPlanFailure, research, preferenceData)
       : '';
     const plan = await requestGemini(promptFor(trip, mode, preferenceData, research, optimizationFeedback), { signal });
     const planDays = Array.isArray(plan?.days) ? plan.days : [];
@@ -956,14 +1190,28 @@ async function generateAndSaveItinerary(trip, {
       normalized = validateAndNormalize(plan, trip, mode, preferenceData, research, routeTimes);
       break;
     } catch (error) {
-      if (!(error instanceof BudgetExceededError)) throw error;
-      if (!previousBudgetFailure || error.budgetRecommendation.estimatedMinimumRequiredBudgetINR < previousBudgetFailure.budgetRecommendation.estimatedMinimumRequiredBudgetINR) {
-        previousBudgetFailure = error;
+      if (error instanceof BudgetExceededError) {
+        if (!previousBudgetFailure || error.budgetRecommendation.estimatedMinimumRequiredBudgetINR < previousBudgetFailure.budgetRecommendation.estimatedMinimumRequiredBudgetINR) {
+          previousBudgetFailure = error;
+        }
+        if (budgetRetryCount >= 1) throw previousBudgetFailure;
+        budgetRetryCount += 1;
+        lastPlanFailure = error;
+        continue;
       }
-      if (attempt === 1) throw previousBudgetFailure;
+      if (error instanceof ItineraryValidationError) {
+        lastPlanFailure = error;
+        console.warn(`[Itinerary generation] Plan validation failed (${error.details?.reason || 'invalid_plan'}, corrective retry ${validationRetryCount}/${MAX_CORRECTIVE_ATTEMPTS}): ${error.message}`);
+        if (validationRetryCount >= MAX_CORRECTIVE_ATTEMPTS) throw error;
+        validationRetryCount += 1;
+        const delayMs = validationDelayBaseMs > 0 ? Math.min(4000, validationDelayBaseMs * validationRetryCount) : 0;
+        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw error;
     }
   }
-  if (!normalized) throw previousBudgetFailure || new ItineraryError('Unable to build a valid itinerary. Try again.', 502);
+  if (!normalized) throw previousBudgetFailure || lastPlanFailure || new ItineraryError('Unable to build a valid itinerary. Try again.', 502);
 
   // Enrich finalized attraction cards with verified Wikipedia/Wikimedia photographs
   const selectedPlaceIds = [...new Set(
@@ -1046,6 +1294,7 @@ async function generateAndSaveItinerary(trip, {
 
 module.exports = {
   ItineraryError,
+  ItineraryValidationError,
   BudgetExceededError,
   generateAndSaveItinerary,
   reopenFinalizedItinerary,
@@ -1060,9 +1309,12 @@ module.exports = {
   _testOnly: {
     validateAndNormalize,
     BudgetExceededError,
+    ItineraryValidationError,
+    buildCorrectiveFeedback,
     selectPreferences,
     verifyReviewSnapshot,
     requestGemini,
+    configuredGeminiModels,
     generationFingerprint,
     promptFor,
   },

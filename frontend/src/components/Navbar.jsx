@@ -3,11 +3,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, Compass, LogOut, LayoutDashboard } from 'lucide-react';
 import WanderlyLogo from '../assets/WanderlyLogo';
 import Button from './Button';
+import LogoutConfirmModal from './LogoutConfirmModal';
 import MemberAvatar from './MemberAvatar';
 import { useAuth } from '../context/AuthContext';
 
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const { user, isAuthenticated, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -91,8 +93,9 @@ export default function Navbar() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => logout('/')}
+                  onClick={() => setLogoutConfirmOpen(true)}
                   title="Log out"
+                  aria-label="Log out"
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 transition-colors"
                 >
                   <LogOut className="h-4 w-4" />
@@ -182,7 +185,7 @@ export default function Navbar() {
                   className="w-full text-rose-600"
                   onClick={() => {
                     setMobileOpen(false);
-                    logout('/');
+                    setLogoutConfirmOpen(true);
                   }}
                 >
                   Log Out
@@ -205,6 +208,16 @@ export default function Navbar() {
           </div>
         </div>
       )}
+
+      <LogoutConfirmModal
+        isOpen={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          logout('/');
+        }}
+        userEmail={user?.email}
+      />
     </header>
   );
 }

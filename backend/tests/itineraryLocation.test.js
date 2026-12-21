@@ -5,6 +5,7 @@ const Trip = require('../models/Trip');
 const {
   ResearchError,
   fetchDestinationResearch,
+  verifyActivityLocation,
   _testOnly: researchInternals,
 } = require('../services/itineraryResearchService');
 
@@ -221,6 +222,72 @@ test('destination research, coordinate safety, and Overpass recovery', async (t)
       assert.equal(results[0].attractions.length, 3);
       assert.equal(results[1].attractions.length, 3);
       assert.equal(overpassCount, 1);
+    });
+
+    await t.test('uses cluster fallback when saved center mismatches stored multi-day itinerary and verifies manual activity locations safely', async () => {
+      const { getTripMapLocations } = await import('../../frontend/src/features/maps/tripMapLocations.js');
+      const mismatchedTrip = {
+        destination: 'Delhi',
+        centerDestination: 'Delhi',
+        centerCoords: [28.6664535, 77.2169781],
+        itineraryMeta: { needsRegeneration: true, staleReason: 'Destination changed' },
+        itinerary: [
+          {
+            day: 1,
+            activities: [
+              { id: 'd1-a1', slot: 'Morning', title: 'Raja Dinkar Kelkar Museum', coords: [18.5107, 73.8544] },
+              { id: 'd1-a2', slot: 'Afternoon', title: 'Lal Mahal', coords: [18.5187, 73.8566] },
+            ],
+          },
+          {
+            day: 2,
+            activities: [
+              { id: 'd2-a1', slot: 'Morning', title: 'Aga Khan Palace', coords: [18.5523, 73.9016] },
+              { id: 'd2-manual-unverified', slot: 'Evening', title: 'Hotel Lobby', coords: [] },
+            ],
+          },
+        ],
+        votingPlaces: [{ id: 'vote-1', name: 'Sample', coords: [48.8566, 2.3522] }],
+      };
+      const rescued = getTripMapLocations(mismatchedTrip);
+      assert.deepEqual(rescued.locations.map((loc) => loc.id), ['d1-a1', 'd1-a2', 'd2-a1']);
+      assert.equal(rescued.fallbackMode, 'stale_itinerary_cluster');
+
+      researchInternals.resetCache();
+      global.fetch = async (input) => {
+        const url = new URL(input);
+        const q = url.searchParams.get('q');
+        if (q === 'Hyderabad') {
+          return jsonResponse([{ lat: '17.385', lon: '78.4867', osm_type: 'relation', osm_id: 1, address: { country_code: 'in', country: 'India' } }]);
+        }
+        if (q === 'Charminar, Hyderabad') {
+          return jsonResponse([{ lat: '17.3616', lon: '78.4747', osm_type: 'node', osm_id: 555, address: { country_code: 'in', country: 'India' } }]);
+        }
+        if (q === 'Eiffel Tower, Hyderabad') {
+          return jsonResponse([{ lat: '48.8584', lon: '2.2945', osm_type: 'way', osm_id: 999, address: { country_code: 'fr', country: 'France' } }]);
+        }
+        return jsonResponse([]);
+      };
+
+      const verified = await verifyActivityLocation({
+        title: 'Charminar Walk',
+        location: 'Charminar',
+        destination: 'Hyderabad',
+        centerCoords: [17.385, 78.4867],
+      });
+      assert.deepEqual(verified, {
+        coords: [17.3616, 78.4747],
+        sourceId: 'node/555',
+        sourceUrl: 'https://www.openstreetmap.org/node/555',
+      });
+
+      const rejectedCountry = await verifyActivityLocation({
+        title: 'Eiffel Tower',
+        location: 'Eiffel Tower',
+        destination: 'Hyderabad',
+        centerCoords: [17.385, 78.4867],
+      });
+      assert.equal(rejectedCountry, null);
     });
   } finally {
     global.fetch = realFetch;

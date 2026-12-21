@@ -102,27 +102,15 @@ export function TripProvider({ children }) {
     return newTrip;
   };
 
-  const fetchTripById = useCallback((tripId) => {
-    const currentFetch = tripFetches.current.get(tripId);
-    if (currentFetch) return currentFetch;
-
-    const tripFetch = tripService.getTripById(tripId)
-      .then((trip) => {
-        if (trip) {
-          setTrips((prev) => {
-            const exists = prev.some((item) => item.id === trip.id);
-            return exists ? prev.map((item) => (item.id === trip.id ? trip : item)) : [trip, ...prev];
-          });
-        }
-        return trip;
-      })
-      .finally(() => {
-        if (tripFetches.current.get(tripId) === tripFetch) {
-          tripFetches.current.delete(tripId);
-        }
+  const fetchTripById = useCallback(async (tripId) => {
+    const trip = await tripService.getTripById(tripId);
+    if (trip) {
+      setTrips((prev) => {
+        const exists = prev.some((t) => t.id === trip.id);
+        return exists ? prev.map((t) => (t.id === trip.id ? trip : t)) : [trip, ...prev];
       });
-    tripFetches.current.set(tripId, tripFetch);
-    return tripFetch;
+    }
+    return trip;
   }, []);
 
   const getTripById = (tripId) => trips.find((t) => t.id === tripId) || null;
@@ -136,11 +124,12 @@ export function TripProvider({ children }) {
     );
   };
 
-  const deleteTrip = (tripId) => {
+  const deleteTrip = async (tripId) => {
     const targetTrip = trips.find((t) => t.id === tripId);
+    await tripService.deleteTrip(tripId);
     setTrips((prev) => prev.filter((t) => t.id !== tripId));
     if (targetTrip) {
-      prependActivity('archived trip', targetTrip.name, targetTrip.name, 'trip');
+      prependActivity('permanently deleted trip', targetTrip.name, targetTrip.name, 'trip');
     }
   };
 

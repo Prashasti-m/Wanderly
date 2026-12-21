@@ -189,6 +189,10 @@ export const tripService = {
     return request(`/trips/${tripId}/draft`, { method: 'DELETE' });
   },
 
+  async deleteTrip(tripId) {
+    return request(`/trips/${tripId}`, { method: 'DELETE' });
+  },
+
   async addPackingItem(tripId, payload) {
     const data = await request(`/trips/${tripId}/packing`, {
       method: 'POST',
