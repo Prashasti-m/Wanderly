@@ -558,46 +558,72 @@ async function requestGemini(prompt, { signal, schema } = {}) {
   const models = configuredGeminiModels();
   const configuredRetries = Number(process.env.GEMINI_RETRIES);
   const primaryMaxRetries = Number.isFinite(configuredRetries) ? Math.max(0, Math.min(3, configuredRetries)) : 2;
-
   let lastError;
+
   for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
     const model = models[modelIndex];
-    const maxRetries = modelIndex === 0 ? primaryMaxRetries : Math.min(1, primaryMaxRetries);
+    const maxRetries = modelIndex === 0
+      ? primaryMaxRetries
+      : Math.min(1, primaryMaxRetries);
+
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       if (signal?.aborted) {
-        const cancelled = new ItineraryError('Itinerary generation was cancelled.', 499);
+        const cancelled = new ItineraryError(
+          'Itinerary generation was cancelled.',
+          499
+        );
         cancelled.code = 'GENERATION_CANCELLED';
         throw cancelled;
       }
+
       try {
         const result = await requestGeminiOnce(prompt, model, apiKey, signal, schema);
         if (modelIndex > 0) {
-          console.info(`[Itinerary generation] Succeeded with fallback Gemini model ${model}.`);
+          console.info(
+            `[Itinerary generation] Succeeded with fallback Gemini model ${model}.`
+          );
         }
+
         return result;
       } catch (error) {
         lastError = error;
-        if (signal?.aborted || error.code === 'GENERATION_CANCELLED' || error.authFailed) {
+
+        if (
+          signal?.aborted ||
+          error.code === 'GENERATION_CANCELLED' ||
+          error.authFailed
+        ) {
           throw error;
         }
+
         if (error.modelUnavailable) {
           break;
         }
+
         if (!error.retryable) {
           throw error;
         }
+
         if (error.skipModelRetries || attempt >= maxRetries) {
           break;
         }
+
         const delayMs = backoffDelayMs(error, attempt);
-        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
       }
     }
     if (modelIndex < models.length - 1) {
       console.warn(`[Itinerary generation] Model ${model} failed (${lastError?.statusCode || 'ERROR'}); trying fallback model ${models[modelIndex + 1]}.`);
     }
   }
-  throw lastError;
+
+  throw lastError || new ItineraryError(
+    'All configured Gemini models failed. Try again later.',
+    502
+  );
 }
 
 function isoDateAt(startDate, dayIndex) {

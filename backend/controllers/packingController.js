@@ -194,7 +194,7 @@ async function refreshTripPacking(req, res, next) {
       if (!latest) return res.status(404).json({ message: 'Trip not found.' });
       latest.weatherSummary = weatherResult.weatherSummary;
       latest.weatherMeta = weatherResult.weatherMeta;
-      if ((!latest.centerCoords || !latest.centerCoords.length) && weatherResult.coords?.length === 2) {
+      if ((!latest.centerCoords || !latest.centerCoords.length || latest.centerDestination !== latest.destination) && weatherResult.coords?.length === 2) {
         latest.centerCoords = weatherResult.coords;
         latest.centerDestination = latest.destination;
       }
