@@ -13,20 +13,20 @@ export default function DestinationCard({ destination, onSelect }) {
           fallbackLabel={destination.name}
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/70 via-[#172B4D]/15 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#172B45]/70 via-[#172B45]/15 to-transparent" />
         <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between">
-          <span className="rounded-full bg-white/90 backdrop-blur-sm px-3 py-1 text-xs font-semibold text-[#087E83]">
+          <span className="rounded-full bg-white/90 backdrop-blur-sm px-3 py-1 text-xs font-semibold text-[#397FC5]">
             {destination.vibe}
           </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#172B4D]/75 backdrop-blur-sm px-2.5 py-1 text-xs font-semibold text-white">
-            <Star className="h-3.5 w-3.5 fill-[#FFAA5C] text-[#FFAA5C]" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#172B45]/75 backdrop-blur-sm px-2.5 py-1 text-xs font-semibold text-white">
+            <Star className="h-3.5 w-3.5 fill-[#78B8ED] text-[#78B8ED]" />
             {destination.rating}
           </span>
         </div>
         <div className="absolute bottom-3.5 left-4 right-4 text-white">
           <h3 className="font-display text-xl font-bold leading-tight">{destination.name}</h3>
           <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-white/85">
-            <MapPin className="h-3.5 w-3.5 text-[#FFAA5C]" />
+            <MapPin className="h-3.5 w-3.5 text-[#78B8ED]" />
             {destination.country}
           </p>
         </div>
@@ -41,7 +41,7 @@ export default function DestinationCard({ destination, onSelect }) {
             {destination.highlights?.slice(0, 3).map((tag) => (
               <span
                 key={tag}
-                className="rounded-lg bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#42526E]"
+                className="rounded-lg bg-[#F5F9FE] px-2.5 py-1 text-[11px] font-medium text-[#64748B]"
               >
                 {tag}
               </span>
@@ -55,7 +55,7 @@ export default function DestinationCard({ destination, onSelect }) {
               Est. / person
             </p>
             <div className="flex items-center gap-2">
-              <span className="font-display text-base font-bold text-[#172B4D]">
+              <span className="font-display text-base font-bold text-[#172B45]">
                 {formatCurrency(destination.avgBudget)}
               </span>
               <span className="inline-flex items-center gap-1 text-xs text-slate-500">
@@ -67,7 +67,7 @@ export default function DestinationCard({ destination, onSelect }) {
           <button
             type="button"
             onClick={() => onSelect?.(destination)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83]/10 px-3.5 py-2 text-xs font-semibold text-[#087E83] transition-colors hover:bg-[#087E83] hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#397FC5]/10 px-3.5 py-2 text-xs font-semibold text-[#397FC5] transition-colors hover:bg-[#397FC5] hover:text-white"
           >
             Plan Trip
             <ArrowUpRight className="h-3.5 w-3.5" />

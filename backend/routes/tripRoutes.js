@@ -15,6 +15,9 @@ const {
   markTripNotificationsRead,
   archiveTrip,
   duplicateTrip,
+  addTripExpense,
+  updateTripExpense,
+  deleteTripExpense,
 } = require('../controllers/tripController');
 const {
   listExpenses,
@@ -69,6 +72,9 @@ router.delete('/:tripId', deleteTrip);
 router.get('/:tripId/preferences', getTripPreferences);
 router.put('/:tripId/preferences', saveTripPreferences);
 router.post('/:tripId/notifications/read', markTripNotificationsRead);
+router.post('/:tripId/expenses', addTripExpense);
+router.patch('/:tripId/expenses/:expenseId', updateTripExpense);
+router.delete('/:tripId/expenses/:expenseId', deleteTripExpense);
 router.post('/:tripId/itinerary/generate', itineraryGenerationLimiter, generateItinerary);
 router.post('/:tripId/itinerary/weather-impact', itineraryGenerationLimiter, analyzeItineraryWeatherImpact);
 router.post('/:tripId/itinerary/replan', itineraryGenerationLimiter, replanItinerary);

@@ -14,10 +14,10 @@ export default function EmptyState({
     <div
       className={`flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-200 bg-white/80 px-6 py-12 text-center ${className}`}
     >
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#087E83]/10 text-[#087E83]">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#397FC5]/10 text-[#397FC5]">
         <Icon className="h-7 w-7" />
       </div>
-      <h3 className="mt-4 font-display text-lg font-bold text-[#172B4D]">{title}</h3>
+      <h3 className="mt-4 font-display text-lg font-bold text-[#172B45]">{title}</h3>
       {description && <p className="mt-1.5 max-w-md text-sm text-slate-500">{description}</p>}
       {actionLabel && onAction && (
         <Button onClick={onAction} className="mt-5" size="md">

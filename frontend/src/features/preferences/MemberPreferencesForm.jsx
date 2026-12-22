@@ -47,7 +47,7 @@ function TagGroupSelector({
   return (
     <div>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <label className="block text-xs font-semibold text-[#172B4D]">{label}</label>
+        <label className="block text-xs font-semibold text-[#172B45]">{label}</label>
         <span className="text-[11px] text-slate-400">{selected.length} selected</span>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -62,7 +62,7 @@ function TagGroupSelector({
               aria-pressed={isSelected}
               className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all ${
                 isSelected
-                  ? 'border-[#087E83]/40 bg-[#65B9D2]/20 font-semibold text-[#087E83]'
+                  ? 'border-[#397FC5]/40 bg-[#78B8ED]/20 font-semibold text-[#397FC5]'
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
@@ -86,7 +86,7 @@ function TagGroupSelector({
             }
           }}
           placeholder={placeholder}
-          className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-[#087E83] focus:outline-none"
+          className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-[#397FC5] focus:outline-none"
         />
         <Button type="button" variant="outline" size="sm" onClick={addCustom} iconLeft={<Plus className="h-3.5 w-3.5" />}>
           Add
@@ -178,11 +178,11 @@ export default function MemberPreferencesForm({
     <form onSubmit={handleSubmit} className={className}>
       {showHeader && (
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#397FC5]/10 text-[#397FC5]">
             <Sliders className="h-4.5 w-4.5" />
           </div>
           <div>
-            <h2 className="font-display text-base font-bold text-[#172B4D]">{title}</h2>
+            <h2 className="font-display text-base font-bold text-[#172B45]">{title}</h2>
             <p className="text-xs text-slate-500">{description}</p>
           </div>
         </div>
