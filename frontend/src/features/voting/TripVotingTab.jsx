@@ -8,9 +8,10 @@ import { useTrips } from '../../context/TripContext';
 import { useToast } from '../../context/ToastContext';
 import { formatCurrency } from '../../utils/formatters';
 
-export default function TripVotingTab({ trip }) {
+export default function TripVotingTab({ trip, readOnly = false }) {
   const { voteOnPlace, addVotingPlace } = useTrips();
   const { showToast } = useToast();
+  const isReadOnly = readOnly || trip.status === 'Completed';
   const [modalOpen, setModalOpen] = useState(false);
   const [sortByTop, setSortByTop] = useState(true);
   const [workingVoteId, setWorkingVoteId] = useState('');
@@ -90,13 +91,15 @@ export default function TripVotingTab({ trip }) {
           >
             {sortByTop ? 'Sorted: Top Voted' : 'Sorted: Default'}
           </button>
-          <Button
-            size="sm"
-            iconLeft={<Plus className="h-4 w-4" />}
-            onClick={() => setModalOpen(true)}
-          >
-            Suggest a Place
-          </Button>
+          {!isReadOnly && (
+            <Button
+              size="sm"
+              iconLeft={<Plus className="h-4 w-4" />}
+              onClick={() => setModalOpen(true)}
+            >
+              Suggest a Place
+            </Button>
+          )}
         </div>
       </div>
 
@@ -126,9 +129,9 @@ export default function TripVotingTab({ trip }) {
         <EmptyState
           icon={ThumbsUp}
           title="No places suggested yet"
-          description="Suggest restaurants, landmarks, or day tours for your friends to vote on."
-          actionLabel="Suggest First Place"
-          onAction={() => setModalOpen(true)}
+          description={isReadOnly ? 'No voting suggestions were recorded for this completed trip.' : 'Suggest restaurants, landmarks, or day tours for your friends to vote on.'}
+          actionLabel={isReadOnly ? undefined : 'Suggest First Place'}
+          onAction={isReadOnly ? undefined : () => setModalOpen(true)}
         />
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
@@ -185,9 +188,9 @@ export default function TripVotingTab({ trip }) {
                   <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                     <button
                       type="button"
-                      disabled={workingVoteId === place.id}
+                      disabled={isReadOnly || workingVoteId === place.id}
                       onClick={() => handleVote(place, 'like')}
-                      className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all ${
+                      className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all disabled:opacity-60 disabled:cursor-not-allowed ${
                         place.userVote === 'like'
                           ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
                           : 'border-slate-200 bg-[#F8FAFC] text-[#172B4D] hover:border-[#087E83]/50 hover:text-[#087E83]'
@@ -198,9 +201,9 @@ export default function TripVotingTab({ trip }) {
                     </button>
                     <button
                       type="button"
-                      disabled={workingVoteId === place.id}
+                      disabled={isReadOnly || workingVoteId === place.id}
                       onClick={() => handleVote(place, 'dislike')}
-                      className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all ${
+                      className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all disabled:opacity-60 disabled:cursor-not-allowed ${
                         place.userVote === 'dislike'
                           ? 'border-rose-500 bg-rose-500 text-white shadow-sm'
                           : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:border-rose-300 hover:text-rose-600'

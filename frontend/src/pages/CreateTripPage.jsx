@@ -40,12 +40,14 @@ function addDaysToIsoDate(date, days) {
 export default function CreateTripPage() {
   const [searchParams] = useSearchParams();
   const initialDest = searchParams.get('destination') || '';
+  const draftParamId = searchParams.get('draft') || '';
   const navigate = useNavigate();
   const { createTrip } = useTrips();
   const { showToast } = useToast();
   const { user } = useAuth();
   const draftStorageKey = `wanderly_trip_draft_${user?.id || 'guest'}`;
   const [savedDraft] = useState(() => {
+    if (draftParamId) return null;
     try {
       const raw = user?.id ? sessionStorage.getItem(draftStorageKey) : null;
       const saved = raw ? JSON.parse(raw) : null;
@@ -54,9 +56,9 @@ export default function CreateTripPage() {
       return null;
     }
   });
-  const [initialDraftId] = useState(savedDraft?.draftTripId || '');
+  const [initialDraftId] = useState(draftParamId || savedDraft?.draftTripId || '');
 
-  const [step, setStep] = useState(savedDraft?.step || 1);
+  const [step, setStep] = useState(draftParamId ? 1 : (savedDraft?.step || 1));
   const [emailInput, setEmailInput] = useState('');
   const [stepError, setStepError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,7 +66,7 @@ export default function CreateTripPage() {
   const [budgetRecommendation, setBudgetRecommendation] = useState(null);
   const [hasGenerationFailed, setHasGenerationFailed] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
-  const [draftTripId, setDraftTripId] = useState(savedDraft?.draftTripId || '');
+  const [draftTripId, setDraftTripId] = useState(draftParamId || savedDraft?.draftTripId || '');
   const [invitationStatuses, setInvitationStatuses] = useState([]);
   const submissionLockRef = useRef(false);
   const submissionIdRef = useRef(0);
@@ -110,8 +112,13 @@ export default function CreateTripPage() {
           endDate: trip.endDate,
           memberCount: trip.expectedMembers,
           invitedEmails: invitations.map((invitation) => invitation.email),
+          budgetPerPerson: trip.budgetPerPerson || previous.budgetPerPerson,
+          vibe: trip.vibe || previous.vibe,
+          interests: Array.isArray(trip.interests) && trip.interests.length > 0
+            ? trip.interests
+            : previous.interests,
         }));
-        setStep((previous) => Math.max(2, previous));
+        setStep((previous) => (draftParamId ? 1 : Math.max(2, previous)));
       })
       .catch(() => {
         if (cancelled) return;

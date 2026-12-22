@@ -686,8 +686,9 @@ function JourneyOption({
   );
 }
 
-export default function TransportationPlanner({ trip }) {
+export default function TransportationPlanner({ trip, readOnly = false }) {
   const { updateTrip } = useTrips();
+  const isReadOnly = readOnly || trip.status === 'Completed';
   const [loading, setLoading] = useState(false);
   const [savingSelection, setSavingSelection] = useState(false);
   const [savingVehicle, setSavingVehicle] = useState(false);
@@ -724,7 +725,7 @@ export default function TransportationPlanner({ trip }) {
   }, [plan?.vehicleConfig, trip.members?.length]);
 
   const loadRoutes = async ({ refresh = false } = {}) => {
-    if (!trip.id || !trip.itinerary?.length || !trip.startingLocation?.trim()) return;
+    if (isReadOnly || !trip.id || !trip.itinerary?.length || !trip.startingLocation?.trim()) return;
     setLoading(true);
     setError('');
     try {
@@ -739,12 +740,13 @@ export default function TransportationPlanner({ trip }) {
   };
 
   useEffect(() => {
-    if (!trip.id || !trip.itinerary?.length || !trip.startingLocation?.trim()) return;
+    if (isReadOnly || !trip.id || !trip.itinerary?.length || !trip.startingLocation?.trim()) return;
     if (planMatchesTrip(trip.transportationPlan, trip)) return;
     loadRoutes({ refresh: false });
-  }, [routeKey]);
+  }, [routeKey, isReadOnly]);
 
   const handleSelectOption = async (direction, optionId) => {
+    if (isReadOnly) return;
     setSavingSelection(true);
     setError('');
     try {
@@ -770,6 +772,7 @@ export default function TransportationPlanner({ trip }) {
 
   const handleApplyVehicleSettings = async (e) => {
     e.preventDefault();
+    if (isReadOnly) return;
     setSavingVehicle(true);
     setError('');
     try {
@@ -873,7 +876,7 @@ export default function TransportationPlanner({ trip }) {
         <button
           type="button"
           onClick={() => loadRoutes({ refresh: true })}
-          disabled={loading}
+          disabled={isReadOnly || loading}
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#172B4D] hover:bg-slate-50 disabled:opacity-50"
         >
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
@@ -1032,8 +1035,9 @@ export default function TransportationPlanner({ trip }) {
 
         <button
           type="button"
-          onClick={() => setShowVehicleCalc((v) => !v)}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50"
+          onClick={() => !isReadOnly && setShowVehicleCalc((v) => !v)}
+          disabled={isReadOnly}
+          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 disabled:opacity-50"
         >
           <Settings2 className="h-3.5 w-3.5 text-[#087E83]" />
           Fuel &amp; Tolls
@@ -1183,7 +1187,7 @@ export default function TransportationPlanner({ trip }) {
                   options={activeOptions}
                   selected={activeSelectedId === option.id}
                   onSelect={handleSelectOption}
-                  selecting={savingSelection}
+                  selecting={isReadOnly || savingSelection}
                   budgetFits={budgetFits}
                 />
               );

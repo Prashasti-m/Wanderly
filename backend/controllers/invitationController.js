@@ -10,6 +10,7 @@ const {
   serializeInvitation,
   createAndSendInvitation,
 } = require('../services/invitationService');
+const { ensureTripNotCompleted } = require('../utils/tripStatus');
 
 const GMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$/i;
 const TOKEN_REGEX = /^[A-Za-z0-9_-]{43}$/;
@@ -115,6 +116,7 @@ async function addTripInvitation(req, res, next) {
 
     const trip = await getOwnedTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     const existingMember = trip.members.some((member) => member.email.toLowerCase() === email);
     const existingInvitation = await Invitation.findOne({ tripId: trip._id, email });
@@ -148,6 +150,7 @@ async function removeTripInvitation(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await getOwnedTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     const invitation = await Invitation.findOneAndDelete({
       _id: req.params.invitationId,
@@ -172,6 +175,7 @@ async function resendTripInvitation(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await getOwnedTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     const invitation = await Invitation.findOne({
       _id: req.params.invitationId,
@@ -287,6 +291,7 @@ async function acceptInvitationDocument(invitation, req, res) {
 
   const trip = await Trip.findById(invitation.tripId);
   if (!trip) return res.status(404).json({ message: 'The trip for this invitation is no longer available.' });
+  if (!ensureTripNotCompleted(trip, res)) return undefined;
 
   const accepted = await Invitation.findOneAndUpdate(
     { _id: invitation._id, status: 'Pending', expiresAt: { $gt: new Date() } },

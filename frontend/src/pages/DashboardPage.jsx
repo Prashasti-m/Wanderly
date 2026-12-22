@@ -19,6 +19,7 @@ import BudgetCard from '../components/BudgetCard';
 import EmptyState from '../components/EmptyState';
 import Button from '../components/Button';
 import SmartImage from '../components/SmartImage';
+import DuplicateTripModal from '../features/trips/DuplicateTripModal';
 import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
@@ -38,11 +39,21 @@ export default function DashboardPage() {
     activities,
     acceptInvitation,
     declineInvitation,
+    duplicateTrip,
   } = useTrips();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [workingInviteId, setWorkingInviteId] = useState('');
+  const [duplicateTarget, setDuplicateTarget] = useState(null);
+
+  const handleDuplicateConfirm = async (payload) => {
+    if (!duplicateTarget) return;
+    const newTrip = await duplicateTrip(duplicateTarget.id, payload);
+    setDuplicateTarget(null);
+    showToast(`Created Draft trip "${newTrip.name}"!`);
+    navigate(`/trips/new?draft=${newTrip.id}`);
+  };
 
   useEffect(() => {
     refreshInvitations();
@@ -124,18 +135,15 @@ export default function DashboardPage() {
       )}
 
       {invitationsLoading && invitations.length === 0 ? (
-        <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-10 shadow-soft">
-          <div className="flex flex-col items-center gap-2.5">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#F08E35] border-t-transparent" />
-            <p className="text-xs font-medium text-slate-500">Checking for invitations...</p>
-          </div>
+        <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white/70 px-5 py-3.5 text-sm text-slate-500">
+          <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[#F08E35] border-t-transparent" />
+          <span>Checking for invitations...</span>
         </div>
       ) : invitations.length === 0 ? (
-        <EmptyState
-          icon={Mail}
-          title="All caught up on invitations"
-          description="When friends invite you to collaborate on a trip, their invites will appear here."
-        />
+        <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white/70 px-5 py-4 text-sm text-slate-500">
+          <Mail className="h-4.5 w-4.5 shrink-0 text-slate-400" />
+          <span>All caught up — new trip invitations from friends will appear here.</span>
+        </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {invitations.map((invite) => {
@@ -345,15 +353,18 @@ export default function DashboardPage() {
               </div>
 
               {previousTrips.length === 0 ? (
-                <EmptyState
-                  icon={History}
-                  title="No past trips archived"
-                  description="Completed trips and settled expense logs will live here after your adventures."
-                />
+                <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white/70 px-5 py-4 text-sm text-slate-500">
+                  <History className="h-4.5 w-4.5 shrink-0 text-slate-400" />
+                  <span>No completed trips yet. Archived trips and past journeys will appear here.</span>
+                </div>
               ) : (
                 <div className="grid gap-5 sm:grid-cols-2">
                   {previousTrips.map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
+                    <TripCard
+                      key={trip.id}
+                      trip={trip}
+                      onDuplicate={(selected) => setDuplicateTarget(selected)}
+                    />
                   ))}
                 </div>
               )}
@@ -385,6 +396,13 @@ export default function DashboardPage() {
           </aside>
         </div>
       </div>
+
+      <DuplicateTripModal
+        isOpen={Boolean(duplicateTarget)}
+        onClose={() => setDuplicateTarget(null)}
+        trip={duplicateTarget}
+        onConfirm={handleDuplicateConfirm}
+      />
     </AppLayout>
   );
 }

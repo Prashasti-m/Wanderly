@@ -203,6 +203,20 @@ export function TripProvider({ children }) {
     }
   };
 
+  const archiveTrip = async (tripId) => {
+    const updatedTrip = await tripService.archiveTrip(tripId);
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    prependActivity('archived completed trip', updatedTrip.name, updatedTrip.name, 'trip');
+    return updatedTrip;
+  };
+
+  const duplicateTrip = async (tripId, payload = {}) => {
+    const newTrip = await tripService.duplicateTrip(tripId, payload);
+    setTrips((prev) => [newTrip, ...prev.filter((t) => t.id !== newTrip.id)]);
+    prependActivity('duplicated trip as draft', newTrip.name, newTrip.name, 'trip');
+    return newTrip;
+  };
+
   const acceptInvitation = async (inviteId) => {
     const invite = invitations.find((inv) => inv.id === inviteId);
     const result = await tripService.acceptMyInvitation(inviteId);
@@ -295,12 +309,9 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
-  const addExpense = (tripId, expensePayload) => {
+  const addExpense = async (tripId, expensePayload) => {
     const trip = getTripById(tripId);
-    if (!trip) return;
-
-    const newExpense = {
-      id: `exp-${Date.now()}`,
+    const { trip: updatedTrip, expense } = await tripService.addExpense(tripId, {
       title: expensePayload.title.trim(),
       category: expensePayload.category,
       amount: Number(expensePayload.amount),
@@ -308,27 +319,50 @@ export function TripProvider({ children }) {
       splitAmongIds:
         expensePayload.splitAmongIds?.length > 0
           ? expensePayload.splitAmongIds
-          : trip.members.map((m) => m.id),
+          : (trip?.members || []).map((m) => m.id),
       date: expensePayload.date || new Date().toISOString().slice(0, 10),
-    };
-
-    updateTrip(tripId, (t) => ({
-      ...t,
-      expenses: [newExpense, ...t.expenses],
-    }));
-    prependActivity(
-      `added ${formatCurrency(newExpense.amount)} expense for`,
-      newExpense.title,
-      trip.name,
-      'expense'
-    );
+    });
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    if (trip && expense) {
+      prependActivity(
+        `added ${formatCurrency(expense.amount)} expense for`,
+        expense.title,
+        trip.name,
+        'expense'
+      );
+    }
+    return expense;
   };
 
-  const deleteExpense = (tripId, expenseId) => {
-    updateTrip(tripId, (t) => ({
-      ...t,
-      expenses: t.expenses.filter((e) => e.id !== expenseId),
-    }));
+  const updateExpense = async (tripId, expenseId, expensePayload) => {
+    const trip = getTripById(tripId);
+    const { trip: updatedTrip, expense } = await tripService.updateExpense(tripId, expenseId, {
+      title: expensePayload.title.trim(),
+      category: expensePayload.category,
+      amount: Number(expensePayload.amount),
+      paidById: expensePayload.paidById,
+      splitAmongIds:
+        expensePayload.splitAmongIds?.length > 0
+          ? expensePayload.splitAmongIds
+          : (trip?.members || []).map((m) => m.id),
+      date: expensePayload.date || new Date().toISOString().slice(0, 10),
+    });
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    if (trip && expense) {
+      prependActivity(
+        `updated ${formatCurrency(expense.amount)} expense for`,
+        expense.title,
+        trip.name,
+        'expense'
+      );
+    }
+    return expense;
+  };
+
+  const deleteExpense = async (tripId, expenseId) => {
+    const updatedTrip = await tripService.deleteExpense(tripId, expenseId);
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    return updatedTrip;
   };
 
   const regenerateItinerary = async (tripId, options = {}) => {
@@ -497,6 +531,8 @@ export function TripProvider({ children }) {
         getTripById,
         updateTrip,
         deleteTrip,
+        archiveTrip,
+        duplicateTrip,
         acceptInvitation,
         declineInvitation,
         inviteMemberToTrip,
@@ -505,6 +541,7 @@ export function TripProvider({ children }) {
         voteOnPlace,
         addVotingPlace,
         addExpense,
+        updateExpense,
         deleteExpense,
         regenerateItinerary,
         updateTripDetails,

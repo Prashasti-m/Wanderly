@@ -5,6 +5,7 @@ const { createAndSendInvitation, deliverInvitation, serializeInvitation, INVITAT
 const { generateAndSaveItinerary, reopenFinalizedItinerary } = require('../services/itineraryService');
 const { appendTripNotifications } = require('../services/notificationService');
 const { applyWeatherAndPacking } = require('../services/packingService');
+const { ensureTripNotCompleted, isTripCompleted, isTripMember } = require('../utils/tripStatus');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const GMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$/i;
@@ -111,6 +112,7 @@ function isStuckFinalizedDraft(trip) {
 // Incomplete drafts (no `finalized` flag, no itinerary) always stay Draft.
 function dateBasedTripStatus(trip, today = utcTodayIsoDate(), { finalized = false } = {}) {
   if (trip.status === 'Draft' && !finalized && !isStuckFinalizedDraft(trip)) return 'Draft';
+  if (trip.archivedManually) return 'Completed';
   if (trip.endDate < today) return 'Completed';
   if (trip.startDate <= today && trip.endDate >= today) return 'Confirmed';
   return 'Planning';
@@ -118,8 +120,16 @@ function dateBasedTripStatus(trip, today = utcTodayIsoDate(), { finalized = fals
 
 async function syncTripDateStatus(trip) {
   const nextStatus = dateBasedTripStatus(trip);
+  let dirty = false;
   if (trip.status !== nextStatus) {
     trip.status = nextStatus;
+    dirty = true;
+  }
+  if (nextStatus === 'Completed' && !trip.completedAt) {
+    trip.completedAt = new Date();
+    dirty = true;
+  }
+  if (dirty) {
     await trip.save();
   }
   return trip;
@@ -958,6 +968,7 @@ async function retryTripGeneration(req, res, next) {
     if (trip.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Only the trip organizer can retry itinerary generation.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     await reconcileGeneration(trip);
     if (generationIsLive(trip)) {
       return res.status(202).json({ trip: serializeTrip(trip, req.user._id) });
@@ -1047,6 +1058,7 @@ async function getTrips(req, res, next) {
     const draftVisibility = [
       { status: 'Draft', draftExpiresAt: null, 'itinerary.0': { $exists: true } },
       { status: 'Draft', createdBy: req.user._id, 'generation.status': { $in: ['pending', 'running', 'failed'] } },
+      { status: 'Draft', createdBy: req.user._id, duplicatedFrom: { $ne: null } },
     ];
     if (includeDrafts) draftVisibility.push({ status: 'Draft', createdBy: req.user._id });
     const visibility = { $or: [{ status: { $ne: 'Draft' } }, ...draftVisibility] };
@@ -1135,6 +1147,7 @@ async function updateTripDetails(req, res, next) {
     if (trip.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Only the trip organizer can edit trip details.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     if (typeof req.body?.expectedUpdatedAt === 'string' && req.body.expectedUpdatedAt.trim()) {
       const currentUpdatedAt = trip.updatedAt ? new Date(trip.updatedAt).toISOString() : '';
@@ -1331,6 +1344,7 @@ async function saveTripPreferences(req, res, next) {
     if (!existingMember) {
       return res.status(403).json({ message: 'Only trip members can submit or update preferences.' });
     }
+    if (!ensureTripNotCompleted(existingTrip, res)) return undefined;
 
     if (typeof req.body?.expectedUpdatedAt === 'string' && req.body.expectedUpdatedAt.trim()) {
       const currentUpdatedAt = existingTrip.updatedAt ? new Date(existingTrip.updatedAt).toISOString() : '';
@@ -1437,6 +1451,192 @@ async function markTripNotificationsRead(req, res, next) {
   }
 }
 
+function addDaysToIsoDate(isoDate, days) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+function getInclusiveTripDays(startDate, endDate) {
+  if (!DATE_REGEX.test(startDate || '') || !DATE_REGEX.test(endDate || '')) return 1;
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+  const start = Date.UTC(sy, sm - 1, sd);
+  const end = Date.UTC(ey, em - 1, ed);
+  return Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
+}
+
+/**
+ * POST /api/v1/trips/:tripId/archive
+ * Manually marks a trip as Completed / Archived (organizer only).
+ */
+async function archiveTrip(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await Trip.findById(tripId);
+    if (!trip) return res.status(404).json({ message: 'Trip not found.' });
+    if (trip.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the trip organizer can archive this trip.' });
+    }
+    if (trip.status === 'Draft' && !isStuckFinalizedDraft(trip)) {
+      return res.status(409).json({ message: 'Draft trips cannot be archived. Launch or delete the draft instead.' });
+    }
+
+    if (trip.status === 'Completed' && trip.archivedManually && trip.completedAt) {
+      return res.status(200).json({ trip: serializeTrip(trip, req.user._id), alreadyArchived: true });
+    }
+
+    trip.status = 'Completed';
+    trip.archivedManually = true;
+    trip.completedAt = trip.completedAt || new Date();
+    trip.draftExpiresAt = null;
+    await trip.save();
+
+    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), alreadyArchived: false });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/v1/trips/:tripId/duplicate
+ * Creates a brand-new Draft trip reusing destination, user preferences, and relevant itinerary.
+ * Never copies expenses, old members, or invitations.
+ */
+async function duplicateTrip(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const source = await Trip.findById(tripId);
+    if (!source) return res.status(404).json({ message: 'Trip not found.' });
+    if (!isTripMember(source, req.user._id)) {
+      return res.status(403).json({ message: 'Only trip members can duplicate this trip.' });
+    }
+
+    const originalDuration = getInclusiveTripDays(source.startDate, source.endDate);
+    const rawStartDate = typeof req.body?.startDate === 'string' ? req.body.startDate.trim() : '';
+    const rawEndDate = typeof req.body?.endDate === 'string' ? req.body.endDate.trim() : '';
+    const startDate = rawStartDate || utcTodayIsoDate();
+    const endDate = rawEndDate || addDaysToIsoDate(startDate, originalDuration - 1);
+
+    const dateError = validateTripDateRange(startDate, endDate);
+    if (dateError) {
+      return res.status(400).json({ message: dateError });
+    }
+
+    const rawName = typeof req.body?.name === 'string' ? req.body.name.replace(/\s+/g, ' ').trim() : '';
+    const defaultName = `${source.name} (Copy)`.slice(0, MAX_TEXT_LENGTH);
+    const name = rawName ? rawName.slice(0, MAX_TEXT_LENGTH) : defaultName;
+
+    const sourceMember = (source.members || []).find(
+      (member) => member.userId?.toString() === req.user._id.toString() || member.id === req.user._id.toString()
+    );
+    const userBudget = Number.isInteger(sourceMember?.budget) && sourceMember.budget > 0
+      ? sourceMember.budget
+      : (Number.isInteger(source.budgetPerPerson) && source.budgetPerPerson > 0 ? source.budgetPerPerson : undefined);
+    const userVibe = sourceMember?.vibe || source.vibe || '';
+    const userInterests = Array.isArray(sourceMember?.interests) && sourceMember.interests.length > 0
+      ? [...sourceMember.interests]
+      : (Array.isArray(source.interests) ? [...source.interests] : []);
+    const userFood = Array.isArray(sourceMember?.foodPreferences) ? [...sourceMember.foodPreferences] : [];
+    const userStay = Array.isArray(sourceMember?.accommodationPreferences) ? [...sourceMember.accommodationPreferences] : [];
+    const userActivity = Array.isArray(sourceMember?.activityPreferences) ? [...sourceMember.activityPreferences] : [];
+    const hasPrefs = Boolean(userBudget && userVibe && userInterests.length > 0);
+
+    const organizerMember = {
+      id: req.user._id.toString(),
+      userId: req.user._id,
+      name: req.user.name,
+      email: req.user.email,
+      role: 'Organizer',
+      avatarColor: req.user.avatarColor || '#087E83',
+      budget: hasPrefs ? userBudget : undefined,
+      vibe: userVibe,
+      interests: userInterests,
+      foodPreferences: userFood,
+      accommodationPreferences: userStay,
+      activityPreferences: userActivity,
+      preferencesSubmitted: hasPrefs,
+      preferencesSubmittedAt: hasPrefs ? new Date() : null,
+    };
+
+    const newDuration = getInclusiveTripDays(startDate, endDate);
+    const copiedItinerary = (source.itinerary || [])
+      .slice(0, newDuration)
+      .map((day, index) => {
+        const plainDay = typeof day.toObject === 'function' ? day.toObject() : { ...day };
+        return {
+          ...plainDay,
+          day: index + 1,
+          date: addDaysToIsoDate(startDate, index),
+        };
+      });
+
+    const newTrip = await Trip.create({
+      createdBy: req.user._id,
+      name,
+      description: source.description || '',
+      destination: source.destination,
+      startingLocation: source.startingLocation || '',
+      startDate,
+      endDate,
+      expectedMembers: Math.max(1, source.expectedMembers || 1),
+      invitedEmails: [],
+      status: 'Draft',
+      archivedManually: false,
+      completedAt: null,
+      duplicatedFrom: source._id,
+      draftExpiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+      generation: { status: 'idle' },
+      budgetPerPerson: userBudget,
+      vibe: userVibe || undefined,
+      interests: userInterests,
+      coverImage: source.coverImage || '',
+      centerCoords: Array.isArray(source.centerCoords) ? [...source.centerCoords] : [],
+      centerDestination: source.centerDestination || '',
+      members: [organizerMember],
+      itinerary: copiedItinerary,
+      itineraryMeta: {
+        status: 'Preliminary',
+        generatedAt: copiedItinerary.length > 0 ? new Date() : null,
+        preferenceMemberIds: hasPrefs ? [req.user._id.toString()] : [],
+        preferenceMemberNames: hasPrefs ? [req.user.name] : [],
+        preferenceMemberCount: hasPrefs ? 1 : 0,
+        groupSize: 1,
+        perPersonBudget: hasPrefs ? userBudget : 0,
+        totalBudget: hasPrefs ? userBudget : 0,
+        version: copiedItinerary.length > 0 ? 1 : 0,
+        modifiedAt: null,
+        needsRegeneration: false,
+        staleReason: '',
+        voteCount: 0,
+        approvedBy: [],
+      },
+      itineraryVersions: [],
+      notifications: [],
+      votingPlaces: [],
+      expenses: [],
+      packingList: [],
+    });
+
+    return res.status(201).json({
+      trip: serializeTrip(newTrip, req.user._id),
+      sourceTripId: source._id.toString(),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   createTrip,
   createTripDraft,
@@ -1451,6 +1651,8 @@ module.exports = {
   getTripPreferences,
   saveTripPreferences,
   markTripNotificationsRead,
+  archiveTrip,
+  duplicateTrip,
   serializeTrip,
   watchClientDisconnect,
   _testOnly: {
@@ -1459,6 +1661,7 @@ module.exports = {
     dateBasedTripStatus,
     syncTripDateStatus,
     isStuckFinalizedDraft,
+    isTripCompleted,
     waitForGenerationJobs,
     runGenerationJob,
   },
