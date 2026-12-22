@@ -1,4 +1,5 @@
 const MAX_TRIP_MARKER_DISTANCE_KM = 35;
+const MAX_STATE_MARKER_DISTANCE_KM = 900;
 const MAX_CLUSTER_MARKER_DISTANCE_KM = 60;
 
 export function isValidCoordinatePair(coords) {
@@ -62,8 +63,13 @@ export function getTripMapLocations(trip) {
   let localItinerary = itineraryMarkers;
   let fallbackMode = null;
 
+  const hasCuratedStops = (trip.itinerary || []).some((day) =>
+    (day.activities || []).some((activity) => String(activity.sourceId || '').startsWith('curated/'))
+  );
+  const markerRadiusKm = hasCuratedStops ? MAX_STATE_MARKER_DISTANCE_KM : MAX_TRIP_MARKER_DISTANCE_KM;
+
   if (savedCenter) {
-    localItinerary = itineraryMarkers.filter((location) => distanceKm(savedCenter, location.coords) <= MAX_TRIP_MARKER_DISTANCE_KM);
+    localItinerary = itineraryMarkers.filter((location) => distanceKm(savedCenter, location.coords) <= markerRadiusKm);
     if (localItinerary.length === 0 && itineraryMarkers.length > 0) {
       const cluster = dominantLocalCluster(itineraryMarkers);
       center = cluster.center;
@@ -82,7 +88,7 @@ export function getTripMapLocations(trip) {
   // Voting suggestions have no geocoded source yet. Only show legacy entries when
   // they can be checked against the trip's currently verified destination center.
   const votingMarkers = savedCenter ? (trip.votingPlaces || [])
-    .filter((place) => isValidCoordinatePair(place.coords) && distanceKm(savedCenter, place.coords) <= MAX_TRIP_MARKER_DISTANCE_KM)
+    .filter((place) => isValidCoordinatePair(place.coords) && distanceKm(savedCenter, place.coords) <= markerRadiusKm)
     .map((place) => ({
       id: place.id,
       name: place.name,
@@ -95,7 +101,7 @@ export function getTripMapLocations(trip) {
   return {
     locations: [...localItinerary, ...votingMarkers],
     center: center || [20, 0],
-    zoom: center ? (savedCenter && !fallbackMode ? 11 : 10) : 2,
+    zoom: center ? (hasCuratedStops ? 7 : savedCenter && !fallbackMode ? 11 : 10) : 2,
     fallbackMode,
   };
 }

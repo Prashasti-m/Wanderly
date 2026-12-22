@@ -71,6 +71,9 @@ const itineraryActivitySchema = new mongoose.Schema(
     coords: { type: [Number], default: [], validate: { validator: isCoordinatePairOrEmpty, message: 'Coordinates must be an empty list or a valid latitude/longitude pair.' } },
     sourceId: { type: String, default: '' },
     sourceUrl: { type: String, default: '' },
+    // Google Maps Platform Terms permit storing Place IDs indefinitely; non-ID fields
+    // (addresses, coordinates, ratings, reviews, photos, googleMapsUri) are NOT stored in MongoDB.
+    googlePlaceId: { type: String, default: '' },
   },
   { _id: false }
 );
