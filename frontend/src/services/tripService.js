@@ -256,12 +256,25 @@ export const tripService = {
     return data.invitation;
   },
 
+  async getMyInvitations() {
+    const data = await request('/invitations');
+    return data.invitations || [];
+  },
+
   async getInvitation(token) {
     return request(`/invitations/${encodeURIComponent(token)}`);
   },
 
   async acceptInvitation(token) {
     return request(`/invitations/${encodeURIComponent(token)}/accept`, { method: 'POST' });
+  },
+
+  async acceptMyInvitation(invitationId) {
+    return request(`/invitations/me/${encodeURIComponent(invitationId)}/accept`, { method: 'POST' });
+  },
+
+  async declineMyInvitation(invitationId) {
+    return request(`/invitations/me/${encodeURIComponent(invitationId)}/decline`, { method: 'POST' });
   },
 
   getInvitations() { return []; },

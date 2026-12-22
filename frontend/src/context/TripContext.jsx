@@ -12,14 +12,38 @@ export function TripProvider({ children }) {
   const [tripsInitialized, setTripsInitialized] = useState(false);
   const [tripsError, setTripsError] = useState('');
   const [invitations, setInvitations] = useState([]);
+  const [invitationsLoading, setInvitationsLoading] = useState(false);
+  const [invitationsError, setInvitationsError] = useState('');
   const [activities, setActivities] = useState([]);
   const tripFetches = useRef(new Map());
+
+  const refreshInvitations = useCallback(async () => {
+    if (!isAuthenticated || !user) {
+      setInvitations([]);
+      setInvitationsError('');
+      setInvitationsLoading(false);
+      return [];
+    }
+    setInvitationsLoading(true);
+    setInvitationsError('');
+    try {
+      const loaded = await tripService.getMyInvitations();
+      setInvitations(loaded);
+      return loaded;
+    } catch (error) {
+      setInvitationsError(error.message || 'Unable to load invitations.');
+      return [];
+    } finally {
+      setInvitationsLoading(false);
+    }
+  }, [isAuthenticated, user]);
 
   useEffect(() => {
     let isMounted = true;
 
     if (authLoading) {
       setTripsLoading(true);
+      setInvitationsLoading(true);
       return undefined;
     }
 
@@ -27,6 +51,8 @@ export function TripProvider({ children }) {
       setTrips([]);
       setTripsInitialized(false);
       setInvitations([]);
+      setInvitationsError('');
+      setInvitationsLoading(false);
       setActivities([]);
       setTripsError('');
       setTripsLoading(false);
@@ -34,6 +60,8 @@ export function TripProvider({ children }) {
     }
 
     setInvitations([]);
+    setInvitationsError('');
+    setInvitationsLoading(true);
     setActivities(tripService.getActivities(user.id));
     setTripsInitialized(false);
     setTripsLoading(true);
@@ -59,16 +87,29 @@ export function TripProvider({ children }) {
         }
       });
 
+    tripService
+      .getMyInvitations()
+      .then((loadedInvitations) => {
+        if (isMounted) {
+          setInvitations(loadedInvitations);
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setInvitations([]);
+          setInvitationsError(error.message || 'Unable to load your invitations.');
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setInvitationsLoading(false);
+        }
+      });
+
     return () => {
       isMounted = false;
     };
   }, [authLoading, isAuthenticated, user?.id]);
-
-  useEffect(() => {
-    if (user?.id) {
-      tripService.saveInvitations(invitations, user.id);
-    }
-  }, [invitations, user?.id]);
 
   useEffect(() => {
     if (user?.id) {
@@ -162,12 +203,32 @@ export function TripProvider({ children }) {
     }
   };
 
-  const acceptInvitation = async () => {
-    return null;
+  const acceptInvitation = async (inviteId) => {
+    const invite = invitations.find((inv) => inv.id === inviteId);
+    const result = await tripService.acceptMyInvitation(inviteId);
+    setInvitations((prev) => prev.filter((inv) => inv.id !== inviteId));
+    let joinedTrip = null;
+    try {
+      joinedTrip = await fetchTripById(result.tripId);
+    } catch {
+      joinedTrip = null;
+    }
+    const tripLabel = joinedTrip?.name || invite?.tripName || 'a trip';
+    prependActivity(
+      result.alreadyAccepted ? 'opened joined trip' : 'joined trip',
+      tripLabel,
+      tripLabel,
+      'invite'
+    );
+    return {
+      ...result,
+      trip: joinedTrip,
+    };
   };
 
-  const declineInvitation = (inviteId) => {
+  const declineInvitation = async (inviteId) => {
     const invite = invitations.find((inv) => inv.id === inviteId);
+    await tripService.declineMyInvitation(inviteId);
     setInvitations((prev) => prev.filter((inv) => inv.id !== inviteId));
     if (invite) {
       prependActivity('declined invitation for', invite.tripName, invite.tripName, 'invite');
@@ -426,6 +487,9 @@ export function TripProvider({ children }) {
         tripsInitialized,
         tripsError,
         invitations,
+        invitationsLoading,
+        invitationsError,
+        refreshInvitations,
         activities,
         createTrip,
         retryTripGeneration,

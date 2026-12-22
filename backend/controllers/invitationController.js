@@ -215,6 +215,121 @@ async function resendTripInvitation(req, res, next) {
   }
 }
 
+function serializeUserInvitation(invitation) {
+  const trip = invitation.tripId;
+  const inviter = invitation.invitedBy;
+  return {
+    id: invitation._id.toString(),
+    tripId: trip._id.toString(),
+    tripName: trip.name,
+    destination: trip.destination,
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+    coverImage: trip.coverImage || '',
+    invitedBy: inviter?.name || 'Trip organizer',
+    invitedByEmail: inviter?.email || '',
+    membersCount: Array.isArray(trip.members) ? trip.members.length : 1,
+    email: invitation.email,
+    status: invitation.status,
+    expiresAt: invitation.expiresAt,
+    createdAt: invitation.createdAt,
+  };
+}
+
+async function listMyInvitations(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const email = req.user.email.trim().toLowerCase();
+    const invitations = await Invitation.find({
+      email,
+      status: 'Pending',
+      expiresAt: { $gt: new Date() },
+    })
+      .sort({ createdAt: -1 })
+      .populate('tripId', 'name destination startDate endDate coverImage members status')
+      .populate('invitedBy', 'name email');
+
+    const active = invitations.filter((invitation) => Boolean(invitation.tripId));
+    return res.status(200).json({ invitations: active.map(serializeUserInvitation) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function acceptInvitationDocument(invitation, req, res) {
+  if (invitation.email !== req.user.email.trim().toLowerCase()) {
+    return res.status(403).json({ message: 'This invitation was sent to a different Gmail address.' });
+  }
+  if (invitation.status === 'Rejected') {
+    return res.status(410).json({ message: 'This invitation was declined. Ask the organizer to send a new one.' });
+  }
+  if (invitation.status === 'Accepted') {
+    if (invitation.acceptedBy?.toString() === req.user._id.toString()) {
+      let acceptedTrip = await Trip.findById(invitation.tripId);
+      if (acceptedTrip) {
+        await ensureTripMembership(acceptedTrip, req.user);
+        acceptedTrip = await Trip.findById(invitation.tripId);
+      }
+      const member = acceptedTrip?.members.find(
+        (item) => item.userId?.toString() === req.user._id.toString()
+      );
+      return res.status(200).json({
+        tripId: invitation.tripId.toString(),
+        alreadyAccepted: true,
+        preferencesSubmitted: Boolean(member?.preferencesSubmitted),
+      });
+    }
+    return res.status(409).json({ message: 'This invitation has already been accepted.' });
+  }
+  if (invitation.expiresAt <= new Date()) {
+    return res.status(410).json({ message: 'This invitation has expired. Ask the organizer to send a new one.' });
+  }
+
+  const trip = await Trip.findById(invitation.tripId);
+  if (!trip) return res.status(404).json({ message: 'The trip for this invitation is no longer available.' });
+
+  const accepted = await Invitation.findOneAndUpdate(
+    { _id: invitation._id, status: 'Pending', expiresAt: { $gt: new Date() } },
+    { $set: { status: 'Accepted', acceptedBy: req.user._id, acceptedAt: new Date() } },
+    { new: true }
+  );
+  if (!accepted) {
+    const current = await Invitation.findById(invitation._id);
+    if (current?.status === 'Accepted' && current.acceptedBy?.toString() === req.user._id.toString()) {
+      await ensureTripMembership(trip, req.user);
+      const latestTrip = await Trip.findById(invitation.tripId);
+      const member = latestTrip?.members.find(
+        (item) => item.userId?.toString() === req.user._id.toString()
+      );
+      return res.status(200).json({
+        tripId: invitation.tripId.toString(),
+        alreadyAccepted: true,
+        preferencesSubmitted: Boolean(member?.preferencesSubmitted),
+      });
+    }
+    return res.status(409).json({ message: 'This invitation is no longer available.' });
+  }
+
+  try {
+    await ensureTripMembership(trip, req.user);
+  } catch (error) {
+    await Invitation.updateOne(
+      { _id: invitation._id, status: 'Accepted', acceptedBy: req.user._id },
+      { $set: { status: 'Pending', acceptedBy: null, acceptedAt: null } }
+    );
+    throw error;
+  }
+
+  const member = (await Trip.findById(trip._id))?.members.find(
+    (item) => item.userId?.toString() === req.user._id.toString()
+  );
+  return res.status(200).json({
+    tripId: trip._id.toString(),
+    alreadyAccepted: false,
+    preferencesSubmitted: Boolean(member?.preferencesSubmitted),
+  });
+}
+
 async function getInvitation(req, res, next) {
   try {
     const token = invitationTokenFromRequest(req.params.token);
@@ -226,6 +341,9 @@ async function getInvitation(req, res, next) {
     if (!invitation) return res.status(404).json({ message: 'Invitation link is invalid or has expired.' });
     if (invitation.email !== req.user.email.trim().toLowerCase()) {
       return res.status(403).json({ message: 'Sign in with the Gmail address this invitation was sent to.' });
+    }
+    if (invitation.status === 'Rejected') {
+      return res.status(410).json({ message: 'You declined this invitation. Ask the organizer to send a new one if you change your mind.' });
     }
     if (invitation.status === 'Accepted' && invitation.acceptedBy?.toString() !== req.user._id.toString()) {
       return res.status(409).json({ message: 'This invitation has already been accepted by another account.' });
@@ -269,74 +387,56 @@ async function acceptInvitation(req, res, next) {
     const tokenHash = hashInvitationToken(token);
     const invitation = await Invitation.findOne({ tokenHash });
     if (!invitation) return res.status(404).json({ message: 'Invitation link is invalid or has expired.' });
-    if (invitation.email !== req.user.email.trim().toLowerCase()) {
+    return await acceptInvitationDocument(invitation, req, res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function acceptMyInvitation(req, res, next) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.invitationId)) {
+      return res.status(400).json({ message: 'Invalid invitation ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const invitation = await Invitation.findById(req.params.invitationId);
+    if (!invitation) return res.status(404).json({ message: 'Invitation not found.' });
+    return await acceptInvitationDocument(invitation, req, res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function declineMyInvitation(req, res, next) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.invitationId)) {
+      return res.status(400).json({ message: 'Invalid invitation ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const email = req.user.email.trim().toLowerCase();
+    const invitation = await Invitation.findById(req.params.invitationId);
+    if (!invitation) return res.status(404).json({ message: 'Invitation not found.' });
+    if (invitation.email !== email) {
       return res.status(403).json({ message: 'This invitation was sent to a different Gmail address.' });
     }
     if (invitation.status === 'Accepted') {
-      if (invitation.acceptedBy?.toString() === req.user._id.toString()) {
-        let acceptedTrip = await Trip.findById(invitation.tripId);
-        if (acceptedTrip) {
-          await ensureTripMembership(acceptedTrip, req.user);
-          acceptedTrip = await Trip.findById(invitation.tripId);
-        }
-        const member = acceptedTrip?.members.find(
-          (item) => item.userId?.toString() === req.user._id.toString()
-        );
-        return res.status(200).json({
-          tripId: invitation.tripId.toString(),
-          alreadyAccepted: true,
-          preferencesSubmitted: Boolean(member?.preferencesSubmitted),
-        });
-      }
-      return res.status(409).json({ message: 'This invitation has already been accepted.' });
+      return res.status(409).json({ message: 'You have already accepted this invitation.' });
     }
-    if (invitation.expiresAt <= new Date()) {
-      return res.status(410).json({ message: 'This invitation has expired. Ask the organizer to send a new one.' });
+    if (invitation.status === 'Rejected') {
+      return res.status(200).json({ invitationId: invitation._id.toString(), status: 'Rejected', alreadyDeclined: true });
     }
 
-    const trip = await Trip.findById(invitation.tripId);
-    if (!trip) return res.status(404).json({ message: 'The trip for this invitation is no longer available.' });
-
-    const accepted = await Invitation.findOneAndUpdate(
-      { _id: invitation._id, status: 'Pending', expiresAt: { $gt: new Date() } },
-      { $set: { status: 'Accepted', acceptedBy: req.user._id, acceptedAt: new Date() } },
+    const updated = await Invitation.findOneAndUpdate(
+      { _id: invitation._id, email, status: 'Pending' },
+      { $set: { status: 'Rejected' } },
       { new: true }
     );
-    if (!accepted) {
-      const current = await Invitation.findById(invitation._id);
-      if (current?.status === 'Accepted' && current.acceptedBy?.toString() === req.user._id.toString()) {
-        await ensureTripMembership(trip, req.user);
-        const latestTrip = await Trip.findById(invitation.tripId);
-        const member = latestTrip?.members.find(
-          (item) => item.userId?.toString() === req.user._id.toString()
-        );
-        return res.status(200).json({
-          tripId: invitation.tripId.toString(),
-          alreadyAccepted: true,
-          preferencesSubmitted: Boolean(member?.preferencesSubmitted),
-        });
-      }
+    if (!updated) {
       return res.status(409).json({ message: 'This invitation is no longer available.' });
     }
-
-    try {
-      await ensureTripMembership(trip, req.user);
-    } catch (error) {
-      await Invitation.updateOne(
-        { _id: invitation._id, status: 'Accepted', acceptedBy: req.user._id },
-        { $set: { status: 'Pending', acceptedBy: null, acceptedAt: null } }
-      );
-      throw error;
-    }
-
-    const member = (await Trip.findById(trip._id))?.members.find(
-      (item) => item.userId?.toString() === req.user._id.toString()
-    );
-    return res.status(200).json({
-      tripId: trip._id.toString(),
-      alreadyAccepted: false,
-      preferencesSubmitted: Boolean(member?.preferencesSubmitted),
-    });
+    return res.status(200).json({ invitationId: updated._id.toString(), status: 'Rejected', alreadyDeclined: false });
   } catch (error) {
     return next(error);
   }
@@ -347,6 +447,9 @@ module.exports = {
   addTripInvitation,
   removeTripInvitation,
   resendTripInvitation,
+  listMyInvitations,
   getInvitation,
   acceptInvitation,
+  acceptMyInvitation,
+  declineMyInvitation,
 };

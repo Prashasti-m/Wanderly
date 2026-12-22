@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Plus,
@@ -27,11 +27,26 @@ import { getGroupPreferences } from '../utils/preferences';
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { trips, tripsLoading, tripsError, invitations, activities, acceptInvitation, declineInvitation } =
-    useTrips();
+  const {
+    trips,
+    tripsLoading,
+    tripsError,
+    invitations,
+    invitationsLoading,
+    invitationsError,
+    refreshInvitations,
+    activities,
+    acceptInvitation,
+    declineInvitation,
+  } = useTrips();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
+  const [workingInviteId, setWorkingInviteId] = useState('');
+
+  useEffect(() => {
+    refreshInvitations();
+  }, [refreshInvitations]);
 
   const filteredTrips = useMemo(() => {
     if (!searchQuery.trim()) return trips;
@@ -60,21 +75,133 @@ export default function DashboardPage() {
   );
 
   const handleAcceptInvite = async (invite) => {
+    setWorkingInviteId(invite.id);
     try {
-      const newTrip = await acceptInvitation(invite.id);
-      showToast(`Joined "${invite.tripName}"!`);
-      if (newTrip) {
-        navigate(`/trips/${newTrip.id}`);
+      const result = await acceptInvitation(invite.id);
+      showToast(result.alreadyAccepted ? `You already joined "${invite.tripName}".` : `Joined "${invite.tripName}"!`);
+      if (result?.tripId) {
+        navigate(
+          result.preferencesSubmitted
+            ? `/trips/${result.tripId}`
+            : `/trips/${result.tripId}/preferences`
+        );
       }
     } catch (error) {
       showToast(error.message || 'Unable to accept invitation.', 'error');
+    } finally {
+      setWorkingInviteId('');
     }
   };
 
-  const handleDeclineInvite = (invite) => {
-    declineInvitation(invite.id);
-    showToast(`Declined invitation to ${invite.tripName}`, 'info');
+  const handleDeclineInvite = async (invite) => {
+    setWorkingInviteId(invite.id);
+    try {
+      await declineInvitation(invite.id);
+      showToast(`Declined invitation to ${invite.tripName}`, 'info');
+    } catch (error) {
+      showToast(error.message || 'Unable to decline invitation.', 'error');
+    } finally {
+      setWorkingInviteId('');
+    }
   };
+
+  const invitationsSection = (
+    <section>
+      <div className="mb-4 flex items-center justify-between">
+        <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
+          <Mail className="h-4.5 w-4.5 text-[#F08E35]" />
+          Trip Invitations ({invitations.length})
+        </h4>
+      </div>
+
+      {invitationsError && (
+        <div
+          role="alert"
+          className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700"
+        >
+          {invitationsError}
+        </div>
+      )}
+
+      {invitationsLoading && invitations.length === 0 ? (
+        <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-10 shadow-soft">
+          <div className="flex flex-col items-center gap-2.5">
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#F08E35] border-t-transparent" />
+            <p className="text-xs font-medium text-slate-500">Checking for invitations...</p>
+          </div>
+        </div>
+      ) : invitations.length === 0 ? (
+        <EmptyState
+          icon={Mail}
+          title="All caught up on invitations"
+          description="When friends invite you to collaborate on a trip, their invites will appear here."
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {invitations.map((invite) => {
+            const isWorking = workingInviteId === invite.id;
+            return (
+              <div
+                key={invite.id}
+                className="flex flex-col overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-soft"
+              >
+                <div className="relative h-32 overflow-hidden">
+                  <SmartImage
+                    src={invite.coverImage}
+                    alt={invite.destination}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/80 to-transparent" />
+                  <div className="absolute bottom-3 left-4 right-4 text-white">
+                    <span className="text-[11px] font-semibold text-[#FFAA5C]">
+                      Invited by {invite.invitedBy}
+                    </span>
+                    <h5 className="font-display text-base font-bold leading-snug">
+                      {invite.tripName}
+                    </h5>
+                  </div>
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between p-4">
+                  <div className="space-y-1.5 text-xs text-slate-600">
+                    <p className="font-semibold text-[#172B4D]">{invite.destination}</p>
+                    <p>{formatDateRange(invite.startDate, invite.endDate)}</p>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3.5 w-3.5 text-[#087E83]" />
+                        {invite.membersCount} travelers
+                      </span>
+                      <span className="font-semibold text-[#087E83]">Preferences after joining</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isWorking}
+                      iconLeft={<X className="h-3.5 w-3.5" />}
+                      onClick={() => handleDeclineInvite(invite)}
+                    >
+                      Decline
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={isWorking}
+                      iconLeft={<Check className="h-3.5 w-3.5" />}
+                      onClick={() => handleAcceptInvite(invite)}
+                    >
+                      {isWorking ? 'Joining...' : 'Accept'}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <AppLayout
@@ -161,6 +288,8 @@ export default function DashboardPage() {
         {/* Main Content Grid */}
         <div className="grid gap-8 xl:grid-cols-12">
           <div className="xl:col-span-8 space-y-8">
+            {invitations.length > 0 && invitationsSection}
+
             {/* Upcoming Trips */}
             <section>
               <div className="mb-4 flex items-center justify-between">
@@ -204,80 +333,7 @@ export default function DashboardPage() {
             </section>
 
             {/* Invitations */}
-            <section>
-              <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
-                  <Mail className="h-4.5 w-4.5 text-[#F08E35]" />
-                  Trip Invitations ({invitations.length})
-                </h4>
-              </div>
-
-              {invitations.length === 0 ? (
-                <EmptyState
-                  icon={Mail}
-                  title="All caught up on invitations"
-                  description="When friends invite you to collaborate on a trip, their invites will appear here."
-                />
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {invitations.map((invite) => (
-                    <div
-                      key={invite.id}
-                      className="flex flex-col overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-soft"
-                    >
-                      <div className="relative h-32 overflow-hidden">
-                        <SmartImage
-                          src={invite.coverImage}
-                          alt={invite.destination}
-                          className="h-full w-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/80 to-transparent" />
-                        <div className="absolute bottom-3 left-4 right-4 text-white">
-                          <span className="text-[11px] font-semibold text-[#FFAA5C]">
-                            Invited by {invite.invitedBy}
-                          </span>
-                          <h5 className="font-display text-base font-bold leading-snug">
-                            {invite.tripName}
-                          </h5>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-1 flex-col justify-between p-4">
-                        <div className="space-y-1.5 text-xs text-slate-600">
-                          <p className="font-semibold text-[#172B4D]">{invite.destination}</p>
-                          <p>{formatDateRange(invite.startDate, invite.endDate)}</p>
-                          <div className="flex items-center justify-between pt-1">
-                            <span className="inline-flex items-center gap-1">
-                              <Users className="h-3.5 w-3.5 text-[#087E83]" />
-                              {invite.membersCount} travelers
-                            </span>
-                            <span className="font-semibold text-[#087E83]">Individual preferences collected after joining</span>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            iconLeft={<X className="h-3.5 w-3.5" />}
-                            onClick={() => handleDeclineInvite(invite)}
-                          >
-                            Decline
-                          </Button>
-                          <Button
-                            size="sm"
-                            iconLeft={<Check className="h-3.5 w-3.5" />}
-                            onClick={() => handleAcceptInvite(invite)}
-                          >
-                            Accept
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            {invitations.length === 0 && invitationsSection}
 
             {/* Previous Trips */}
             <section>
