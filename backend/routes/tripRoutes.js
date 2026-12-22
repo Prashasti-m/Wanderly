@@ -13,7 +13,15 @@ const {
   getTripPreferences,
   saveTripPreferences,
   markTripNotificationsRead,
+  archiveTrip,
+  duplicateTrip,
 } = require('../controllers/tripController');
+const {
+  listExpenses,
+  addExpense,
+  updateExpense,
+  deleteExpense,
+} = require('../controllers/expenseController');
 const {
   listTripInvitations,
   addTripInvitation,
@@ -77,6 +85,12 @@ router.post('/:tripId/packing', addPackingItem);
 router.patch('/:tripId/packing/:itemId', togglePackingItem);
 router.delete('/:tripId/packing/:itemId', removePackingItem);
 router.post('/:tripId/packing/refresh', refreshTripPacking);
+router.post('/:tripId/archive', archiveTrip);
+router.post('/:tripId/duplicate', createTripLimiter, duplicateTrip);
+router.get('/:tripId/expenses', listExpenses);
+router.post('/:tripId/expenses', addExpense);
+router.patch('/:tripId/expenses/:expenseId', updateExpense);
+router.delete('/:tripId/expenses/:expenseId', deleteExpense);
 router.get('/:tripId/invitations', listTripInvitations);
 router.post('/:tripId/invitations', invitationLimiter, addTripInvitation);
 router.post('/:tripId/invitations/:invitationId/resend', invitationLimiter, resendTripInvitation);

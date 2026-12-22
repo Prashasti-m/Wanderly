@@ -5,9 +5,11 @@ import {
   Users,
   ArrowRight,
   Plus,
+  Pencil,
   Trash2,
   TrendingUp,
   CheckCircle2,
+  Lock,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -33,12 +35,12 @@ import { getGroupPreferences } from '../../utils/preferences';
 
 const CHART_COLORS = ['#087E83', '#65B9D2', '#FFAA5C', '#172B4D', '#2A9D8F', '#8E9AAF'];
 
-export default function TripExpensesTab({ trip }) {
-  const { addExpense, deleteExpense } = useTrips();
+export default function TripExpensesTab({ trip, readOnly = false }) {
+  const { addExpense, updateExpense, deleteExpense } = useTrips();
   const { showToast } = useToast();
+  const isReadOnly = readOnly || trip.status === 'Completed';
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState({
+  const makeEmptyForm = () => ({
     title: '',
     category: 'Food & Dining',
     amount: '',
@@ -46,7 +48,36 @@ export default function TripExpensesTab({ trip }) {
     splitAmongIds: trip.members.map((m) => m.id),
     date: new Date().toISOString().slice(0, 10),
   });
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingExpenseId, setEditingExpenseId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState('');
+  const [form, setForm] = useState(makeEmptyForm);
   const [error, setError] = useState('');
+
+  const openAddModal = () => {
+    setEditingExpenseId('');
+    setForm(makeEmptyForm());
+    setError('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (expense) => {
+    setEditingExpenseId(expense.id);
+    setForm({
+      title: expense.title || '',
+      category: expense.category || 'Food & Dining',
+      amount: String(expense.amount ?? ''),
+      paidById: expense.paidById || trip.members[0]?.id || '',
+      splitAmongIds: Array.isArray(expense.splitAmongIds) && expense.splitAmongIds.length > 0
+        ? expense.splitAmongIds
+        : trip.members.map((m) => m.id),
+      date: expense.date || new Date().toISOString().slice(0, 10),
+    });
+    setError('');
+    setModalOpen(true);
+  };
 
   const { totalSpent, memberBalances, settlements } = useMemo(
     () => calculateExpenseSplits(trip.members, trip.expenses),
@@ -76,15 +107,16 @@ export default function TripExpensesTab({ trip }) {
     });
   };
 
-  const handleAddExpense = (e) => {
+  const handleSaveExpense = async (e) => {
     e.preventDefault();
+    if (isReadOnly) return;
     const numericAmount = Number(form.amount);
     if (!form.title.trim()) {
       setError('Please enter an expense description.');
       return;
     }
-    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0) {
-      setError('Enter a whole-rupee amount greater than 0.');
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setError('Enter an amount greater than 0.');
       return;
     }
     if (!form.paidById) {
@@ -96,18 +128,37 @@ export default function TripExpensesTab({ trip }) {
       return;
     }
 
-    addExpense(trip.id, form);
-    showToast(`Logged ${formatCurrency(numericAmount)} for "${form.title.trim()}"`);
-    setForm({
-      title: '',
-      category: 'Food & Dining',
-      amount: '',
-      paidById: trip.members[0]?.id || '',
-      splitAmongIds: trip.members.map((m) => m.id),
-      date: new Date().toISOString().slice(0, 10),
-    });
+    setSaving(true);
     setError('');
-    setModalOpen(false);
+    try {
+      if (editingExpenseId) {
+        await updateExpense(trip.id, editingExpenseId, form);
+        showToast(`Updated "${form.title.trim()}" (${formatCurrency(numericAmount)})`);
+      } else {
+        await addExpense(trip.id, form);
+        showToast(`Logged ${formatCurrency(numericAmount)} for "${form.title.trim()}"`);
+      }
+      setForm(makeEmptyForm());
+      setEditingExpenseId('');
+      setModalOpen(false);
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save expense.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteExpense = async (expenseId) => {
+    if (isReadOnly) return;
+    setDeletingId(expenseId);
+    try {
+      await deleteExpense(trip.id, expenseId);
+      showToast('Expense removed', 'info');
+    } catch (deleteError) {
+      showToast(deleteError.message || 'Unable to remove expense.', 'error');
+    } finally {
+      setDeletingId('');
+    }
   };
 
   const memberLookup = useMemo(() => {
@@ -130,13 +181,20 @@ export default function TripExpensesTab({ trip }) {
             Track shared costs and calculate minimal settlements automatically.
           </p>
         </div>
-        <Button
-          size="sm"
-          iconLeft={<Plus className="h-4 w-4" />}
-          onClick={() => setModalOpen(true)}
-        >
-          Add Expense
-        </Button>
+        {isReadOnly ? (
+          <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">
+            <Lock className="h-3.5 w-3.5" />
+            Read-only archive
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            iconLeft={<Plus className="h-4 w-4" />}
+            onClick={openAddModal}
+          >
+            Add Expense
+          </Button>
+        )}
       </div>
 
       {/* Summary Cards */}
@@ -319,9 +377,13 @@ export default function TripExpensesTab({ trip }) {
             className="mt-4 border-0 bg-[#F8FAFC]"
             icon={Receipt}
             title="No expenses logged yet"
-            description="Record shared hotels, meals, or transport to automatically split costs."
-            actionLabel="Add First Expense"
-            onAction={() => setModalOpen(true)}
+            description={
+              isReadOnly
+                ? 'No shared expenses were recorded for this completed trip.'
+                : 'Record shared hotels, meals, or transport to automatically split costs.'
+            }
+            actionLabel={isReadOnly ? undefined : 'Add First Expense'}
+            onAction={isReadOnly ? undefined : openAddModal}
           />
         ) : (
           <div className="mt-4 overflow-x-auto">
@@ -332,16 +394,22 @@ export default function TripExpensesTab({ trip }) {
                   <th className="pb-3 pr-4">Category</th>
                   <th className="pb-3 pr-4">Paid By</th>
                   <th className="pb-3 pr-4">Date</th>
-                  <th className="pb-3 pr-4 text-right">Amount</th>
-                  <th className="pb-3 text-right">Action</th>
+                  <th className={`pb-3 text-right ${isReadOnly ? '' : 'pr-4'}`}>Amount</th>
+                  {!isReadOnly && <th className="pb-3 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {trip.expenses.map((exp) => {
                   const payer = memberLookup[exp.paidById];
+                  const splitCount = exp.splitAmongIds?.length || memberCount;
                   return (
                     <tr key={exp.id} className="hover:bg-[#F8FAFC]/80">
-                      <td className="py-3.5 pr-4 font-semibold text-[#172B4D]">{exp.title}</td>
+                      <td className="py-3.5 pr-4">
+                        <p className="font-semibold text-[#172B4D]">{exp.title}</p>
+                        <p className="text-[11px] text-slate-400">
+                          Split among {splitCount} {splitCount === 1 ? 'member' : 'members'}
+                        </p>
+                      </td>
                       <td className="py-3.5 pr-4">
                         <span className="rounded-full bg-[#F8FAFC] border border-slate-200 px-2.5 py-1 text-xs font-medium text-[#42526E]">
                           {exp.category}
@@ -360,22 +428,35 @@ export default function TripExpensesTab({ trip }) {
                         </div>
                       </td>
                       <td className="py-3.5 pr-4 text-xs text-slate-500">{formatDate(exp.date)}</td>
-                      <td className="py-3.5 pr-4 text-right font-display font-bold text-[#172B4D]">
+                      <td className={`py-3.5 text-right font-display font-bold text-[#172B4D] ${isReadOnly ? '' : 'pr-4'}`}>
                         {formatCurrency(exp.amount)}
                       </td>
-                      <td className="py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            deleteExpense(trip.id, exp.id);
-                            showToast('Expense removed', 'info');
-                          }}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
-                          aria-label="Delete expense"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
+                      {!isReadOnly && (
+                        <td className="py-3.5 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingId === exp.id}
+                              onClick={() => openEditModal(exp)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#087E83]/10 hover:text-[#087E83] transition-colors disabled:opacity-40"
+                              aria-label="Edit expense"
+                              title="Edit expense"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === exp.id}
+                              onClick={() => handleDeleteExpense(exp.id)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-40"
+                              aria-label="Delete expense"
+                              title="Delete expense"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -385,14 +466,15 @@ export default function TripExpensesTab({ trip }) {
         )}
       </div>
 
-      {/* Add Expense Modal */}
+      {/* Add / Edit Expense Modal */}
+      {!isReadOnly && (
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Add Group Expense"
-        subtitle="Automatically split across selected travelers"
+        onClose={() => !saving && setModalOpen(false)}
+        title={editingExpenseId ? 'Edit Group Expense' : 'Add Group Expense'}
+        subtitle="Automatically split across selected travelers and saved permanently"
       >
-        <form onSubmit={handleAddExpense} className="space-y-4">
+        <form onSubmit={handleSaveExpense} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-[#172B4D] mb-1">
               Expense Title
@@ -414,8 +496,8 @@ export default function TripExpensesTab({ trip }) {
               <label className="block text-xs font-semibold text-[#172B4D] mb-1">Amount (₹)</label>
               <input
                 type="number"
-                min="1"
-                step="1"
+                min="0.01"
+                step="0.01"
                 value={form.amount}
                 onChange={(e) => {
                   setForm({ ...form, amount: e.target.value });
@@ -496,13 +578,16 @@ export default function TripExpensesTab({ trip }) {
           {error && <p className="text-xs text-rose-600">{error}</p>}
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={() => setModalOpen(false)}>
+            <Button variant="ghost" disabled={saving} onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Save Expense</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving...' : editingExpenseId ? 'Update Expense' : 'Save Expense'}
+            </Button>
           </div>
         </form>
       </Modal>
+      )}
     </div>
   );
 }

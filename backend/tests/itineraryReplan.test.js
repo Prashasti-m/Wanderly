@@ -688,7 +688,12 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
         },
       };
       const res = mockRes();
-      await applyItineraryReplan(req, res, (err) => { throw err; });
+      t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-17T10:00:00Z') });
+      try {
+        await applyItineraryReplan(req, res, (err) => { throw err; });
+      } finally {
+        t.mock.timers.reset();
+      }
 
       assert.equal(res.statusCode, 200);
       assert.equal(res.body.updatedCount, 1);
