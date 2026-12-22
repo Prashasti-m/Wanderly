@@ -155,7 +155,7 @@ export default function GoogleSignInButton({
           type="button"
           onClick={handleFallbackClick}
           disabled={disabled || (Boolean(googleClientId) && !gisUnavailableReason && !gisReady)}
-          className="flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-slate-50 disabled:opacity-50"
+          className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-white/80 bg-white/80 px-4 text-sm font-bold text-[#174E9C] shadow-[0_2px_8px_rgba(45,82,128,0.05)] transition-all hover:border-white hover:bg-white disabled:opacity-50"
         >
           <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
             <path

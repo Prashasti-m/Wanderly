@@ -1,4 +1,9 @@
 const { parseOpeningHours } = require('../utils/openingHours');
+const {
+  resolveIndianStateRegion,
+  buildCuratedStateResearch,
+} = require('../data/indiaDestinations');
+const { enrichPlacesCollection } = require('./placeEnrichmentService');
 
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const researchCache = new Map();
@@ -670,6 +675,10 @@ async function getPlaces(destinationPoint) {
 }
 
 async function geocodeDestination(destination) {
+  const region = resolveIndianStateRegion(destination);
+  if (region) {
+    return buildCuratedStateResearch(region).destinationPoint;
+  }
   const point = await geocode(destination, true);
   if (!isValidCoordinates(point?.lat, point?.lon)) {
     throw new ResearchError('OpenStreetMap could not verify the destination coordinates. Check the destination and try again.', 422);
@@ -686,6 +695,22 @@ async function geocodeLocation(location) {
 }
 
 async function fetchDestinationResearch(destination, startingLocation, knownDestinationPoint = null) {
+  const region = resolveIndianStateRegion(destination);
+  if (region) {
+    const curated = buildCuratedStateResearch(region);
+    const originPoint = startingLocation ? await geocode(startingLocation) : null;
+    const enrichedAttractions = await enrichPlacesCollection(curated.attractions, {
+      maxItems: 14,
+      regionName: region.regionName,
+    });
+    console.info(`[Itinerary research] State-wide curated destinations for ${region.regionName} (${region.regionType}): attractions=${enrichedAttractions.length} food=${curated.food.length} cities=${new Set(enrichedAttractions.map((p) => p.city)).size}`);
+    return {
+      ...curated,
+      destinationPoint: knownDestinationPoint?.isStateRegion ? knownDestinationPoint : curated.destinationPoint,
+      originPoint,
+      attractions: enrichedAttractions,
+    };
+  }
   const destinationPoint = knownDestinationPoint || await geocodeDestination(destination);
   const originPoint = startingLocation ? await geocode(startingLocation) : null;
   const places = await getPlaces(destinationPoint);
@@ -797,7 +822,8 @@ async function verifyActivityLocation({ title = '', location = '', destination =
     return null;
   }
 
-  const radiusMeters = 35000;
+  const isStateDestination = Boolean(resolveIndianStateRegion(cleanDestination));
+  const radiusMeters = isStateDestination ? 700000 : 35000;
   const queries = [];
   if (cleanLocation && cleanDestination && !cleanLocation.toLocaleLowerCase().includes(cleanDestination.toLocaleLowerCase())) {
     queries.push(`${cleanLocation}, ${cleanDestination}`);

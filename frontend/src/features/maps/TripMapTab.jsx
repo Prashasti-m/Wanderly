@@ -58,8 +58,8 @@ export default function TripMapTab({ trip }) {
     const bounds = [];
     filteredLocations.forEach((location, index) => {
       const isItinerary = location.type === 'itinerary';
-      const pinColor = isItinerary ? '#087E83' : '#FFAA5C';
-      const textColor = isItinerary ? '#ffffff' : '#172B4D';
+      const pinColor = isItinerary ? '#397FC5' : '#78B8ED';
+      const textColor = isItinerary ? '#ffffff' : '#172B45';
       const icon = L.divIcon({
         className: 'wanderly-pin',
         html: `<div style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;background:${pinColor};color:${textColor};font-weight:700;font-size:12px;border:2.5px solid #ffffff;box-shadow:0 4px 12px rgba(23,43,77,0.3);">${index + 1}</div>`,
@@ -72,13 +72,13 @@ export default function TripMapTab({ trip }) {
       const popup = document.createElement('div');
       popup.style.cssText = 'font-family:Inter,sans-serif;min-width:160px;';
       const subtitle = document.createElement('div');
-      subtitle.style.cssText = 'font-size:11px;font-weight:700;color:#087E83;text-transform:uppercase;';
+      subtitle.style.cssText = 'font-size:11px;font-weight:700;color:#397FC5;text-transform:uppercase;';
       subtitle.textContent = location.subtitle;
       const title = document.createElement('div');
-      title.style.cssText = 'font-size:13px;font-weight:700;color:#172B4D;margin-top:2px;';
+      title.style.cssText = 'font-size:13px;font-weight:700;color:#172B45;margin-top:2px;';
       title.textContent = location.name;
       const cost = document.createElement('div');
-      cost.style.cssText = 'font-size:12px;color:#42526E;margin-top:4px;';
+      cost.style.cssText = 'font-size:12px;color:#64748B;margin-top:4px;';
       cost.textContent = `Est. ${formatCurrency(location.cost)} / person`;
       popup.append(subtitle, title, cost);
       marker.bindPopup(popup);
@@ -95,7 +95,7 @@ export default function TripMapTab({ trip }) {
       .map((location) => location.coords);
     if (itineraryCoords.length >= 2) {
       routeLineRef.current = L.polyline(itineraryCoords, {
-        color: '#087E83',
+        color: '#397FC5',
         weight: 3,
         opacity: 0.75,
         dashArray: '6, 8',
@@ -135,11 +135,11 @@ export default function TripMapTab({ trip }) {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-3xl border border-slate-100 bg-white p-5 shadow-soft sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#087E83]/10 text-[#087E83]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#397FC5]/10 text-[#397FC5]">
             <Compass className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-display text-lg font-bold text-[#172B4D]">Interactive Destination Map</h3>
+            <h3 className="font-display text-lg font-bold text-[#172B45]">Interactive Destination Map</h3>
             <p className="text-xs text-slate-500">Powered by Leaflet &amp; OpenStreetMap · Click any stop to inspect it</p>
           </div>
         </div>
@@ -153,7 +153,7 @@ export default function TripMapTab({ trip }) {
               key={button.id}
               type="button"
               onClick={() => setFilterType(button.id)}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${filterType === button.id ? 'bg-[#087E83] text-white shadow-sm' : 'bg-[#F8FAFC] text-slate-600 hover:bg-slate-100'}`}
+              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${filterType === button.id ? 'bg-[#397FC5] text-white shadow-sm' : 'bg-[#F5F9FE] text-slate-600 hover:bg-slate-100'}`}
             >
               {button.label}
             </button>
@@ -179,15 +179,15 @@ export default function TripMapTab({ trip }) {
                 key={location.id}
                 type="button"
                 onClick={() => handleFocusLocation(location)}
-                className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${isActive ? 'border-[#087E83] bg-[#087E83]/5 shadow-soft' : 'border-slate-100 bg-white hover:border-[#087E83]/35'}`}
+                className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${isActive ? 'border-[#397FC5] bg-[#397FC5]/5 shadow-soft' : 'border-slate-100 bg-white hover:border-[#397FC5]/35'}`}
               >
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${isItinerary ? 'bg-[#087E83] text-white' : 'bg-[#FFAA5C] text-[#172B4D]'}`}>{index + 1}</span>
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${isItinerary ? 'bg-[#397FC5] text-white' : 'bg-[#78B8ED] text-[#172B45]'}`}>{index + 1}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#087E83]">{location.subtitle}</p>
-                  <p className="mt-0.5 truncate text-sm font-bold text-[#172B4D]">{location.name}</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#397FC5]">{location.subtitle}</p>
+                  <p className="mt-0.5 truncate text-sm font-bold text-[#172B45]">{location.name}</p>
                   <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
                     <span>Est. {formatCurrency(location.cost)}</span>
-                    <span className="inline-flex items-center gap-1 font-medium text-[#087E83]"><Navigation className="h-3 w-3" /> Focus</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-[#397FC5]"><Navigation className="h-3 w-3" /> Focus</span>
                   </div>
                 </div>
               </button>

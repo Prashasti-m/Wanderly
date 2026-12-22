@@ -5,6 +5,7 @@ import {
   Bell,
   Calendar,
   MapPin,
+  MapPinned,
   LayoutGrid,
   Pencil,
   Sliders,
@@ -15,6 +16,10 @@ import {
   CheckSquare,
   Trash2,
   RefreshCw,
+  AlertTriangle,
+  Archive,
+  Copy,
+  Lock,
 } from 'lucide-react';
 import AppLayout from '../layouts/AppLayout';
 import SmartImage from '../components/SmartImage';
@@ -23,9 +28,12 @@ import EmptyState from '../components/EmptyState';
 import Button from '../components/Button';
 import Modal from '../components/Modal';
 import TripOverviewTab from '../features/trips/TripOverviewTab';
+import CompletedTripSummaryView from '../features/trips/CompletedTripSummaryView';
 import EditTripModal from '../features/trips/EditTripModal';
+import DuplicateTripModal from '../features/trips/DuplicateTripModal';
 import TripPreferencesTab from '../features/preferences/TripPreferencesTab';
 import TripItineraryTab from '../features/itinerary/TripItineraryTab';
+import TransportationPlanner from '../features/itinerary/TransportationPlanner';
 import TripVotingTab from '../features/voting/TripVotingTab';
 import TripMapTab from '../features/maps/TripMapTab';
 import TripExpensesTab from '../features/expenses/TripExpensesTab';
@@ -40,6 +48,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'preferences', label: 'Preferences', icon: Sliders },
   { id: 'itinerary', label: 'AI Itinerary', icon: Sparkles },
+  { id: 'transport', label: 'Transport', icon: MapPinned },
   { id: 'voting', label: 'Group Voting', icon: ThumbsUp },
   { id: 'map', label: 'Map', icon: MapIcon },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
@@ -56,16 +65,23 @@ export default function TripDetailsPage() {
     tripsLoading,
     tripsInitialized,
     deleteTrip,
+    archiveTrip,
+    duplicateTrip,
     updateTripDetails,
     markTripNotificationsRead,
+    retryTripGeneration,
   } = useTrips();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('overview');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingTrip, setDeletingTrip] = useState(false);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
+  const [archivingTrip, setArchivingTrip] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [replanTrigger, setReplanTrigger] = useState(0);
   const [markingRead, setMarkingRead] = useState(false);
+  const [retryingGeneration, setRetryingGeneration] = useState(false);
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [invitationLoad, setInvitationLoad] = useState({ tripId: '', status: 'loading' });
@@ -81,21 +97,22 @@ export default function TripDetailsPage() {
       return undefined;
     }
 
-    setFetchingTrip(true);
-    setFetchError('');
-    setInvitationLoad({ tripId, status: 'loading' });
+    if (!hasTripRef.current) {
+      setFetchingTrip(true);
+      setFetchError('');
+    }
+    setInvitationLoad((prev) => (prev.tripId === tripId && prev.status === 'loaded' ? prev : { tripId, status: 'loading' }));
 
     fetchTripById(tripId)
       .then(() => {
         if (!cancelled) {
+          setFetchError('');
           setInvitationLoad({ tripId, status: 'loaded' });
         }
       })
       .catch((error) => {
-        if (!cancelled) {
-          if (!hasTripRef.current) {
-            setFetchError(error.message || "We couldn't find that trip.");
-          }
+        if (!cancelled && !hasTripRef.current) {
+          setFetchError(error.message || "We couldn't find that trip.");
           setInvitationLoad({ tripId, status: 'error' });
         }
       })
@@ -115,12 +132,17 @@ export default function TripDetailsPage() {
     ? fetchError
     : '';
 
+  // const invitationsLoading = invitationLoad.tripId !== tripId || invitationLoad.status === 'loading';
+  // const invitationsError = invitationLoad.tripId === tripId && invitationLoad.status === 'error'
+  //   ? fetchError
+  //   : '';
+
   if (!trip && (!tripsInitialized || tripsLoading || fetchingTrip || invitationsLoading)) {
     return (
       <AppLayout title="Loading Trip...">
         <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-20 shadow-soft">
           <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
             <p className="text-sm font-medium text-slate-500">Loading trip workspace...</p>
           </div>
         </div>
@@ -155,10 +177,32 @@ export default function TripDetailsPage() {
     }
   };
 
+  const handleArchiveTrip = async () => {
+    setArchivingTrip(true);
+    try {
+      await archiveTrip(trip.id);
+      showToast(`"${trip.name}" marked as completed and moved to Previous Trips.`);
+      setConfirmArchiveOpen(false);
+    } catch (error) {
+      showToast(error.message || 'Unable to archive this trip.', 'error');
+    } finally {
+      setArchivingTrip(false);
+    }
+  };
+
+  const handleDuplicateTrip = async (payload) => {
+    const newTrip = await duplicateTrip(trip.id, payload);
+    setDuplicateOpen(false);
+    showToast(`Created Draft trip "${newTrip.name}"!`);
+    navigate(`/trips/new?draft=${newTrip.id}`);
+  };
+
   const tripOwnerId = typeof trip.createdBy === 'object'
     ? trip.createdBy?.id || trip.createdBy?._id
     : trip.createdBy;
   const isOrganizer = String(tripOwnerId || '') === String(user?.id || '');
+  const isCompleted = trip.status === 'Completed';
+  const isDuplicatedDraft = trip.status === 'Draft' && Boolean(trip.duplicatedFrom);
   const unreadNotifications = (trip.notifications || []).filter((entry) => !entry.readAt);
 
   const handleSaveTripDetails = async (payload) => {
@@ -174,6 +218,23 @@ export default function TripDetailsPage() {
     return result;
   };
 
+  const generationStatus = trip.generation?.status;
+  const isGenerating = generationStatus === 'pending' || generationStatus === 'running';
+  const generationFailed = generationStatus === 'failed' && !(trip.itinerary?.length > 0);
+  const budgetRecommendation = trip.generation?.budgetRecommendation || null;
+
+  const handleRetryGeneration = async () => {
+    setRetryingGeneration(true);
+    try {
+      await retryTripGeneration(trip.id);
+      showToast('Retrying itinerary generation…', 'info');
+    } catch (error) {
+      showToast(error.message || 'Unable to retry itinerary generation.', 'error');
+    } finally {
+      setRetryingGeneration(false);
+    }
+  };
+
   const handleMarkNotificationsRead = async () => {
     setMarkingRead(true);
     try {
@@ -185,6 +246,55 @@ export default function TripDetailsPage() {
     }
   };
 
+  if (isCompleted) {
+    return (
+      <AppLayout
+        title={trip.name}
+        subtitle={`Completed trip · ${trip.destination}`}
+        headerActions={
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Dashboard
+          </Link>
+        }
+      >
+        <CompletedTripSummaryView
+          trip={trip}
+          isOrganizer={isOrganizer}
+          onDuplicate={() => setDuplicateOpen(true)}
+          onDelete={isOrganizer ? () => setConfirmDeleteOpen(true) : undefined}
+        />
+
+        <DuplicateTripModal
+          isOpen={duplicateOpen}
+          onClose={() => setDuplicateOpen(false)}
+          trip={trip}
+          onConfirm={handleDuplicateTrip}
+        />
+
+        <Modal
+          isOpen={confirmDeleteOpen}
+          onClose={() => !deletingTrip && setConfirmDeleteOpen(false)}
+          title="Delete Trip Permanently?"
+          subtitle="This permanently deletes the trip, its itinerary, votes, packing list, and invitations for all members. This action cannot be undone."
+          size="sm"
+        >
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="ghost" disabled={deletingTrip} onClick={() => setConfirmDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" disabled={deletingTrip} onClick={handleDeleteTrip}>
+              {deletingTrip ? 'Deleting...' : 'Delete Permanently'}
+            </Button>
+          </div>
+        </Modal>
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout
       title={trip.name}
@@ -192,7 +302,7 @@ export default function TripDetailsPage() {
       headerActions={
         <Link
           to="/dashboard"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B45] hover:bg-slate-50"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Dashboard
@@ -201,20 +311,20 @@ export default function TripDetailsPage() {
     >
       <div className="space-y-6">
         {/* Trip Banner */}
-        <div className="relative overflow-hidden rounded-3xl bg-[#172B4D] text-white shadow-card">
+        <div className="relative overflow-hidden rounded-3xl bg-[#172B45] text-white shadow-card">
           <div className="absolute inset-0">
             <SmartImage
               src={trip.coverImage}
               alt={trip.destination}
               className="h-full w-full object-cover opacity-50"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/95 via-[#172B4D]/60 to-[#172B4D]/35" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#172B45]/95 via-[#172B45]/60 to-[#172B45]/35" />
           </div>
 
           <div className="relative z-10 p-6 sm:p-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[#FFAA5C] px-3 py-1 text-xs font-bold text-[#172B4D]">
+                <span className="rounded-full bg-[#78B8ED] px-3 py-1 text-xs font-bold text-[#172B45]">
                   {trip.status}
                 </span>
                 <span className="rounded-full bg-white/15 backdrop-blur-sm px-3 py-1 text-xs font-semibold text-white">
@@ -222,38 +332,63 @@ export default function TripDetailsPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {trip.itinerary?.length > 0 && trip.itineraryMeta?.status !== 'Finalized' && (
+                {isCompleted ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveTab('itinerary');
-                      setReplanTrigger((prev) => prev + 1);
-                    }}
+                    onClick={() => setDuplicateOpen(true)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] transition-colors shadow-sm"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Replan Itinerary
+                    <Copy className="h-3.5 w-3.5" />
+                    Duplicate / Plan Again
                   </button>
+                ) : (
+                  <>
+{trip.itinerary?.length > 0 && trip.itineraryMeta?.status !== 'Finalized' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('itinerary');
+                          setReplanTrigger((prev) => prev + 1);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] transition-colors shadow-sm"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Replan Itinerary
+                      </button>
+                    )}
+                    {isOrganizer && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setEditOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#087E83] transition-colors backdrop-blur-sm"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit Trip
+                        </button>
+                        {trip.status !== 'Draft' && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmArchiveOpen(true)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#F08E35] transition-colors backdrop-blur-sm"
+                          >
+                            <Archive className="h-3.5 w-3.5" />
+                            Mark Completed
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </>
                 )}
                 {isOrganizer && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setEditOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#087E83] transition-colors backdrop-blur-sm"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit Trip
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-rose-600 hover:text-white transition-colors backdrop-blur-sm"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Delete Trip
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-rose-600 hover:text-white transition-colors backdrop-blur-sm"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Trip
+                  </button>
                 )}
               </div>
             </div>
@@ -263,11 +398,11 @@ export default function TripDetailsPage() {
                 <h2 className="font-display text-2xl font-extrabold break-words [overflow-wrap:anywhere] sm:text-3xl">{trip.name}</h2>
                 <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-white/90">
                   <span className="inline-flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 text-[#FFAA5C]" />
+                    <MapPin className="h-4 w-4 text-[#78B8ED]" />
                     {trip.destination}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4 text-[#65B9D2]" />
+                    <Calendar className="h-4 w-4 text-[#78B8ED]" />
                     {formatDateRange(trip.startDate, trip.endDate)}
                   </span>
                 </div>
@@ -284,7 +419,7 @@ export default function TripDetailsPage() {
                   <p className="text-[11px] uppercase tracking-wider text-white/70">
                     Total Group Budget
                   </p>
-                  <p className="font-display text-base font-bold text-[#FFAA5C]">
+                  <p className="font-display text-base font-bold text-[#78B8ED]">
                     {formatCurrency(groupPreferences.totalGroupBudget)}
                   </p>
                 </div>
@@ -294,7 +429,7 @@ export default function TripDetailsPage() {
         </div>
 
         {/* Tab Navigation */}
-        <div className="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 bg-[#F8FAFC]/95 backdrop-blur-sm py-1">
+        <div className="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 bg-[#F5F9FE]/95 backdrop-blur-sm py-1">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-soft">
             {TABS.map((tab) => {
               const Icon = tab.icon;
@@ -306,8 +441,8 @@ export default function TripDetailsPage() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition-all ${
                     isActive
-                      ? 'bg-[#087E83] text-white shadow-sm'
-                      : 'text-[#42526E] hover:bg-[#F8FAFC] hover:text-[#087E83]'
+                      ? 'bg-[#397FC5] text-white shadow-sm'
+                      : 'text-[#64748B] hover:bg-[#F5F9FE] hover:text-[#397FC5]'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -318,15 +453,92 @@ export default function TripDetailsPage() {
           </div>
         </div>
 
-        {unreadNotifications.length > 0 && (
-          <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+        {isCompleted && (
+          <div role="status" className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#087E83] text-white">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-700">
+                <Lock className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#172B4D]">This trip is completed (read-only)</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                  The itinerary, expenses, settlements, and member list remain viewable, but edits are locked. Want to go again? Duplicate this trip into a fresh draft.
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              className="shrink-0"
+              iconLeft={<Copy className="h-3.5 w-3.5" />}
+              onClick={() => setDuplicateOpen(true)}
+            >
+              Duplicate / Plan Again
+            </Button>
+          </div>
+        )}
+
+        {isDuplicatedDraft && isOrganizer && (
+          <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#FFAA5C]/40 bg-[#FFF6ED] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-bold text-[#172B4D]">Draft trip copied from a previous journey</p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Update dates, invite new travelers, and launch when you’re ready.
+              </p>
+            </div>
+            <Link to={`/trips/new?draft=${trip.id}`} className="shrink-0">
+              <Button size="sm" variant="accent">Continue &amp; Launch Draft</Button>
+            </Link>
+          </div>
+        )}
+
+        {isGenerating && (
+          <div role="status" aria-live="polite" className="flex items-start gap-3 rounded-2xl border border-[#087E83]/25 bg-[#087E83]/5 p-4">
+            <div className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+            <div>
+              <p className="text-sm font-bold text-[#172B4D]">Building your itinerary…</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#42526E]">
+                Your trip is saved. Wanderly is researching verified places in the background. You can safely refresh or leave this page; this workspace updates automatically.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {generationFailed && (
+          <div role="alert" className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-amber-950">Itinerary generation didn’t finish</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-amber-900">
+                  {trip.generation?.error || 'The itinerary could not be generated.'} Your trip is saved and nothing was lost.
+                </p>
+                {budgetRecommendation?.recommendedBudgetINR > 0 && (
+                  <p className="mt-1 text-xs leading-relaxed text-amber-900">
+                    Estimated minimum: {formatCurrency(budgetRecommendation.estimatedMinimumRequiredBudgetINR)} per person. Recommended budget: {formatCurrency(budgetRecommendation.recommendedBudgetINR)}.
+                    {isOrganizer ? ' Use Edit Trip to raise the budget, then retry.' : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+            {isOrganizer && (
+              <div className="flex justify-end">
+                <Button size="sm" onClick={handleRetryGeneration} disabled={retryingGeneration}>
+                  {retryingGeneration ? 'Retrying…' : 'Retry itinerary generation'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {unreadNotifications.length > 0 && (
+          <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[#397FC5]/25 bg-[#397FC5]/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#397FC5] text-white">
                 <Bell className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-sm font-bold text-[#172B4D]">{unreadNotifications[0].title}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-[#42526E]">
+                <p className="text-sm font-bold text-[#172B45]">{unreadNotifications[0].title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[#64748B]">
                   {unreadNotifications[0].message}
                 </p>
               </div>
@@ -358,33 +570,83 @@ export default function TripDetailsPage() {
           {activeTab === 'overview' && (
             <TripOverviewTab
               trip={trip}
+              readOnly={isCompleted}
               invitationsLoading={invitationsLoading}
               invitationsError={invitationsError}
               onSwitchTab={setActiveTab}
-              onEditTrip={isOrganizer ? () => setEditOpen(true) : undefined}
+              onEditTrip={isOrganizer && !isCompleted ? () => setEditOpen(true) : undefined}
             />
           )}
           {activeTab === 'preferences' && (
             <TripPreferencesTab
               trip={trip}
+              readOnly={isCompleted}
               onSwitchToItinerary={() => setActiveTab('itinerary')}
             />
           )}
-          {activeTab === 'itinerary' && <TripItineraryTab trip={trip} replanTrigger={replanTrigger} />}
-          {activeTab === 'voting' && <TripVotingTab trip={trip} />}
+          {activeTab === 'transport' && (
+            (trip.itinerary || []).length > 0 ? (
+              <TransportationPlanner trip={trip} readOnly={isCompleted} />
+            ) : (
+              <EmptyState
+                icon={MapPinned}
+                title="No itinerary routes yet"
+                description={isCompleted ? 'No transportation routes were saved for this completed trip.' : 'Generate an itinerary first so Wanderly can plan outbound and return transportation to your first and last stops.'}
+                actionLabel={isCompleted ? undefined : 'Go to AI Itinerary'}
+                onAction={isCompleted ? undefined : () => setActiveTab('itinerary')}
+              />
+            )
+          )}
+          {activeTab === 'itinerary' && (
+  <div className="w-full min-w-0">
+    <TripItineraryTab
+      trip={trip}
+      readOnly={isCompleted}
+      replanTrigger={replanTrigger}
+    />
+  </div>
+)}
+          {activeTab === 'voting' && <TripVotingTab trip={trip} readOnly={isCompleted} />}
           {activeTab === 'map' && <TripMapTab trip={trip} />}
-          {activeTab === 'expenses' && <TripExpensesTab trip={trip} />}
-          {activeTab === 'packing' && <TripPackingTab trip={trip} />}
+          {activeTab === 'expenses' && <TripExpensesTab trip={trip} readOnly={isCompleted} />}
+          {activeTab === 'packing' && <TripPackingTab trip={trip} readOnly={isCompleted} />}
         </div>
       </div>
 
-      <EditTripModal
-        isOpen={editOpen}
-        onClose={() => setEditOpen(false)}
+      {!isCompleted && (
+        <EditTripModal
+          isOpen={editOpen}
+          onClose={() => setEditOpen(false)}
+          trip={trip}
+          onSave={handleSaveTripDetails}
+          onAfterRegenerate={() => setActiveTab('itinerary')}
+        />
+      )}
+
+      <DuplicateTripModal
+        isOpen={duplicateOpen}
+        onClose={() => setDuplicateOpen(false)}
         trip={trip}
-        onSave={handleSaveTripDetails}
-        onAfterRegenerate={() => setActiveTab('itinerary')}
+        onConfirm={handleDuplicateTrip}
       />
+
+      {/* Confirm Archive Modal */}
+      <Modal
+        isOpen={confirmArchiveOpen}
+        onClose={() => !archivingTrip && setConfirmArchiveOpen(false)}
+        title="Mark Trip as Completed?"
+        subtitle="This moves the trip to Previous Trips and makes it read-only for all members. You can still view everything or duplicate it later."
+        size="sm"
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" disabled={archivingTrip} onClick={() => setConfirmArchiveOpen(false)}>
+            Cancel
+          </Button>
+          <Button disabled={archivingTrip} iconLeft={<Archive className="h-4 w-4" />} onClick={handleArchiveTrip}>
+            {archivingTrip ? 'Archiving...' : 'Mark Completed'}
+          </Button>
+        </div>
+      </Modal>
 
       {/* Confirm Delete Modal */}
       <Modal

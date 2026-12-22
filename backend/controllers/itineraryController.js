@@ -1,18 +1,19 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const Trip = require('../models/Trip');
+const { ensureTripNotCompleted } = require('../utils/tripStatus');
 const {
   ItineraryError,
   generateAndSaveItinerary,
   reopenFinalizedItinerary,
   durationLabel,
 } = require('../services/itineraryService');
+const { verifyActivityLocation } = require('../services/itineraryResearchService');
 const {
   analyzeWeatherImpact,
   generateWeatherReplanSuggestions,
   applyWeatherReplanChanges,
 } = require('../services/itineraryReplanService');
-const { verifyActivityLocation } = require('../services/itineraryResearchService');
 const { serializeTrip, watchClientDisconnect } = require('./tripController');
 
 function ensureDbConnected(res) {
@@ -50,6 +51,10 @@ async function generateItinerary(req, res, next) {
     if (!trip) return undefined;
     if (trip.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Only the trip creator can generate an itinerary.' });
+    }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
+    if (['pending', 'running'].includes(trip.generation?.status)) {
+      return res.status(409).json({ message: 'Itinerary generation is already in progress for this trip. Please wait for it to finish.' });
     }
     const mode = req.body?.mode === 'preliminary' ? 'preliminary' : 'group';
     if (mode === 'group' && !req.body?.expectedReview) {
@@ -95,6 +100,7 @@ async function reopenItinerary(req, res, next) {
     if (trip.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Only the trip creator can reopen a finalized itinerary.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     if (trip.itineraryMeta?.status !== 'Finalized') {
       return res.status(409).json({ message: 'This itinerary is not finalized.' });
     }
@@ -111,6 +117,7 @@ async function approveItinerary(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     if (!trip.itinerary.length) return res.status(409).json({ message: 'Generate a valid itinerary before finalizing it.' });
     if (trip.itineraryMeta.status === 'Finalized') {
       return res.status(200).json({ trip: serializeTrip(trip, req.user._id) });
@@ -142,6 +149,7 @@ async function addItineraryActivity(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     if (trip.itineraryMeta.status === 'Finalized') {
       return res.status(409).json({ message: 'This itinerary is finalized and can no longer be edited.' });
     }
@@ -220,6 +228,7 @@ async function addVotingPlace(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const category = typeof req.body?.category === 'string' ? req.body.category.trim() : 'Activity';
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
@@ -254,6 +263,7 @@ async function voteOnPlace(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     const place = trip.votingPlaces.find((item) => item.id === req.params.placeId);
     if (!place) return res.status(404).json({ message: 'Suggested place not found.' });
     const rawVote = req.body?.vote;
@@ -345,6 +355,7 @@ async function applyItineraryReplan(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     const { updatedCount } = await applyWeatherReplanChanges(trip, req.body?.acceptedChanges, {
       actorUserId: req.user._id,
       actorName: req.user.name,

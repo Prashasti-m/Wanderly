@@ -16,11 +16,11 @@ import { useTrips } from '../context/TripContext';
 
 export default function Sidebar({ isOpenMobile, onCloseMobile }) {
   const { user, logout } = useAuth();
-  const { trips } = useTrips();
+  const { trips, invitations } = useTrips();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const navLinks = [
-    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: invitations.length },
     { to: '/trips/new', label: 'Create Trip', icon: PlusCircle },
     { to: '/explore', label: 'Explore Destinations', icon: Compass },
     { to: '/', label: 'Home Page', icon: Home },
@@ -35,17 +35,17 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
   };
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between overflow-y-auto bg-white border-r border-slate-200/80 px-4 py-5">
+    <div className="flex h-full flex-col justify-between overflow-y-auto bg-[#123B63] border-r border-white/10 px-4 py-5">
       <div>
         <div className="flex items-center justify-between px-2">
           <Link to="/" onClick={onCloseMobile}>
-            <WanderlyLogo showTagline />
+            <WanderlyLogo light showTagline />
           </Link>
           {onCloseMobile && (
             <button
               type="button"
               onClick={onCloseMobile}
-              className="lg:hidden rounded-xl p-1.5 text-slate-400 hover:bg-slate-100"
+              className="lg:hidden rounded-xl p-1.5 text-white/70 hover:bg-white/10"
               aria-label="Close sidebar"
             >
               <X className="h-5 w-5" />
@@ -63,15 +63,22 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
                 end={item.to === '/'}
                 onClick={onCloseMobile}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                  `flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition-all ${
                     isActive
-                      ? 'bg-[#087E83] text-white shadow-sm'
-                      : 'text-[#42526E] hover:bg-[#F8FAFC] hover:text-[#087E83]'
+                      ? 'bg-[#78B8ED] text-[#123B63] shadow-sm'
+                      : 'text-white/75 hover:bg-white/10 hover:text-white'
                   }`
                 }
               >
-                <Icon className="h-4.5 w-4.5 shrink-0" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3 min-w-0">
+                  <Icon className="h-4.5 w-4.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge > 0 && (
+                  <span className="shrink-0 rounded-full bg-[#F08E35] px-2 py-0.5 text-[10px] font-bold text-white">
+                    {item.badge}
+                  </span>
+                )}
               </NavLink>
             );
           })}
@@ -79,7 +86,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
 
         {recentTrips.length > 0 && (
           <div className="mt-8">
-            <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-white/50">
               Your Trips
             </p>
             <div className="mt-2.5 space-y-1">
@@ -91,13 +98,13 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
                   className={({ isActive }) =>
                     `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
                       isActive
-                        ? 'bg-[#087E83]/10 text-[#087E83] font-semibold'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-[#172B4D]'
+                        ? 'bg-[#78B8ED]/20 text-white font-semibold'
+                        : 'text-white/70 hover:bg-white/10 hover:text-white'
                     }`
                   }
                 >
                   <span className="truncate">{trip.name}</span>
-                  <span className="ml-2 shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
+                  <span className="ml-2 shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] text-white/70">
                     {trip.members?.length || 1}
                   </span>
                 </NavLink>
@@ -109,14 +116,14 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
       </div>
 
       {/* User profile footer */}
-      <div className="mt-6 border-t border-slate-100 pt-4">
+      <div className="mt-6 border-t border-white/10 pt-4">
         {user ? (
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#F8FAFC] p-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/10 p-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
               <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-[#172B4D]">{user.name}</p>
-                <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+                <p className="truncate text-xs font-bold text-white">{user.name}</p>
+                <p className="truncate text-[11px] text-white/60">{user.email}</p>
               </div>
             </div>
             <button
@@ -124,7 +131,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
               onClick={() => setLogoutConfirmOpen(true)}
               title="Log out"
               aria-label="Log out"
-              className="rounded-xl p-2 text-slate-400 hover:bg-white hover:text-rose-600 transition-colors"
+              className="rounded-xl p-2 text-white/60 hover:bg-white/10 hover:text-white transition-colors"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -133,7 +140,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
           <Link
             to="/login"
             onClick={onCloseMobile}
-            className="block w-full rounded-xl bg-[#087E83] py-2.5 text-center text-xs font-semibold text-white hover:bg-[#066367]"
+            className="block w-full rounded-xl bg-[#397FC5] py-2.5 text-center text-xs font-semibold text-white hover:bg-[#78B8ED]"
           >
             Sign In to Sync Trips
           </Link>
@@ -153,7 +160,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
       {isOpenMobile && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-[#172B4D]/40 backdrop-blur-sm"
+            className="fixed inset-0 bg-[#172B45]/40 backdrop-blur-sm"
             onClick={onCloseMobile}
           />
           <div className="relative z-10 w-72 max-w-[85vw] h-full shadow-2xl">
