@@ -16,11 +16,11 @@ import { useTrips } from '../context/TripContext';
 
 export default function Sidebar({ isOpenMobile, onCloseMobile }) {
   const { user, logout } = useAuth();
-  const { trips } = useTrips();
+  const { trips, invitations } = useTrips();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const navLinks = [
-    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: invitations.length },
     { to: '/trips/new', label: 'Create Trip', icon: PlusCircle },
     { to: '/explore', label: 'Explore Destinations', icon: Compass },
     { to: '/', label: 'Home Page', icon: Home },
@@ -63,15 +63,22 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
                 end={item.to === '/'}
                 onClick={onCloseMobile}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                  `flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition-all ${
                     isActive
                       ? 'bg-[#087E83] text-white shadow-sm'
                       : 'text-[#42526E] hover:bg-[#F8FAFC] hover:text-[#087E83]'
                   }`
                 }
               >
-                <Icon className="h-4.5 w-4.5 shrink-0" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3 min-w-0">
+                  <Icon className="h-4.5 w-4.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge > 0 && (
+                  <span className="shrink-0 rounded-full bg-[#F08E35] px-2 py-0.5 text-[10px] font-bold text-white">
+                    {item.badge}
+                  </span>
+                )}
               </NavLink>
             );
           })}

@@ -10,10 +10,11 @@ import { useToast } from '../../context/ToastContext';
 import { formatCurrency } from '../../utils/formatters';
 import { getGroupPreferences } from '../../utils/preferences';
 
-export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
+export default function TripPreferencesTab({ trip, readOnly = false, onSwitchToItinerary }) {
   const { user } = useAuth();
   const { submitMemberPreferences } = useTrips();
   const { showToast } = useToast();
+  const isReadOnly = readOnly || trip.status === 'Completed';
   const [isSaving, setIsSaving] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const groupPreferences = getGroupPreferences(trip);
@@ -59,7 +60,7 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {currentMember && (
+              {currentMember && !isReadOnly && (
                 <Button
                   type="button"
                   size="sm"
@@ -130,7 +131,7 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
                 ) : (
                   <p className="mt-4 text-xs text-slate-500">Waiting for this member to add their own budget and travel preferences.</p>
                 )}
-                {isCurrentUser && (
+                {isCurrentUser && !isReadOnly && (
                   <div className="mt-4 border-t border-slate-200/70 pt-3">
                     <button
                       type="button"
@@ -155,7 +156,7 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
               The itinerary uses preferences submitted by accepted members. The creator can review who is included and regenerate it for the group at any time; pending invitees are excluded until they accept.
             </span>
           </div>
-          {isOrganizer && onSwitchToItinerary && (trip.itinerary?.length > 0) && (
+          {isOrganizer && !isReadOnly && onSwitchToItinerary && (trip.itinerary?.length > 0) && (
             <button
               type="button"
               onClick={onSwitchToItinerary}
@@ -168,7 +169,14 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
       </section>
 
       <section className="xl:col-span-5">
-        {currentMember ? (
+        {isReadOnly ? (
+          <div className="rounded-3xl border border-slate-200/80 bg-slate-50 p-6 text-sm text-slate-600 shadow-soft">
+            <h3 className="font-display text-base font-bold text-[#172B4D]">Preferences Locked</h3>
+            <p className="mt-2 text-xs leading-relaxed">
+              This trip is completed. Individual budgets and travel preferences are preserved in read-only mode.
+            </p>
+          </div>
+        ) : currentMember ? (
           <MemberPreferencesForm
             initialPreferences={initialPreferences}
             onSubmit={handleSave}
@@ -185,7 +193,7 @@ export default function TripPreferencesTab({ trip, onSwitchToItinerary }) {
         )}
       </section>
 
-      {currentMember && (
+      {currentMember && !isReadOnly && (
         <Modal
           isOpen={editModalOpen}
           onClose={() => !isSaving && setEditModalOpen(false)}

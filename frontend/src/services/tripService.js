@@ -206,6 +206,46 @@ export const tripService = {
     return request(`/trips/${tripId}`, { method: 'DELETE' });
   },
 
+  async archiveTrip(tripId) {
+    const data = await request(`/trips/${tripId}/archive`, { method: 'POST' });
+    return data.trip;
+  },
+
+  async duplicateTrip(tripId, payload = {}) {
+    const data = await request(`/trips/${tripId}/duplicate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return data.trip;
+  },
+
+  async getExpenses(tripId) {
+    return request(`/trips/${tripId}/expenses`);
+  },
+
+  async addExpense(tripId, payload) {
+    const data = await request(`/trips/${tripId}/expenses`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return { trip: data.trip, expense: data.expense };
+  },
+
+  async updateExpense(tripId, expenseId, payload) {
+    const data = await request(`/trips/${tripId}/expenses/${encodeURIComponent(expenseId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return { trip: data.trip, expense: data.expense };
+  },
+
+  async deleteExpense(tripId, expenseId) {
+    const data = await request(`/trips/${tripId}/expenses/${encodeURIComponent(expenseId)}`, {
+      method: 'DELETE',
+    });
+    return data.trip;
+  },
+
   async addPackingItem(tripId, payload) {
     const data = await request(`/trips/${tripId}/packing`, {
       method: 'POST',
@@ -256,12 +296,25 @@ export const tripService = {
     return data.invitation;
   },
 
+  async getMyInvitations() {
+    const data = await request('/invitations');
+    return data.invitations || [];
+  },
+
   async getInvitation(token) {
     return request(`/invitations/${encodeURIComponent(token)}`);
   },
 
   async acceptInvitation(token) {
     return request(`/invitations/${encodeURIComponent(token)}/accept`, { method: 'POST' });
+  },
+
+  async acceptMyInvitation(invitationId) {
+    return request(`/invitations/me/${encodeURIComponent(invitationId)}/accept`, { method: 'POST' });
+  },
+
+  async declineMyInvitation(invitationId) {
+    return request(`/invitations/me/${encodeURIComponent(invitationId)}/decline`, { method: 'POST' });
   },
 
   getInvitations() { return []; },

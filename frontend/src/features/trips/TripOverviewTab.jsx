@@ -27,6 +27,7 @@ import { getGroupPreferences } from '../../utils/preferences';
 
 export default function TripOverviewTab({
   trip,
+  readOnly = false,
   invitationsLoading = false,
   invitationsError = '',
   onSwitchTab,
@@ -35,6 +36,7 @@ export default function TripOverviewTab({
   const { inviteMemberToTrip, removeTripInvitation, resendTripInvitation } = useTrips();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const isReadOnly = readOnly || trip.status === 'Completed';
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
@@ -157,7 +159,7 @@ export default function TripOverviewTab({
                   Everyone collaborates on voting, itineraries, and shared costs.
                 </p>
               </div>
-              {isOrganizer && <Button
+              {isOrganizer && !isReadOnly && <Button
                 size="sm"
                 variant="secondary"
                 iconLeft={<UserPlus className="h-4 w-4" />}
@@ -265,12 +267,12 @@ export default function TripOverviewTab({
                         <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${invitation.status === 'Accepted' ? 'bg-emerald-100 text-emerald-700' : invitation.status === 'Rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
                           {invitation.status}
                         </span>
-                        {invitation.status === 'Pending' && (invitation.deliveryStatus === 'failed' || new Date(invitation.expiresAt) <= new Date()) && (
+                        {!isReadOnly && invitation.status === 'Pending' && (invitation.deliveryStatus === 'failed' || new Date(invitation.expiresAt) <= new Date()) && (
                           <button type="button" disabled={workingInvitationId === invitation.id} onClick={() => handleResendInvitation(invitation)} className="rounded-lg p-2 text-[#087E83] hover:bg-white disabled:opacity-50" aria-label={`Resend invitation to ${invitation.email}`} title="Resend invitation">
                             <RotateCw className="h-4 w-4" />
                           </button>
                         )}
-                        {invitation.status === 'Pending' && (
+                        {!isReadOnly && invitation.status === 'Pending' && (
                           <button type="button" disabled={workingInvitationId === invitation.id} onClick={() => handleRemoveInvitation(invitation)} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50" aria-label={`Remove invitation to ${invitation.email}`} title="Remove pending invitation">
                             <Trash2 className="h-4 w-4" />
                           </button>

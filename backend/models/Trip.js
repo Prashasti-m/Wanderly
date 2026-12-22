@@ -71,6 +71,9 @@ const itineraryActivitySchema = new mongoose.Schema(
     coords: { type: [Number], default: [], validate: { validator: isCoordinatePairOrEmpty, message: 'Coordinates must be an empty list or a valid latitude/longitude pair.' } },
     sourceId: { type: String, default: '' },
     sourceUrl: { type: String, default: '' },
+    // Google Maps Platform Terms permit storing Place IDs indefinitely; non-ID fields
+    // (addresses, coordinates, ratings, reviews, photos, googleMapsUri) are NOT stored in MongoDB.
+    googlePlaceId: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -356,12 +359,14 @@ const votingPlaceSchema = new mongoose.Schema(
 const expenseSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
-    title: { type: String, required: true },
+    title: { type: String, required: true, trim: true, maxlength: 140 },
     category: { type: String, default: 'Other' },
-    amount: { type: Number, required: true },
+    amount: { type: Number, required: true, min: 0.01 },
     paidById: { type: String, required: true },
     splitAmongIds: { type: [String], default: [] },
     date: { type: String, default: '' },
+    addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    updatedAt: { type: Date, default: Date.now },
   },
   { _id: false }
 );
@@ -464,6 +469,13 @@ const tripSchema = new mongoose.Schema(
       type: String,
       enum: ['Draft', 'Planning', 'Confirmed', 'Completed'],
       default: 'Planning',
+    },
+    archivedManually: { type: Boolean, default: false },
+    completedAt: { type: Date, default: null },
+    duplicatedFrom: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Trip',
+      default: null,
     },
     draftExpiresAt: { type: Date, default: null },
     // Stable id sent by the client for one-shot creation; prevents duplicate inserts on retry/refresh.

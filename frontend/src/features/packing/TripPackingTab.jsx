@@ -56,9 +56,10 @@ const CATEGORY_ICONS = {
   Documents: FileText,
 };
 
-export default function TripPackingTab({ trip }) {
+export default function TripPackingTab({ trip, readOnly = false }) {
   const { togglePackingItem, addPackingItem, removePackingItem, refreshPackingList } = useTrips();
   const { showToast } = useToast();
+  const isReadOnly = readOnly || trip.status === 'Completed';
   const [itemName, setItemName] = useState('');
   const [category, setCategory] = useState(PACKING_CATEGORIES[0]);
   const [onlyUnpacked, setOnlyUnpacked] = useState(false);
@@ -184,16 +185,18 @@ export default function TripPackingTab({ trip }) {
               )}
 
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={refreshing}
-                  onClick={handleRefresh}
-                  iconLeft={<RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />}
-                >
-                  Refresh Weather &amp; Packing
-                </Button>
+                {!isReadOnly && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={refreshing}
+                    onClick={handleRefresh}
+                    iconLeft={<RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />}
+                  >
+                    Refresh Weather &amp; Packing
+                  </Button>
+                )}
                 {weatherMeta.attribution && (
                   <span className="text-[11px] text-slate-400">
                     Data: {weatherMeta.attribution}
@@ -222,6 +225,23 @@ export default function TripPackingTab({ trip }) {
         </div>
 
         {/* Quick Add Form */}
+        {isReadOnly ? (
+          <div className="lg:col-span-5 rounded-3xl border border-slate-200/80 bg-slate-50 p-6 shadow-soft flex flex-col justify-center">
+            <h4 className="font-display text-sm font-bold text-[#172B4D]">Packing List Archived</h4>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              This trip is completed. Your packing checklist is saved in read-only mode.
+            </p>
+            <label className="mt-4 flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlyUnpacked}
+                onChange={(e) => setOnlyUnpacked(e.target.checked)}
+                className="rounded accent-[#087E83]"
+              />
+              Show unpacked items only
+            </label>
+          </div>
+        ) : (
         <form
           onSubmit={handleAdd}
           className="lg:col-span-5 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft space-y-3"
@@ -270,6 +290,7 @@ export default function TripPackingTab({ trip }) {
             Show unpacked items only
           </label>
         </form>
+        )}
       </div>
 
       {/* Categorized Checklist Grid */}
@@ -317,9 +338,9 @@ export default function TripPackingTab({ trip }) {
                       >
                         <button
                           type="button"
-                          disabled={isBusy}
+                          disabled={isReadOnly || isBusy}
                           onClick={() => handleToggle(item)}
-                          className="flex flex-1 items-start gap-3 text-left min-w-0 disabled:opacity-60"
+                          className="flex flex-1 items-start gap-3 text-left min-w-0 disabled:opacity-70 disabled:cursor-default"
                         >
                           <span
                             className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
@@ -352,15 +373,17 @@ export default function TripPackingTab({ trip }) {
                             </span>
                           </span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleRemove(item)}
-                          aria-label={`Remove ${item.name}`}
-                          className="shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-all disabled:opacity-40"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleRemove(item)}
+                            aria-label={`Remove ${item.name}`}
+                            className="shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-all disabled:opacity-40"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })

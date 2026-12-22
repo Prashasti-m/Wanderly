@@ -12,14 +12,38 @@ export function TripProvider({ children }) {
   const [tripsInitialized, setTripsInitialized] = useState(false);
   const [tripsError, setTripsError] = useState('');
   const [invitations, setInvitations] = useState([]);
+  const [invitationsLoading, setInvitationsLoading] = useState(false);
+  const [invitationsError, setInvitationsError] = useState('');
   const [activities, setActivities] = useState([]);
   const tripFetches = useRef(new Map());
+
+  const refreshInvitations = useCallback(async () => {
+    if (!isAuthenticated || !user) {
+      setInvitations([]);
+      setInvitationsError('');
+      setInvitationsLoading(false);
+      return [];
+    }
+    setInvitationsLoading(true);
+    setInvitationsError('');
+    try {
+      const loaded = await tripService.getMyInvitations();
+      setInvitations(loaded);
+      return loaded;
+    } catch (error) {
+      setInvitationsError(error.message || 'Unable to load invitations.');
+      return [];
+    } finally {
+      setInvitationsLoading(false);
+    }
+  }, [isAuthenticated, user]);
 
   useEffect(() => {
     let isMounted = true;
 
     if (authLoading) {
       setTripsLoading(true);
+      setInvitationsLoading(true);
       return undefined;
     }
 
@@ -27,6 +51,8 @@ export function TripProvider({ children }) {
       setTrips([]);
       setTripsInitialized(false);
       setInvitations([]);
+      setInvitationsError('');
+      setInvitationsLoading(false);
       setActivities([]);
       setTripsError('');
       setTripsLoading(false);
@@ -34,6 +60,8 @@ export function TripProvider({ children }) {
     }
 
     setInvitations([]);
+    setInvitationsError('');
+    setInvitationsLoading(true);
     setActivities(tripService.getActivities(user.id));
     setTripsInitialized(false);
     setTripsLoading(true);
@@ -59,16 +87,29 @@ export function TripProvider({ children }) {
         }
       });
 
+    tripService
+      .getMyInvitations()
+      .then((loadedInvitations) => {
+        if (isMounted) {
+          setInvitations(loadedInvitations);
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setInvitations([]);
+          setInvitationsError(error.message || 'Unable to load your invitations.');
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setInvitationsLoading(false);
+        }
+      });
+
     return () => {
       isMounted = false;
     };
   }, [authLoading, isAuthenticated, user?.id]);
-
-  useEffect(() => {
-    if (user?.id) {
-      tripService.saveInvitations(invitations, user.id);
-    }
-  }, [invitations, user?.id]);
 
   useEffect(() => {
     if (user?.id) {
@@ -162,12 +203,46 @@ export function TripProvider({ children }) {
     }
   };
 
-  const acceptInvitation = async () => {
-    return null;
+  const archiveTrip = async (tripId) => {
+    const updatedTrip = await tripService.archiveTrip(tripId);
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    prependActivity('archived completed trip', updatedTrip.name, updatedTrip.name, 'trip');
+    return updatedTrip;
   };
 
-  const declineInvitation = (inviteId) => {
+  const duplicateTrip = async (tripId, payload = {}) => {
+    const newTrip = await tripService.duplicateTrip(tripId, payload);
+    setTrips((prev) => [newTrip, ...prev.filter((t) => t.id !== newTrip.id)]);
+    prependActivity('duplicated trip as draft', newTrip.name, newTrip.name, 'trip');
+    return newTrip;
+  };
+
+  const acceptInvitation = async (inviteId) => {
     const invite = invitations.find((inv) => inv.id === inviteId);
+    const result = await tripService.acceptMyInvitation(inviteId);
+    setInvitations((prev) => prev.filter((inv) => inv.id !== inviteId));
+    let joinedTrip = null;
+    try {
+      joinedTrip = await fetchTripById(result.tripId);
+    } catch {
+      joinedTrip = null;
+    }
+    const tripLabel = joinedTrip?.name || invite?.tripName || 'a trip';
+    prependActivity(
+      result.alreadyAccepted ? 'opened joined trip' : 'joined trip',
+      tripLabel,
+      tripLabel,
+      'invite'
+    );
+    return {
+      ...result,
+      trip: joinedTrip,
+    };
+  };
+
+  const declineInvitation = async (inviteId) => {
+    const invite = invitations.find((inv) => inv.id === inviteId);
+    await tripService.declineMyInvitation(inviteId);
     setInvitations((prev) => prev.filter((inv) => inv.id !== inviteId));
     if (invite) {
       prependActivity('declined invitation for', invite.tripName, invite.tripName, 'invite');
@@ -234,12 +309,9 @@ export function TripProvider({ children }) {
     return updatedTrip;
   };
 
-  const addExpense = (tripId, expensePayload) => {
+  const addExpense = async (tripId, expensePayload) => {
     const trip = getTripById(tripId);
-    if (!trip) return;
-
-    const newExpense = {
-      id: `exp-${Date.now()}`,
+    const { trip: updatedTrip, expense } = await tripService.addExpense(tripId, {
       title: expensePayload.title.trim(),
       category: expensePayload.category,
       amount: Number(expensePayload.amount),
@@ -247,27 +319,50 @@ export function TripProvider({ children }) {
       splitAmongIds:
         expensePayload.splitAmongIds?.length > 0
           ? expensePayload.splitAmongIds
-          : trip.members.map((m) => m.id),
+          : (trip?.members || []).map((m) => m.id),
       date: expensePayload.date || new Date().toISOString().slice(0, 10),
-    };
-
-    updateTrip(tripId, (t) => ({
-      ...t,
-      expenses: [newExpense, ...t.expenses],
-    }));
-    prependActivity(
-      `added ${formatCurrency(newExpense.amount)} expense for`,
-      newExpense.title,
-      trip.name,
-      'expense'
-    );
+    });
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    if (trip && expense) {
+      prependActivity(
+        `added ${formatCurrency(expense.amount)} expense for`,
+        expense.title,
+        trip.name,
+        'expense'
+      );
+    }
+    return expense;
   };
 
-  const deleteExpense = (tripId, expenseId) => {
-    updateTrip(tripId, (t) => ({
-      ...t,
-      expenses: t.expenses.filter((e) => e.id !== expenseId),
-    }));
+  const updateExpense = async (tripId, expenseId, expensePayload) => {
+    const trip = getTripById(tripId);
+    const { trip: updatedTrip, expense } = await tripService.updateExpense(tripId, expenseId, {
+      title: expensePayload.title.trim(),
+      category: expensePayload.category,
+      amount: Number(expensePayload.amount),
+      paidById: expensePayload.paidById,
+      splitAmongIds:
+        expensePayload.splitAmongIds?.length > 0
+          ? expensePayload.splitAmongIds
+          : (trip?.members || []).map((m) => m.id),
+      date: expensePayload.date || new Date().toISOString().slice(0, 10),
+    });
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    if (trip && expense) {
+      prependActivity(
+        `updated ${formatCurrency(expense.amount)} expense for`,
+        expense.title,
+        trip.name,
+        'expense'
+      );
+    }
+    return expense;
+  };
+
+  const deleteExpense = async (tripId, expenseId) => {
+    const updatedTrip = await tripService.deleteExpense(tripId, expenseId);
+    mergeTripPreservingInvites(tripId, updatedTrip);
+    return updatedTrip;
   };
 
   const regenerateItinerary = async (tripId, options = {}) => {
@@ -426,6 +521,9 @@ export function TripProvider({ children }) {
         tripsInitialized,
         tripsError,
         invitations,
+        invitationsLoading,
+        invitationsError,
+        refreshInvitations,
         activities,
         createTrip,
         retryTripGeneration,
@@ -433,6 +531,8 @@ export function TripProvider({ children }) {
         getTripById,
         updateTrip,
         deleteTrip,
+        archiveTrip,
+        duplicateTrip,
         acceptInvitation,
         declineInvitation,
         inviteMemberToTrip,
@@ -441,6 +541,7 @@ export function TripProvider({ children }) {
         voteOnPlace,
         addVotingPlace,
         addExpense,
+        updateExpense,
         deleteExpense,
         regenerateItinerary,
         updateTripDetails,

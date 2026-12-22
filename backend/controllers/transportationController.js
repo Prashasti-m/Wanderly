@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Trip = require('../models/Trip');
 const { serializeTrip } = require('./tripController');
+const { ensureTripNotCompleted } = require('../utils/tripStatus');
 const {
   TransportationError,
   generateTransportationPlan,
@@ -48,6 +49,7 @@ async function searchTransportation(req, res, next) {
     if (!req.body?.refresh && !planNeedsRefresh(trip.transportationPlan, anchors)) {
       return res.status(200).json({ transportationPlan: trip.transportationPlan, trip: serializeTrip(trip, req.user._id) });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     trip.transportationPlan = await generateTransportationPlan(trip);
     await trip.save();
     return res.status(200).json({ transportationPlan: trip.transportationPlan, trip: serializeTrip(trip, req.user._id) });
@@ -62,6 +64,7 @@ async function selectTransportationOption(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findMemberTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     const direction = req.body?.direction;
     const optionId = String(req.body?.optionId || '').trim();
     if (!['outbound', 'return'].includes(direction) || !optionId) {
@@ -100,6 +103,7 @@ async function updateVehicleSettings(req, res, next) {
     if (!ensureDbConnected(res)) return undefined;
     const trip = await findMemberTrip(req, res);
     if (!trip) return undefined;
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     const plan = trip.transportationPlan;
     if (!plan?.generatedAt) {
       return res.status(409).json({ message: 'Search for transportation options before updating vehicle cost settings.' });

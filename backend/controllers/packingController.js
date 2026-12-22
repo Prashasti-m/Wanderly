@@ -8,6 +8,7 @@ const {
   generateSmartPackingList,
 } = require('../services/packingService');
 const { serializeTrip } = require('./tripController');
+const { ensureTripNotCompleted } = require('../utils/tripStatus');
 
 function ensureDbConnected(res) {
   if (mongoose.connection.readyState !== 1) {
@@ -54,6 +55,7 @@ async function addPackingItem(req, res, next) {
     if (!isMember) {
       return res.status(403).json({ message: 'Only trip members can update the packing list.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     const itemKey = normalizeItemKey(name);
     if ((trip.packingList || []).some((entry) => normalizeItemKey(entry.name) === itemKey)) {
@@ -101,6 +103,7 @@ async function togglePackingItem(req, res, next) {
     if (!isMember) {
       return res.status(403).json({ message: 'Only trip members can update the packing list.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     const currentItem = (trip.packingList || []).find((entry) => entry.id === itemId);
     if (!currentItem) {
@@ -143,6 +146,7 @@ async function removePackingItem(req, res, next) {
     if (!isMember) {
       return res.status(403).json({ message: 'Only trip members can update the packing list.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
     if (!(trip.packingList || []).some((entry) => entry.id === itemId)) {
       return res.status(404).json({ message: 'Packing item not found.' });
     }
@@ -177,6 +181,7 @@ async function refreshTripPacking(req, res, next) {
     if (!isMember) {
       return res.status(403).json({ message: 'Only trip members can refresh the packing list.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     const knownCoords = trip.centerDestination === trip.destination ? trip.centerCoords : [];
     const weatherResult = await getTripWeather({

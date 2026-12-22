@@ -22,7 +22,8 @@ import ItineraryActivityCard from './ItineraryActivityCard';
 import ItineraryReplanModal from './ItineraryReplanModal';
 import WeatherImpactModal from './WeatherImpactModal';
 
-export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
+export default function TripItineraryTab({ trip, readOnly = false, replanTrigger = 0 }) {
+  const isReadOnly = readOnly || trip.status === 'Completed';
   const {
     regenerateItinerary,
     reopenItinerary,
@@ -470,7 +471,7 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
                 </select>
               </label>
             )}
-            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
+            {!isReadOnly && itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
               <Button
                 variant="outline"
                 size="sm"
@@ -483,7 +484,7 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
                 Add Activity
               </Button>
             )}
-            {itinerary.length > 0 && !viewingArchive && (
+            {!isReadOnly && itinerary.length > 0 && !viewingArchive && (
               <Button
                 variant="outline"
                 size="sm"
@@ -500,7 +501,7 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
                 Check Weather Impact
               </Button>
             )}
-            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
+            {!isReadOnly && itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -517,7 +518,7 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
                 Replan Itinerary
               </Button>
             )}
-            {isCreator && !viewingArchive && itineraryStatus !== 'Finalized' && (
+            {!isReadOnly && isCreator && !viewingArchive && itineraryStatus !== 'Finalized' && (
               <Button
                 size="sm"
                 disabled={generating || loadingReview}
@@ -539,7 +540,7 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
                   : 'Generate Itinerary'}
               </Button>
             )}
-            {isCreator && !viewingArchive && itineraryStatus === 'Finalized' && (
+            {!isReadOnly && isCreator && !viewingArchive && itineraryStatus === 'Finalized' && (
               <Button
                 variant="outline"
                 size="sm"
@@ -549,12 +550,12 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
                 {reopening ? 'Reopening...' : 'Reopen Finalized Itinerary'}
               </Button>
             )}
-            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && !hasApproved && (
+            {!isReadOnly && itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && !hasApproved && (
               <Button variant="outline" size="sm" disabled={approving} onClick={handleApprove}>
                 {approving ? 'Saving approval...' : `Approve Itinerary (${approvalCount}/${acceptedCount})`}
               </Button>
             )}
-            {itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && hasApproved && (
+            {!isReadOnly && itinerary.length > 0 && !viewingArchive && itineraryStatus !== 'Finalized' && hasApproved && (
               <span className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
                 Approved ({approvalCount}/{acceptedCount})
               </span>
@@ -595,9 +596,9 @@ export default function TripItineraryTab({ trip, replanTrigger = 0 }) {
         <EmptyState
           icon={Sparkles}
           title="No itinerary days yet"
-          description={trip.itineraryWarning || 'Generate a source-checked preliminary itinerary from the creator’s preferences. Group regeneration is available after members accept and submit preferences.'}
-          actionLabel={isCreator ? 'Generate Preliminary Itinerary' : undefined}
-          onAction={isCreator ? handleGenerateAI : undefined}
+          description={isReadOnly ? 'No itinerary was saved for this completed trip.' : (trip.itineraryWarning || 'Generate a source-checked preliminary itinerary from the creator’s preferences. Group regeneration is available after members accept and submit preferences.')}
+          actionLabel={!isReadOnly && isCreator ? 'Generate Preliminary Itinerary' : undefined}
+          onAction={!isReadOnly && isCreator ? handleGenerateAI : undefined}
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">

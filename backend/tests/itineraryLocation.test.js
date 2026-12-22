@@ -11,7 +11,7 @@ const {
 
 const destinationFixtures = {
   Coorg: { lat: 12.3375, lon: 75.8069, countryCode: 'in', country: 'India' },
-  Goa: { lat: 15.2993, lon: 74.124, countryCode: 'in', country: 'India' },
+  Panaji: { lat: 15.4909, lon: 73.8278, countryCode: 'in', country: 'India' },
   Hyderabad: { lat: 17.385, lon: 78.4867, countryCode: 'in', country: 'India' },
   Paris: { lat: 48.8566, lon: 2.3522, countryCode: 'fr', country: 'France' },
 };
