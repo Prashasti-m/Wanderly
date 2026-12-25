@@ -223,18 +223,24 @@ async function googleAuth(req, res, next) {
       // 2. Check by verified email to prevent duplicate accounts or unauthorized auto-linking
       const existingByEmail = await User.findOne({ email: verifiedEmail });
 
-      if (existingByEmail) {
-        if (existingByEmail.authProvider !== 'google') {
-          return res.status(409).json({
-            message:
-              'An account with this email already exists using email and password. Please log in with your password to link Google Sign-In.',
-          });
-        }
+     if (existingByEmail) {
+  // Automatically link the verified Google account
+  // to the existing Wanderly account.
+  if (
+    existingByEmail.googleId &&
+    existingByEmail.googleId !== googleId
+  ) {
+    return res.status(409).json({
+      message: 'This email is already linked to another Google account.',
+    });
+  }
 
-        existingByEmail.googleId = googleId;
-        await existingByEmail.save();
-        user = existingByEmail;
-      } else {
+  existingByEmail.googleId = googleId;
+
+  await existingByEmail.save();
+
+  user = existingByEmail;
+}else {
         user = await User.create({
           name: verifiedName,
           email: verifiedEmail,

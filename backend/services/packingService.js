@@ -315,7 +315,7 @@ async function applyWeatherAndPacking(trip, { enrich = false, reuseExistingWeath
   }
   trip.weatherSummary = weatherResult.weatherSummary;
   trip.weatherMeta = weatherResult.weatherMeta;
-  if ((!trip.centerCoords || !trip.centerCoords.length) && weatherResult.coords?.length === 2) {
+  if ((!trip.centerCoords || !trip.centerCoords.length || trip.centerDestination !== trip.destination) && weatherResult.coords?.length === 2) {
     trip.centerCoords = weatherResult.coords;
     trip.centerDestination = trip.destination;
   }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { Mail, Lock, ArrowRight } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
 import GoogleSignInButton from '../components/GoogleSignInButton';
@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const destination = location.state?.from
     ? `${location.state.from.pathname || '/dashboard'}${location.state.from.search || ''}${location.state.from.hash || ''}`
@@ -25,8 +26,8 @@ export default function LoginPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] text-[#172B4D]">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F9FE] text-[#172B45]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
       </div>
     );
   }
@@ -85,6 +86,7 @@ export default function LoginPage() {
 
   return (
     <AuthFormShell
+      centeredTravel
       title="Welcome back"
       subtitle="Log in to manage your group trips, votes, and shared expenses."
       footerText="New to Wanderly?"
@@ -99,13 +101,13 @@ export default function LoginPage() {
         onError={handleGoogleError}
       />
 
-      <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
-        <div className="h-px flex-1 bg-slate-200" />
+      <div className="my-4 flex items-center gap-3 text-xs font-medium text-[#285A99]/75">
+        <div className="h-px flex-1 bg-[#7DA2C9]/25" />
         <span>or sign in with email</span>
-        <div className="h-px flex-1 bg-slate-200" />
+        <div className="h-px flex-1 bg-[#7DA2C9]/25" />
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
         {submitError && (
           <div
             role="alert"
@@ -116,13 +118,15 @@ export default function LoginPage() {
         )}
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+          <label htmlFor="login-email" className="mb-2 block text-xs font-bold text-[#285A99]">
             Email Address
           </label>
           <div className="relative">
             <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
+              id="login-email"
               type="email"
+              autoComplete="email"
               value={form.email}
               onChange={(e) => {
                 setForm({ ...form, email: e.target.value });
@@ -130,18 +134,24 @@ export default function LoginPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your email"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+              className="h-12 w-full rounded-xl border border-white/70 bg-white/65 py-3 pl-11 pr-4 text-sm text-[#174E9C] placeholder:text-[#4C7FB2] focus:border-[#82AFE4] focus:bg-white"
             />
           </div>
           {errors.email && <p className="mt-1 text-xs text-rose-600">{errors.email}</p>}
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">Password</label>
+          <div className="mb-2 flex items-center justify-between">
+            <label htmlFor="login-password" className="block text-xs font-bold text-[#285A99]">
+              Password
+            </label>
+          </div>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              type="password"
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               value={form.password}
               onChange={(e) => {
                 setForm({ ...form, password: e.target.value });
@@ -149,15 +159,24 @@ export default function LoginPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your password"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#087E83] focus:outline-none focus:ring-2 focus:ring-[#087E83]/15"
+              className="h-12 w-full rounded-xl border border-white/70 bg-white/65 py-3 pl-11 pr-12 text-sm text-[#174E9C] placeholder:text-[#4C7FB2] focus:border-[#82AFE4] focus:bg-white"
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-[#EEF1E8] hover:text-[#172B45]"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
           </div>
           {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
         </div>
 
         <Button
           type="submit"
-          className="w-full"
+          variant="blue"
+          className="h-[52px] w-full"
           size="lg"
           disabled={isSubmitting}
           iconRight={<ArrowRight className="h-4 w-4" />}

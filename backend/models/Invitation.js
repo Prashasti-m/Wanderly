@@ -14,7 +14,7 @@ const invitationSchema = new mongoose.Schema(
       required: true,
     },
     email: { type: String, required: true, lowercase: true, trim: true },
-    status: { type: String, enum: ['Pending', 'Accepted'], default: 'Pending' },
+    status: { type: String, enum: ['Pending', 'Accepted', 'Rejected'], default: 'Pending' },
     deliveryStatus: { type: String, enum: ['queued', 'sent', 'failed'], default: 'queued' },
     deliveryError: { type: String, default: '', select: false },
     tokenHash: { type: String, required: true, select: false },

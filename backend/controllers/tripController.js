@@ -1,10 +1,12 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const Trip = require('../models/Trip');
 const Invitation = require('../models/Invitation');
 const { createAndSendInvitation, deliverInvitation, serializeInvitation, INVITATION_TTL_MS } = require('../services/invitationService');
 const { generateAndSaveItinerary, reopenFinalizedItinerary } = require('../services/itineraryService');
 const { appendTripNotifications } = require('../services/notificationService');
 const { applyWeatherAndPacking } = require('../services/packingService');
+const { ensureTripNotCompleted, isTripCompleted, isTripMember } = require('../utils/tripStatus');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const GMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$/i;
@@ -101,8 +103,17 @@ function validateTripDateRange(startDate, endDate, today = utcTodayIsoDate()) {
   return '';
 }
 
-function dateBasedTripStatus(trip, today = utcTodayIsoDate()) {
-  if (trip.status === 'Draft') return 'Draft';
+// A trip that finished generation but was left as Draft by the old bug:
+// real drafts always carry draftExpiresAt and never have itinerary items.
+function isStuckFinalizedDraft(trip) {
+  return trip.status === 'Draft' && !trip.draftExpiresAt && (trip.itinerary?.length || 0) > 0;
+}
+
+// `finalized: true` is passed only after an itinerary was successfully generated and saved.
+// Incomplete drafts (no `finalized` flag, no itinerary) always stay Draft.
+function dateBasedTripStatus(trip, today = utcTodayIsoDate(), { finalized = false } = {}) {
+  if (trip.status === 'Draft' && !finalized && !isStuckFinalizedDraft(trip)) return 'Draft';
+  if (trip.archivedManually) return 'Completed';
   if (trip.endDate < today) return 'Completed';
   if (trip.startDate <= today && trip.endDate >= today) return 'Confirmed';
   return 'Planning';
@@ -110,8 +121,16 @@ function dateBasedTripStatus(trip, today = utcTodayIsoDate()) {
 
 async function syncTripDateStatus(trip) {
   const nextStatus = dateBasedTripStatus(trip);
+  let dirty = false;
   if (trip.status !== nextStatus) {
     trip.status = nextStatus;
+    dirty = true;
+  }
+  if (nextStatus === 'Completed' && !trip.completedAt) {
+    trip.completedAt = new Date();
+    dirty = true;
+  }
+  if (dirty) {
     await trip.save();
   }
   return trip;
@@ -130,6 +149,159 @@ function watchClientDisconnect(res) {
     signal: controller.signal,
     cleanup: () => res.removeListener('close', onClose),
   };
+}
+
+const activeGenerations = new Set();
+const inFlightJobs = new Set();
+const ORPHAN_GRACE_MS = 60 * 1000;
+const CLIENT_REQUEST_ID_REGEX = /^[A-Za-z0-9_-]{8,64}$/;
+
+function generationIsLive(trip) {
+  return ['pending', 'running'].includes(trip?.generation?.status);
+}
+
+function plainGeneration(trip) {
+  const current = trip.generation;
+  if (!current) return {};
+  return typeof current.toObject === 'function' ? current.toObject() : { ...current };
+}
+
+function markGenerationPending(trip, mode = 'preliminary') {
+  trip.generation = {
+    ...plainGeneration(trip),
+    status: 'pending',
+    mode,
+    startedAt: new Date(),
+    finishedAt: null,
+    error: '',
+    errorCode: '',
+    budgetRecommendation: null,
+  };
+}
+
+// A job lives in this Node process. If the server restarted, pending/running can never finish.
+async function reconcileGeneration(trip) {
+  if (!generationIsLive(trip)) return trip;
+  if (activeGenerations.has(String(trip._id))) return trip;
+  const startedAt = trip.generation.startedAt ? new Date(trip.generation.startedAt).getTime() : 0;
+  if (Date.now() - startedAt < ORPHAN_GRACE_MS) return trip;
+  trip.generation = {
+    ...plainGeneration(trip),
+    status: 'failed',
+    finishedAt: new Date(),
+    error: 'Generation was interrupted. Please retry.',
+    errorCode: 'GENERATION_INTERRUPTED',
+  };
+  await trip.save();
+  return trip;
+}
+
+async function dispatchInvitations(tripId, organizer) {
+  const claim = await Trip.updateOne(
+    { _id: tripId, invitationsDispatchedAt: null },
+    { $set: { invitationsDispatchedAt: new Date() } }
+  );
+  if (claim?.modifiedCount !== 1) return; // already sent: never double-send on retry
+  const trip = await Trip.findById(tripId);
+  if (!trip?.invitedEmails?.length) return;
+  await Promise.all(trip.invitedEmails.map(async (email) => {
+    try {
+      await createAndSendInvitation({ trip, organizer, email });
+    } catch (error) {
+      console.warn(`[Invitations] ${email} could not be saved or delivered: ${error.message}`);
+    }
+  }));
+}
+
+async function runGenerationJob(tripId, {
+  mode = 'preliminary', organizer = null, sendInvitations = false, isDraftFinalization = false,
+} = {}) {
+  const key = String(tripId);
+  if (activeGenerations.has(key)) return;
+  activeGenerations.add(key);
+  try {
+    await Trip.updateOne({ _id: tripId }, {
+      $set: {
+        'generation.status': 'running',
+        'generation.mode': mode,
+        'generation.startedAt': new Date(),
+        'generation.finishedAt': null,
+        'generation.error': '',
+        'generation.errorCode': '',
+        'generation.budgetRecommendation': null,
+      },
+      $inc: { 'generation.attempts': 1 },
+    });
+    const trip = await Trip.findById(tripId);
+    if (!trip) return;
+
+    try {
+      // No AbortSignal on purpose: a browser refresh must not cancel generation.
+      await generateAndSaveItinerary(trip, { mode });
+    } catch (error) {
+      console.error(`[Itinerary] Background generation failed (${error.code || error.statusCode || 'ERROR'}): ${error.message}`);
+      const $set = {
+        'generation.status': 'failed',
+        'generation.finishedAt': new Date(),
+        'generation.error': String(error.message || 'The itinerary could not be generated. Please retry.').slice(0, 500),
+        'generation.errorCode': String(error.code || error.statusCode || 'ERROR'),
+        'generation.budgetRecommendation': error.budgetRecommendation || null,
+      };
+      // Failed drafts stay Draft; refresh the TTL so they are not purged while the user retries.
+      if (isDraftFinalization) $set.draftExpiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+      await Trip.updateOne({ _id: tripId }, { $set });
+      return;
+    }
+
+    // Itinerary is persisted. Now move the trip out of Draft (atomic update, no version conflicts).
+    const saved = await Trip.findById(tripId);
+    if (!saved) return;
+    await Trip.updateOne({ _id: tripId }, {
+      $set: {
+        status: dateBasedTripStatus(saved, undefined, { finalized: true }),
+        draftExpiresAt: null,
+        'generation.status': 'succeeded',
+        'generation.finishedAt': new Date(),
+        'generation.error': '',
+        'generation.errorCode': '',
+        'generation.budgetRecommendation': null,
+      },
+    });
+
+    try {
+      const fresh = await Trip.findById(tripId);
+      if (fresh) {
+        await applyWeatherAndPacking(fresh, { enrich: true });
+        if (typeof fresh.save === 'function') await fresh.save();
+      }
+    } catch (weatherError) {
+      console.warn(`[Packing] Weather packing generation failed: ${weatherError.message}`);
+    }
+    if (sendInvitations && organizer) await dispatchInvitations(tripId, organizer);
+  } catch (error) {
+    console.error(`[Itinerary] Generation job crashed: ${error.message}`);
+    await Trip.updateOne({ _id: tripId }, { $set: {
+      'generation.status': 'failed',
+      'generation.finishedAt': new Date(),
+      'generation.error': 'Unexpected error while generating the itinerary. Please retry.',
+      'generation.errorCode': 'JOB_ERROR',
+    } }).catch(() => {});
+  } finally {
+    activeGenerations.delete(key);
+  }
+}
+
+function startGenerationJob(tripId, options) {
+  const job = new Promise((resolve) => setImmediate(resolve))
+    .then(() => runGenerationJob(tripId, options))
+    .catch((error) => console.error(`[Itinerary] Job error: ${error.message}`))
+    .finally(() => inFlightJobs.delete(job));
+  inFlightJobs.add(job);
+  return job;
+}
+
+async function waitForGenerationJobs() {
+  while (inFlightJobs.size) await Promise.all([...inFlightJobs]);
 }
 
 function findDestinationPreset(destination) {
@@ -332,6 +504,7 @@ async function createTrip(req, res, next, isDraft = false) {
       vibe,
       interests,
       coverImage,
+      clientRequestId,
     } = req.body || {};
 
     const trimmedName = typeof name === 'string' ? name.trim() : '';
@@ -453,136 +626,126 @@ async function createTrip(req, res, next, isDraft = false) {
 
     normalizedEmails = normalizedEmails.filter((email) => email !== req.user.email.toLowerCase());
 
-    let trip = await Trip.create({
-      createdBy: req.user._id,
-      name: trimmedName,
-      description: trimmedDescription,
-      destination: trimmedDestination,
-      startingLocation: trimmedStartingLocation,
-      startDate: trimmedStartDate,
-      endDate: trimmedEndDate,
-      expectedMembers: parsedMembers,
-      invitedEmails: normalizedEmails,
-      status: 'Draft',
-      budgetPerPerson: isDraft ? undefined : parsedBudget,
-      vibe: isDraft ? undefined : normalizedVibe,
-      interests: isDraft ? [] : normalizedInterests,
-      draftExpiresAt: new Date(Date.now() + INVITATION_TTL_MS),
-      coverImage: sanitizeCoverImageUrl(coverImage, preset?.image || DEFAULT_COVER_IMAGE),
-      weatherSummary: 'Pleasant seasonal weather · 18°C – 24°C · Pack layers',
-      centerCoords,
-      members: [organizer],
-      // Voting places are added by members; never seed fictional locations or coordinates.
-      votingPlaces: [],
-      expenses: [],
-      packingList: [
-        {
-          id: `p-${nowSeed}-1`,
-          name: 'Comfortable walking shoes',
-          category: 'Clothing',
-          packed: false,
-          source: 'default',
-          reason: 'Baseline default item',
-        },
-        {
-          id: `p-${nowSeed}-2`,
-          name: 'Weather-ready outer jacket',
-          category: 'Clothing',
-          packed: false,
-          source: 'default',
-          reason: 'Baseline default item',
-        },
-        {
-          id: `p-${nowSeed}-3`,
-          name: 'Universal travel adapter & powerbank',
-          category: 'Electronics',
-          packed: false,
-          source: 'default',
-          reason: 'Baseline default item',
-        },
-        {
-          id: `p-${nowSeed}-4`,
-          name: 'Reusable water bottle & daypack',
-          category: 'Travel Essentials',
-          packed: false,
-          source: 'default',
-          reason: 'Baseline default item',
-        },
-        {
-          id: `p-${nowSeed}-5`,
-          name: 'Sunscreen & personal medications',
-          category: 'Personal Care',
-          packed: false,
-          source: 'default',
-          reason: 'Baseline default item',
-        },
-        {
-          id: `p-${nowSeed}-6`,
-          name: 'Passport / ID & booking confirmations',
-          category: 'Documents',
-          packed: false,
-          source: 'default',
-          reason: 'Baseline default item',
-        },
-      ],
-      itinerary: [],
+    const requestId = !isDraft && typeof clientRequestId === 'string' && CLIENT_REQUEST_ID_REGEX.test(clientRequestId)
+      ? clientRequestId
+      : undefined;
+    const respondExisting = (existing) => res.status(200).json({
+      trip: serializeTrip(existing, req.user._id),
+      invitations: [],
+      invitationWarnings: [],
+      itineraryWarning: '',
+      duplicate: true,
     });
+    if (requestId) {
+      const existing = await Trip.findOne({ createdBy: req.user._id, clientRequestId: requestId });
+      if (existing) return respondExisting(existing);
+    }
+
+    let trip;
+    try {
+      trip = await Trip.create({
+        createdBy: req.user._id,
+        clientRequestId: requestId,
+        name: trimmedName,
+        description: trimmedDescription,
+        destination: trimmedDestination,
+        startingLocation: trimmedStartingLocation,
+        startDate: trimmedStartDate,
+        endDate: trimmedEndDate,
+        expectedMembers: parsedMembers,
+        invitedEmails: normalizedEmails,
+        // Real drafts stay Draft. Full creations are saved immediately with their real status,
+        // so a later AI failure can never hide or delete them.
+        status: isDraft
+          ? 'Draft'
+          : dateBasedTripStatus({ status: 'Planning', startDate: trimmedStartDate, endDate: trimmedEndDate }),
+        budgetPerPerson: isDraft ? undefined : parsedBudget,
+        vibe: isDraft ? undefined : normalizedVibe,
+        interests: isDraft ? [] : normalizedInterests,
+        draftExpiresAt: isDraft ? new Date(Date.now() + INVITATION_TTL_MS) : null,
+        generation: isDraft
+          ? { status: 'idle' }
+          : { status: 'pending', mode: 'preliminary', startedAt: new Date() },
+        coverImage: sanitizeCoverImageUrl(coverImage, preset?.image || DEFAULT_COVER_IMAGE),
+        weatherSummary: 'Pleasant seasonal weather · 18°C – 24°C · Pack layers',
+        centerCoords,
+        members: [organizer],
+        // Voting places are added by members; never seed fictional locations or coordinates.
+        votingPlaces: [],
+        expenses: [],
+        packingList: [
+          {
+            id: `p-${nowSeed}-1`,
+            name: 'Comfortable walking shoes',
+            category: 'Clothing',
+            packed: false,
+            source: 'default',
+            reason: 'Baseline default item',
+          },
+          {
+            id: `p-${nowSeed}-2`,
+            name: 'Weather-ready outer jacket',
+            category: 'Clothing',
+            packed: false,
+            source: 'default',
+            reason: 'Baseline default item',
+          },
+          {
+            id: `p-${nowSeed}-3`,
+            name: 'Universal travel adapter & powerbank',
+            category: 'Electronics',
+            packed: false,
+            source: 'default',
+            reason: 'Baseline default item',
+          },
+          {
+            id: `p-${nowSeed}-4`,
+            name: 'Reusable water bottle & daypack',
+            category: 'Travel Essentials',
+            packed: false,
+            source: 'default',
+            reason: 'Baseline default item',
+          },
+          {
+            id: `p-${nowSeed}-5`,
+            name: 'Sunscreen & personal medications',
+            category: 'Personal Care',
+            packed: false,
+            source: 'default',
+            reason: 'Baseline default item',
+          },
+          {
+            id: `p-${nowSeed}-6`,
+            name: 'Passport / ID & booking confirmations',
+            category: 'Documents',
+            packed: false,
+            source: 'default',
+            reason: 'Baseline default item',
+          },
+        ],
+        itinerary: [],
+      });
+    } catch (error) {
+      if (error?.code === 11000 && requestId) {
+        const existing = await Trip.findOne({ createdBy: req.user._id, clientRequestId: requestId });
+        if (existing) return respondExisting(existing);
+      }
+      throw error;
+    }
 
     if (isDraft) {
       return res.status(201).json({ trip: serializeTrip(trip), invitations: [] });
     }
 
-    const generationRequest = watchClientDisconnect(res);
-    try {
-      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary', signal: generationRequest.signal });
-      if (generated?.trip) trip = generated.trip;
-    } catch (error) {
-      await Trip.deleteOne({ _id: trip._id });
-      if (generationRequest.signal.aborted || res.destroyed) return undefined;
-      console.error(`[Itinerary] Preliminary generation failed (${error.code || error.statusCode || 'ERROR'}).`);
-      return res.status(error.statusCode || 502).json({
-        message: error.message || 'The preliminary itinerary could not be generated. Please retry.',
-        ...(error.budgetRecommendation ? { budgetRecommendation: error.budgetRecommendation } : {}),
-      });
-    } finally {
-      generationRequest.cleanup();
-    }
-
-    trip.status = dateBasedTripStatus(trip);
-    trip.draftExpiresAt = null;
-    await trip.save();
-
-    let itineraryWarning = '';
-
-    try {
-      await applyWeatherAndPacking(trip, { enrich: true });
-      if (typeof trip.save === 'function') await trip.save();
-    } catch (weatherError) {
-      console.warn(`[Packing] Initial weather packing generation failed: ${weatherError.message}`);
-    }
-
-    const invitationResults = await Promise.all(normalizedEmails.map(async (email) => {
-      try {
-        const invitation = await createAndSendInvitation({ trip, organizer: req.user, email });
-        return { email, invitation };
-      } catch {
-        return { email, error: true };
-      }
-    }));
-    const invitations = [];
-    const invitationWarnings = [];
-    for (const { email, invitation, error } of invitationResults) {
-      if (error) {
-        invitationWarnings.push(`The invitation to ${email} could not be saved or delivered.`);
-      } else {
-        invitations.push(invitation);
-        if (invitation.deliveryStatus === 'failed') {
-          invitationWarnings.push(`The invitation to ${email} was saved, but the email could not be delivered.`);
-        }
-      }
-    }
-
-    return res.status(201).json({ trip: serializeTrip(trip, req.user._id), invitations, invitationWarnings, itineraryWarning });
+    // The trip is already saved. Generate the itinerary in the background so a browser
+    // refresh or disconnect can never cancel it or delete the trip.
+    startGenerationJob(trip._id, { mode: 'preliminary', organizer: req.user, sendInvitations: true });
+    return res.status(201).json({
+      trip: serializeTrip(trip, req.user._id),
+      invitations: [],
+      invitationWarnings: [],
+      itineraryWarning: '',
+    });
   } catch (error) {
     return next(error);
   }
@@ -757,46 +920,77 @@ async function updateTripDraft(req, res, next) {
 async function finalizeTripDraft(req, res, next) {
   try {
     if (!ensureDbConnected(res)) return undefined;
-    let trip = await getOwnedDraft(req, res, { allowFinalized: true });
+    const trip = await getOwnedDraft(req, res, { allowFinalized: true });
     if (!trip) return undefined;
+    await reconcileGeneration(trip);
+
     if (trip.status !== 'Draft') {
+      if (generationIsLive(trip)) {
+        return res.status(202).json({ trip: serializeTrip(trip, req.user._id), invitations: [], itineraryWarning: '' });
+      }
       if (!trip.itinerary?.length) {
         return res.status(409).json({ message: 'This trip is already finalized. Retry itinerary generation from its trip workspace.' });
       }
       const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
       return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
     }
+
+    // Already generating (double click / refresh): do not start a second job.
+    if (generationIsLive(trip)) {
+      const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
+      return res.status(202).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
+    }
+
     const parsed = parseTripSettings(req.body || {}, trip);
     if (parsed.error) return res.status(400).json({ message: parsed.error });
 
     applyTripSettings(trip, parsed.settings, true);
     trip.draftExpiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+    markGenerationPending(trip, 'preliminary');
     await trip.save();
-    const generationRequest = watchClientDisconnect(res);
-    try {
-      const generated = await generateAndSaveItinerary(trip, { mode: 'preliminary', signal: generationRequest.signal });
-      if (generated?.trip) trip = generated.trip;
-    } catch (error) {
-      if (generationRequest.signal.aborted || res.destroyed) return undefined;
-      console.error(`[Itinerary] Draft finalization generation failed (${error.code || error.statusCode || 'ERROR'}).`);
-      return res.status(error.statusCode || 502).json({
-        message: error.message || 'The preliminary itinerary could not be generated. Please retry.',
-        ...(error.budgetRecommendation ? { budgetRecommendation: error.budgetRecommendation } : {}),
-      });
-    } finally {
-      generationRequest.cleanup();
-    }
-    trip.status = dateBasedTripStatus(trip);
-    trip.draftExpiresAt = null;
-    await trip.save();
-    try {
-      await applyWeatherAndPacking(trip, { enrich: true });
-      if (typeof trip.save === 'function') await trip.save();
-    } catch (weatherError) {
-      console.warn(`[Packing] Draft finalization packing generation failed: ${weatherError.message}`);
-    }
+
+    // The status moves from Draft to Planning/Confirmed/Completed inside the job,
+    // only after the itinerary has been generated and saved.
+    startGenerationJob(trip._id, { mode: 'preliminary', isDraftFinalization: true });
     const invitations = (await Invitation.find({ tripId: trip._id }).sort({ createdAt: 1 })).map(serializeInvitation);
-    return res.status(200).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
+    return res.status(202).json({ trip: serializeTrip(trip, req.user._id), invitations, itineraryWarning: '' });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function retryTripGeneration(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) return res.status(400).json({ message: 'Invalid trip ID.' });
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await Trip.findById(tripId);
+    if (!trip) return res.status(404).json({ message: 'Trip not found.' });
+    if (trip.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the trip organizer can retry itinerary generation.' });
+    }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
+    await reconcileGeneration(trip);
+    if (generationIsLive(trip)) {
+      return res.status(202).json({ trip: serializeTrip(trip, req.user._id) });
+    }
+    if (trip.itinerary?.length) {
+      return res.status(200).json({ trip: serializeTrip(trip, req.user._id) });
+    }
+    const isRealDraft = trip.status === 'Draft' && !isStuckFinalizedDraft(trip);
+    if (isRealDraft && trip.generation?.status !== 'failed') {
+      return res.status(409).json({ message: 'Finish creating this draft to generate its itinerary.' });
+    }
+    markGenerationPending(trip, 'preliminary');
+    if (isRealDraft) trip.draftExpiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+    await trip.save();
+    startGenerationJob(trip._id, {
+      mode: 'preliminary',
+      organizer: req.user,
+      sendInvitations: true,
+      isDraftFinalization: isRealDraft,
+    });
+    return res.status(202).json({ trip: serializeTrip(trip, req.user._id) });
   } catch (error) {
     return next(error);
   }
@@ -819,6 +1013,30 @@ async function deleteTripDraft(req, res, next) {
   }
 }
 
+async function deleteTrip(req, res, next) {
+  try {
+    const { tripId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await Trip.findById(tripId);
+    if (!trip) {
+      return res.status(404).json({ message: 'Trip not found.' });
+    }
+    if (trip.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the trip organizer can permanently delete this trip.' });
+    }
+
+    await Invitation.deleteMany({ tripId: trip._id });
+    await Trip.deleteOne({ _id: trip._id });
+    return res.status(200).json({ message: 'Trip permanently deleted.', tripId: trip._id.toString() });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 /**
  * GET /api/v1/trips
  * Lists trips owned by req.user, newest first.
@@ -827,15 +1045,30 @@ async function getTrips(req, res, next) {
   try {
     if (!ensureDbConnected(res)) return undefined;
 
-    const trips = await Trip.find({
-      status: { $ne: 'Draft' },
+    const membership = {
       $or: [
         { createdBy: req.user._id },
         { 'members.userId': req.user._id },
         { 'members.id': req.user._id.toString() },
       ],
-    }).sort({ createdAt: -1 });
-    await Promise.all(trips.map(syncTripDateStatus));
+    };
+    const includeDrafts = req.query?.includeDrafts === 'true';
+    // Wizard drafts (still being filled in) stay hidden. Everything the user already submitted is shown:
+    //  - drafts whose finalization is generating/failed (organizer only, so they can retry), and
+    //  - trips left in Draft by the old status bug (generated itinerary, no draft expiry), so they heal.
+    const draftVisibility = [
+      { status: 'Draft', draftExpiresAt: null, 'itinerary.0': { $exists: true } },
+      { status: 'Draft', createdBy: req.user._id, 'generation.status': { $in: ['pending', 'running', 'failed'] } },
+      { status: 'Draft', createdBy: req.user._id, duplicatedFrom: { $ne: null } },
+    ];
+    if (includeDrafts) draftVisibility.push({ status: 'Draft', createdBy: req.user._id });
+    const visibility = { $or: [{ status: { $ne: 'Draft' } }, ...draftVisibility] };
+
+    const trips = await Trip.find({ $and: [membership, visibility] }).sort({ createdAt: -1 });
+    await Promise.all(trips.map(async (trip) => {
+      await reconcileGeneration(trip);
+      await syncTripDateStatus(trip);
+    }));
     return res.status(200).json({ trips: trips.map((trip) => serializeTrip(trip, req.user._id)) });
   } catch (error) {
     return next(error);
@@ -868,6 +1101,7 @@ async function getTripById(req, res, next) {
       return res.status(403).json({ message: 'You do not have permission to access this trip.' });
     }
 
+    await reconcileGeneration(trip);
     await syncTripDateStatus(trip);
 
     const invitations = isOrganizer
@@ -914,6 +1148,7 @@ async function updateTripDetails(req, res, next) {
     if (trip.createdBy.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Only the trip organizer can edit trip details.' });
     }
+    if (!ensureTripNotCompleted(trip, res)) return undefined;
 
     if (typeof req.body?.expectedUpdatedAt === 'string' && req.body.expectedUpdatedAt.trim()) {
       const currentUpdatedAt = trip.updatedAt ? new Date(trip.updatedAt).toISOString() : '';
@@ -1110,6 +1345,7 @@ async function saveTripPreferences(req, res, next) {
     if (!existingMember) {
       return res.status(403).json({ message: 'Only trip members can submit or update preferences.' });
     }
+    if (!ensureTripNotCompleted(existingTrip, res)) return undefined;
 
     if (typeof req.body?.expectedUpdatedAt === 'string' && req.body.expectedUpdatedAt.trim()) {
       const currentUpdatedAt = existingTrip.updatedAt ? new Date(existingTrip.updatedAt).toISOString() : '';
@@ -1216,19 +1452,882 @@ async function markTripNotificationsRead(req, res, next) {
   }
 }
 
+// <<<<<<< HEAD
+// function addDaysToIsoDate(isoDate, days) {
+//   const [year, month, day] = isoDate.split('-').map(Number);
+//   const date = new Date(Date.UTC(year, month - 1, day + days));
+//   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+// }
+
+// function getInclusiveTripDays(startDate, endDate) {
+//   if (!DATE_REGEX.test(startDate || '') || !DATE_REGEX.test(endDate || '')) return 1;
+//   const [sy, sm, sd] = startDate.split('-').map(Number);
+//   const [ey, em, ed] = endDate.split('-').map(Number);
+//   const start = Date.UTC(sy, sm - 1, sd);
+//   const end = Date.UTC(ey, em - 1, ed);
+//   return Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
+// }
+
+// /**
+//  * POST /api/v1/trips/:tripId/archive
+//  * Manually marks a trip as Completed / Archived (organizer only).
+//  */
+// async function archiveTrip(req, res, next) {
+//   try {
+//     const { tripId } = req.params;
+//     if (!mongoose.Types.ObjectId.isValid(tripId)) {
+//       return res.status(400).json({ message: 'Invalid trip ID.' });
+//     }
+//     if (!ensureDbConnected(res)) return undefined;
+
+//     const trip = await Trip.findById(tripId);
+//     if (!trip) return res.status(404).json({ message: 'Trip not found.' });
+//     if (trip.createdBy.toString() !== req.user._id.toString()) {
+//       return res.status(403).json({ message: 'Only the trip organizer can archive this trip.' });
+//     }
+//     if (trip.status === 'Draft' && !isStuckFinalizedDraft(trip)) {
+//       return res.status(409).json({ message: 'Draft trips cannot be archived. Launch or delete the draft instead.' });
+//     }
+
+//     if (trip.status === 'Completed' && trip.archivedManually && trip.completedAt) {
+//       return res.status(200).json({ trip: serializeTrip(trip, req.user._id), alreadyArchived: true });
+//     }
+
+//     trip.status = 'Completed';
+//     trip.archivedManually = true;
+//     trip.completedAt = trip.completedAt || new Date();
+//     trip.draftExpiresAt = null;
+//     await trip.save();
+
+//     return res.status(200).json({ trip: serializeTrip(trip, req.user._id), alreadyArchived: false });
+//   } catch (error) {
+//     return next(error);
+//   }
+// }
+
+// /**
+//  * POST /api/v1/trips/:tripId/duplicate
+//  * Creates a brand-new Draft trip reusing destination, user preferences, and relevant itinerary.
+//  * Never copies expenses, old members, or invitations.
+//  */
+// async function duplicateTrip(req, res, next) {
+//   try {
+//     const { tripId } = req.params;
+//     if (!mongoose.Types.ObjectId.isValid(tripId)) {
+//       return res.status(400).json({ message: 'Invalid trip ID.' });
+//     }
+//     if (!ensureDbConnected(res)) return undefined;
+
+//     const source = await Trip.findById(tripId);
+//     if (!source) return res.status(404).json({ message: 'Trip not found.' });
+//     if (!isTripMember(source, req.user._id)) {
+//       return res.status(403).json({ message: 'Only trip members can duplicate this trip.' });
+//     }
+
+//     const originalDuration = getInclusiveTripDays(source.startDate, source.endDate);
+//     const rawStartDate = typeof req.body?.startDate === 'string' ? req.body.startDate.trim() : '';
+//     const rawEndDate = typeof req.body?.endDate === 'string' ? req.body.endDate.trim() : '';
+//     const startDate = rawStartDate || utcTodayIsoDate();
+//     const endDate = rawEndDate || addDaysToIsoDate(startDate, originalDuration - 1);
+
+//     const dateError = validateTripDateRange(startDate, endDate);
+//     if (dateError) {
+//       return res.status(400).json({ message: dateError });
+//     }
+
+//     const rawName = typeof req.body?.name === 'string' ? req.body.name.replace(/\s+/g, ' ').trim() : '';
+//     const defaultName = `${source.name} (Copy)`.slice(0, MAX_TEXT_LENGTH);
+//     const name = rawName ? rawName.slice(0, MAX_TEXT_LENGTH) : defaultName;
+
+//     const sourceMember = (source.members || []).find(
+//       (member) => member.userId?.toString() === req.user._id.toString() || member.id === req.user._id.toString()
+//     );
+//     const userBudget = Number.isInteger(sourceMember?.budget) && sourceMember.budget > 0
+//       ? sourceMember.budget
+//       : (Number.isInteger(source.budgetPerPerson) && source.budgetPerPerson > 0 ? source.budgetPerPerson : undefined);
+//     const userVibe = sourceMember?.vibe || source.vibe || '';
+//     const userInterests = Array.isArray(sourceMember?.interests) && sourceMember.interests.length > 0
+//       ? [...sourceMember.interests]
+//       : (Array.isArray(source.interests) ? [...source.interests] : []);
+//     const userFood = Array.isArray(sourceMember?.foodPreferences) ? [...sourceMember.foodPreferences] : [];
+//     const userStay = Array.isArray(sourceMember?.accommodationPreferences) ? [...sourceMember.accommodationPreferences] : [];
+//     const userActivity = Array.isArray(sourceMember?.activityPreferences) ? [...sourceMember.activityPreferences] : [];
+//     const hasPrefs = Boolean(userBudget && userVibe && userInterests.length > 0);
+
+//     const organizerMember = {
+//       id: req.user._id.toString(),
+//       userId: req.user._id,
+//       name: req.user.name,
+//       email: req.user.email,
+//       role: 'Organizer',
+//       avatarColor: req.user.avatarColor || '#087E83',
+//       budget: hasPrefs ? userBudget : undefined,
+//       vibe: userVibe,
+//       interests: userInterests,
+//       foodPreferences: userFood,
+//       accommodationPreferences: userStay,
+//       activityPreferences: userActivity,
+//       preferencesSubmitted: hasPrefs,
+//       preferencesSubmittedAt: hasPrefs ? new Date() : null,
+//     };
+
+//     const newDuration = getInclusiveTripDays(startDate, endDate);
+//     const copiedItinerary = (source.itinerary || [])
+//       .slice(0, newDuration)
+//       .map((day, index) => {
+//         const plainDay = typeof day.toObject === 'function' ? day.toObject() : { ...day };
+//         return {
+//           ...plainDay,
+//           day: index + 1,
+//           date: addDaysToIsoDate(startDate, index),
+//         };
+//       });
+
+//     const newTrip = await Trip.create({
+//       createdBy: req.user._id,
+//       name,
+//       description: source.description || '',
+//       destination: source.destination,
+//       startingLocation: source.startingLocation || '',
+//       startDate,
+//       endDate,
+//       expectedMembers: Math.max(1, source.expectedMembers || 1),
+//       invitedEmails: [],
+//       status: 'Draft',
+//       archivedManually: false,
+//       completedAt: null,
+//       duplicatedFrom: source._id,
+//       draftExpiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+//       generation: { status: 'idle' },
+//       budgetPerPerson: userBudget,
+//       vibe: userVibe || undefined,
+//       interests: userInterests,
+//       coverImage: source.coverImage || '',
+//       centerCoords: Array.isArray(source.centerCoords) ? [...source.centerCoords] : [],
+//       centerDestination: source.centerDestination || '',
+//       members: [organizerMember],
+//       itinerary: copiedItinerary,
+//       itineraryMeta: {
+//         status: 'Preliminary',
+//         generatedAt: copiedItinerary.length > 0 ? new Date() : null,
+//         preferenceMemberIds: hasPrefs ? [req.user._id.toString()] : [],
+//         preferenceMemberNames: hasPrefs ? [req.user.name] : [],
+//         preferenceMemberCount: hasPrefs ? 1 : 0,
+//         groupSize: 1,
+//         perPersonBudget: hasPrefs ? userBudget : 0,
+//         totalBudget: hasPrefs ? userBudget : 0,
+//         version: copiedItinerary.length > 0 ? 1 : 0,
+//         modifiedAt: null,
+//         needsRegeneration: false,
+//         staleReason: '',
+//         voteCount: 0,
+//         approvedBy: [],
+//       },
+//       itineraryVersions: [],
+//       notifications: [],
+//       votingPlaces: [],
+//       expenses: [],
+//       packingList: [],
+//     });
+
+//     return res.status(201).json({
+//       trip: serializeTrip(newTrip, req.user._id),
+//       sourceTripId: source._id.toString(),
+//     });
+// =======
+// async function findTripForExpense(req, res) {
+//   if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
+//     res.status(400).json({ message: 'Invalid trip ID.' });
+//     return null;
+//   }
+//   const trip = await Trip.findById(req.params.tripId);
+//   if (!trip) {
+//     res.status(404).json({ message: 'Trip not found.' });
+//     return null;
+//   }
+//   const currentUserId = req.user._id.toString();
+//   const isMember = trip.members.some((member) =>
+//     member.userId?.toString() === currentUserId || member.id === currentUserId
+//   );
+//   if (!isMember) {
+//     res.status(403).json({ message: 'Only trip members can manage expenses.' });
+//     return null;
+//   }
+//   return trip;
+// }
+
+// function validateExpensePayload(payload, trip) {
+//   const title = typeof payload?.title === 'string' ? payload.title.trim() : '';
+//   const category = typeof payload?.category === 'string' ? payload.category.trim() : 'Other';
+//   const amount = Number(payload?.amount);
+//   const paidById = typeof payload?.paidById === 'string' ? payload.paidById.trim() : '';
+//   const splitAmongIds = Array.isArray(payload?.splitAmongIds)
+//     ? [...new Set(payload.splitAmongIds.map((id) => String(id)))]
+//     : [];
+//   const date = typeof payload?.date === 'string' ? payload.date.trim() : '';
+
+//   if (!title || title.length > 160) return 'Enter an expense description up to 160 characters.';
+//   if (!category || category.length > 80) return 'Enter a valid expense category.';
+//   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000) {
+//     return 'Enter a whole-rupee amount greater than zero (up to ₹10,00,000).';
+//   }
+//   const memberIds = new Set(trip.members.map((member) => member.id));
+//   if (!paidById || !memberIds.has(paidById)) return 'Select a valid trip member who paid.';
+//   if (!splitAmongIds.length || splitAmongIds.some((id) => !memberIds.has(id))) {
+//     return 'Select at least one valid trip member to split this expense with.';
+//   }
+//   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Enter a valid expense date.';
+//   return '';
+// }
+
+// async function addTripExpense(req, res, next) {
+//   try {
+//     if (!ensureDbConnected(res)) return undefined;
+//     const trip = await findTripForExpense(req, res);
+//     if (!trip) return undefined;
+//     const validationError = validateExpensePayload(req.body, trip);
+//     if (validationError) return res.status(400).json({ message: validationError });
+
+//     const expense = {
+//       id: `exp-${crypto.randomUUID()}`,
+//       title: req.body.title.trim(),
+//       category: req.body.category.trim() || 'Other',
+//       amount: Number(req.body.amount),
+//       paidById: req.body.paidById.trim(),
+//       splitAmongIds: [...new Set(req.body.splitAmongIds.map((id) => String(id)))],
+//       date: typeof req.body.date === 'string' ? req.body.date.trim() : '',
+//     };
+//     trip.expenses.unshift(expense);
+//     await trip.save();
+//     return res.status(201).json({ trip: serializeTrip(trip, req.user._id), expense });
+//   } catch (error) {
+//     return next(error);
+//   }
+// }
+
+// async function updateTripExpense(req, res, next) {
+//   try {
+//     if (!ensureDbConnected(res)) return undefined;
+//     const trip = await findTripForExpense(req, res);
+//     if (!trip) return undefined;
+//     const expenseIndex = trip.expenses.findIndex((expense) => expense.id === req.params.expenseId);
+//     if (expenseIndex < 0) return res.status(404).json({ message: 'Expense not found.' });
+
+//     const existingExpense = trip.expenses[expenseIndex].toObject
+//       ? trip.expenses[expenseIndex].toObject()
+//       : trip.expenses[expenseIndex];
+//     const mergedPayload = { ...existingExpense, ...req.body };
+//     const validationError = validateExpensePayload(mergedPayload, trip);
+//     if (validationError) return res.status(400).json({ message: validationError });
+//     const existing = trip.expenses[expenseIndex];
+//     existing.title = mergedPayload.title.trim();
+//     existing.category = mergedPayload.category.trim() || 'Other';
+//     existing.amount = Number(mergedPayload.amount);
+//     existing.paidById = mergedPayload.paidById.trim();
+//     existing.splitAmongIds = [...new Set(mergedPayload.splitAmongIds.map((id) => String(id)))];
+//     existing.date = typeof mergedPayload.date === 'string' ? mergedPayload.date.trim() : '';
+//     await trip.save();
+//     return res.status(200).json({ trip: serializeTrip(trip, req.user._id), expense: existing });
+//   } catch (error) {
+//     return next(error);
+//   }
+// }
+
+// async function deleteTripExpense(req, res, next) {
+//   try {
+//     if (!ensureDbConnected(res)) return undefined;
+//     const trip = await findTripForExpense(req, res);
+//     if (!trip) return undefined;
+//     const expenseIndex = trip.expenses.findIndex((expense) => expense.id === req.params.expenseId);
+//     if (expenseIndex < 0) return res.status(404).json({ message: 'Expense not found.' });
+//     trip.expenses.splice(expenseIndex, 1);
+//     await trip.save();
+//     return res.status(200).json({ trip: serializeTrip(trip, req.user._id) });
+// >>>>>>> origin/wanderly-ui-redesign
+//   } catch (error) {
+//     return next(error);
+//   }
+// }
+function addDaysToIsoDate(isoDate, days) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+function getInclusiveTripDays(startDate, endDate) {
+  if (
+    !DATE_REGEX.test(startDate || '') ||
+    !DATE_REGEX.test(endDate || '')
+  ) {
+    return 1;
+  }
+
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+
+  const start = Date.UTC(sy, sm - 1, sd);
+  const end = Date.UTC(ey, em - 1, ed);
+
+  return Math.max(
+    1,
+    Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1
+  );
+}
+
+/**
+ * POST /api/v1/trips/:tripId/archive
+ * Manually marks a trip as Completed / Archived (organizer only).
+ */
+async function archiveTrip(req, res, next) {
+  try {
+    const { tripId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await Trip.findById(tripId);
+
+    if (!trip) {
+      return res.status(404).json({ message: 'Trip not found.' });
+    }
+
+    if (trip.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        message: 'Only the trip organizer can archive this trip.',
+      });
+    }
+
+    if (trip.status === 'Draft' && !isStuckFinalizedDraft(trip)) {
+      return res.status(409).json({
+        message: 'Draft trips cannot be archived. Launch or delete the draft instead.',
+      });
+    }
+
+    if (
+      trip.status === 'Completed' &&
+      trip.archivedManually &&
+      trip.completedAt
+    ) {
+      return res.status(200).json({
+        trip: serializeTrip(trip, req.user._id),
+        alreadyArchived: true,
+      });
+    }
+
+    trip.status = 'Completed';
+    trip.archivedManually = true;
+    trip.completedAt = trip.completedAt || new Date();
+    trip.draftExpiresAt = null;
+
+    await trip.save();
+
+    return res.status(200).json({
+      trip: serializeTrip(trip, req.user._id),
+      alreadyArchived: false,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/v1/trips/:tripId/duplicate
+ * Creates a brand-new Draft trip reusing destination,
+ * user preferences, and relevant itinerary.
+ * Never copies expenses, old members, or invitations.
+ */
+async function duplicateTrip(req, res, next) {
+  try {
+    const { tripId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(tripId)) {
+      return res.status(400).json({ message: 'Invalid trip ID.' });
+    }
+
+    if (!ensureDbConnected(res)) return undefined;
+
+    const source = await Trip.findById(tripId);
+
+    if (!source) {
+      return res.status(404).json({ message: 'Trip not found.' });
+    }
+
+    if (!isTripMember(source, req.user._id)) {
+      return res.status(403).json({
+        message: 'Only trip members can duplicate this trip.',
+      });
+    }
+
+    const originalDuration = getInclusiveTripDays(
+      source.startDate,
+      source.endDate
+    );
+
+    const rawStartDate =
+      typeof req.body?.startDate === 'string'
+        ? req.body.startDate.trim()
+        : '';
+
+    const rawEndDate =
+      typeof req.body?.endDate === 'string'
+        ? req.body.endDate.trim()
+        : '';
+
+    const startDate = rawStartDate || utcTodayIsoDate();
+
+    const endDate =
+      rawEndDate ||
+      addDaysToIsoDate(startDate, originalDuration - 1);
+
+    const dateError = validateTripDateRange(startDate, endDate);
+
+    if (dateError) {
+      return res.status(400).json({ message: dateError });
+    }
+
+    const rawName =
+      typeof req.body?.name === 'string'
+        ? req.body.name.replace(/\s+/g, ' ').trim()
+        : '';
+
+    const defaultName = `${source.name} (Copy)`.slice(
+      0,
+      MAX_TEXT_LENGTH
+    );
+
+    const name = rawName
+      ? rawName.slice(0, MAX_TEXT_LENGTH)
+      : defaultName;
+
+    const sourceMember = (source.members || []).find(
+      (member) =>
+        member.userId?.toString() === req.user._id.toString() ||
+        member.id === req.user._id.toString()
+    );
+
+    const userBudget =
+      Number.isInteger(sourceMember?.budget) &&
+      sourceMember.budget > 0
+        ? sourceMember.budget
+        : Number.isInteger(source.budgetPerPerson) &&
+            source.budgetPerPerson > 0
+          ? source.budgetPerPerson
+          : undefined;
+
+    const userVibe = sourceMember?.vibe || source.vibe || '';
+
+    const userInterests =
+      Array.isArray(sourceMember?.interests) &&
+      sourceMember.interests.length > 0
+        ? [...sourceMember.interests]
+        : Array.isArray(source.interests)
+          ? [...source.interests]
+          : [];
+
+    const userFood = Array.isArray(sourceMember?.foodPreferences)
+      ? [...sourceMember.foodPreferences]
+      : [];
+
+    const userStay = Array.isArray(
+      sourceMember?.accommodationPreferences
+    )
+      ? [...sourceMember.accommodationPreferences]
+      : [];
+
+    const userActivity = Array.isArray(
+      sourceMember?.activityPreferences
+    )
+      ? [...sourceMember.activityPreferences]
+      : [];
+
+    const hasPrefs = Boolean(
+      userBudget && userVibe && userInterests.length > 0
+    );
+
+    const organizerMember = {
+      id: req.user._id.toString(),
+      userId: req.user._id,
+      name: req.user.name,
+      email: req.user.email,
+      role: 'Organizer',
+      avatarColor: req.user.avatarColor || '#087E83',
+      budget: hasPrefs ? userBudget : undefined,
+      vibe: userVibe,
+      interests: userInterests,
+      foodPreferences: userFood,
+      accommodationPreferences: userStay,
+      activityPreferences: userActivity,
+      preferencesSubmitted: hasPrefs,
+      preferencesSubmittedAt: hasPrefs ? new Date() : null,
+    };
+
+    const newDuration = getInclusiveTripDays(startDate, endDate);
+
+    const copiedItinerary = (source.itinerary || [])
+      .slice(0, newDuration)
+      .map((day, index) => {
+        const plainDay =
+          typeof day.toObject === 'function'
+            ? day.toObject()
+            : { ...day };
+
+        return {
+          ...plainDay,
+          day: index + 1,
+          date: addDaysToIsoDate(startDate, index),
+        };
+      });
+
+    const newTrip = await Trip.create({
+      createdBy: req.user._id,
+      name,
+      description: source.description || '',
+      destination: source.destination,
+      startingLocation: source.startingLocation || '',
+      startDate,
+      endDate,
+      expectedMembers: Math.max(1, source.expectedMembers || 1),
+      invitedEmails: [],
+      status: 'Draft',
+      archivedManually: false,
+      completedAt: null,
+      duplicatedFrom: source._id,
+      draftExpiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+      generation: { status: 'idle' },
+      budgetPerPerson: userBudget,
+      vibe: userVibe || undefined,
+      interests: userInterests,
+      coverImage: source.coverImage || '',
+      centerCoords: Array.isArray(source.centerCoords)
+        ? [...source.centerCoords]
+        : [],
+      centerDestination: source.centerDestination || '',
+      members: [organizerMember],
+      itinerary: copiedItinerary,
+      itineraryMeta: {
+        status: 'Preliminary',
+        generatedAt: copiedItinerary.length > 0 ? new Date() : null,
+        preferenceMemberIds: hasPrefs
+          ? [req.user._id.toString()]
+          : [],
+        preferenceMemberNames: hasPrefs
+          ? [req.user.name]
+          : [],
+        preferenceMemberCount: hasPrefs ? 1 : 0,
+        groupSize: 1,
+        perPersonBudget: hasPrefs ? userBudget : 0,
+        totalBudget: hasPrefs ? userBudget : 0,
+        version: copiedItinerary.length > 0 ? 1 : 0,
+        modifiedAt: null,
+        needsRegeneration: false,
+        staleReason: '',
+        voteCount: 0,
+        approvedBy: [],
+      },
+      itineraryVersions: [],
+      notifications: [],
+      votingPlaces: [],
+      expenses: [],
+      packingList: [],
+    });
+
+    return res.status(201).json({
+      trip: serializeTrip(newTrip, req.user._id),
+      sourceTripId: source._id.toString(),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+// ==========================================
+// TRIP EXPENSE MANAGEMENT
+// ==========================================
+
+async function findTripForExpense(req, res) {
+  if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
+    res.status(400).json({ message: 'Invalid trip ID.' });
+    return null;
+  }
+
+  const trip = await Trip.findById(req.params.tripId);
+
+  if (!trip) {
+    res.status(404).json({ message: 'Trip not found.' });
+    return null;
+  }
+
+  const currentUserId = req.user._id.toString();
+
+  const isMember = trip.members.some(
+    (member) =>
+      member.userId?.toString() === currentUserId ||
+      member.id === currentUserId
+  );
+
+  if (!isMember) {
+    res.status(403).json({
+      message: 'Only trip members can manage expenses.',
+    });
+    return null;
+  }
+
+  return trip;
+}
+
+function validateExpensePayload(payload, trip) {
+  const title =
+    typeof payload?.title === 'string'
+      ? payload.title.trim()
+      : '';
+
+  const category =
+    typeof payload?.category === 'string'
+      ? payload.category.trim()
+      : 'Other';
+
+  const amount = Number(payload?.amount);
+
+  const paidById =
+    typeof payload?.paidById === 'string'
+      ? payload.paidById.trim()
+      : '';
+
+  const splitAmongIds = Array.isArray(payload?.splitAmongIds)
+    ? [...new Set(payload.splitAmongIds.map((id) => String(id)))]
+    : [];
+
+  const date =
+    typeof payload?.date === 'string'
+      ? payload.date.trim()
+      : '';
+
+  if (!title || title.length > 160) {
+    return 'Enter an expense description up to 160 characters.';
+  }
+
+  if (!category || category.length > 80) {
+    return 'Enter a valid expense category.';
+  }
+
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    amount > 1000000
+  ) {
+    return 'Enter a whole-rupee amount greater than zero (up to ₹10,00,000).';
+  }
+
+  const memberIds = new Set(
+    trip.members.map((member) => member.id)
+  );
+
+  if (!paidById || !memberIds.has(paidById)) {
+    return 'Select a valid trip member who paid.';
+  }
+
+  if (
+    !splitAmongIds.length ||
+    splitAmongIds.some((id) => !memberIds.has(id))
+  ) {
+    return 'Select at least one valid trip member to split this expense with.';
+  }
+
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return 'Enter a valid expense date.';
+  }
+
+  return '';
+}
+
+// Add expense
+async function addTripExpense(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await findTripForExpense(req, res);
+
+    if (!trip) return undefined;
+
+    const validationError = validateExpensePayload(
+      req.body,
+      trip
+    );
+
+    if (validationError) {
+      return res.status(400).json({
+        message: validationError,
+      });
+    }
+
+    const expense = {
+      id: `exp-${crypto.randomUUID()}`,
+      title: req.body.title.trim(),
+      category: req.body.category.trim() || 'Other',
+      amount: Number(req.body.amount),
+      paidById: req.body.paidById.trim(),
+      splitAmongIds: [
+        ...new Set(
+          req.body.splitAmongIds.map((id) => String(id))
+        ),
+      ],
+      date:
+        typeof req.body.date === 'string'
+          ? req.body.date.trim()
+          : '',
+    };
+
+    trip.expenses.unshift(expense);
+
+    await trip.save();
+
+    return res.status(201).json({
+      trip: serializeTrip(trip, req.user._id),
+      expense,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+// Update expense
+async function updateTripExpense(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await findTripForExpense(req, res);
+
+    if (!trip) return undefined;
+
+    const expenseIndex = trip.expenses.findIndex(
+      (expense) => expense.id === req.params.expenseId
+    );
+
+    if (expenseIndex < 0) {
+      return res.status(404).json({
+        message: 'Expense not found.',
+      });
+    }
+
+    const existingExpense = trip.expenses[expenseIndex].toObject
+      ? trip.expenses[expenseIndex].toObject()
+      : trip.expenses[expenseIndex];
+
+    const mergedPayload = {
+      ...existingExpense,
+      ...req.body,
+    };
+
+    const validationError = validateExpensePayload(
+      mergedPayload,
+      trip
+    );
+
+    if (validationError) {
+      return res.status(400).json({
+        message: validationError,
+      });
+    }
+
+    const existing = trip.expenses[expenseIndex];
+
+    existing.title = mergedPayload.title.trim();
+    existing.category = mergedPayload.category.trim() || 'Other';
+    existing.amount = Number(mergedPayload.amount);
+    existing.paidById = mergedPayload.paidById.trim();
+
+    existing.splitAmongIds = [
+      ...new Set(
+        mergedPayload.splitAmongIds.map((id) => String(id))
+      ),
+    ];
+
+    existing.date =
+      typeof mergedPayload.date === 'string'
+        ? mergedPayload.date.trim()
+        : '';
+
+    await trip.save();
+
+    return res.status(200).json({
+      trip: serializeTrip(trip, req.user._id),
+      expense: existing,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+// Delete expense
+async function deleteTripExpense(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+
+    const trip = await findTripForExpense(req, res);
+
+    if (!trip) return undefined;
+
+    const expenseIndex = trip.expenses.findIndex(
+      (expense) => expense.id === req.params.expenseId
+    );
+
+    if (expenseIndex < 0) {
+      return res.status(404).json({
+        message: 'Expense not found.',
+      });
+    }
+
+    trip.expenses.splice(expenseIndex, 1);
+
+    await trip.save();
+
+    return res.status(200).json({
+      trip: serializeTrip(trip, req.user._id),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   createTrip,
   createTripDraft,
   updateTripDraft,
   updateTripDetails,
   finalizeTripDraft,
+  retryTripGeneration,
   deleteTripDraft,
+  deleteTrip,
   getTrips,
   getTripById,
   getTripPreferences,
   saveTripPreferences,
   markTripNotificationsRead,
+
+  // Archive and duplicate
+  archiveTrip,
+  duplicateTrip,
+
+  // Expense management
+  addTripExpense,
+  updateTripExpense,
+  deleteTripExpense,
+
   serializeTrip,
   watchClientDisconnect,
-  _testOnly: { utcTodayIsoDate, validateTripDateRange, dateBasedTripStatus, syncTripDateStatus },
+
+  _testOnly: {
+    utcTodayIsoDate,
+    validateTripDateRange,
+    dateBasedTripStatus,
+    syncTripDateStatus,
+    isStuckFinalizedDraft,
+    isTripCompleted,
+    waitForGenerationJobs,
+    runGenerationJob,
+  },
 };

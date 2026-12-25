@@ -1,3 +1,10 @@
+const { parseOpeningHours } = require('../utils/openingHours');
+const {
+  resolveIndianStateRegion,
+  buildCuratedStateResearch,
+} = require('../data/indiaDestinations');
+const { enrichPlacesCollection } = require('./placeEnrichmentService');
+
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const researchCache = new Map();
 const researchInFlight = new Map();
@@ -21,7 +28,8 @@ const FOOD_AMENITY_TAGS = new Set(['restaurant', 'cafe', 'fast_food', 'food_cour
 const ATTRACTION_TAGS = new Set([
   'attraction', 'museum', 'artwork', 'zoo', 'theme_park', 'viewpoint', 'gallery',
   'monument', 'memorial', 'castle', 'archaeological_site', 'fort', 'ruins', 'palace',
-  'park', 'garden', 'nature_reserve', 'beach', 'peak', 'waterfall',
+  'park', 'garden', 'nature_reserve', 'beach', 'peak', 'waterfall', 'valley', 'cliff',
+  'spring', 'cave_entrance', 'heritage',
 ]);
 const NOMINATIM_ATTRACTION_TYPES = new Set([...ATTRACTION_TAGS, 'national_park']);
 
@@ -168,7 +176,7 @@ async function fetchJson(url, options = {}, timeoutMs = 15000) {
   }
 }
 
-async function geocode(query, required = false) {
+async function geocode(query, required = false, timeoutMs = 15000) {
   const cleanQuery = String(query || '').trim();
   if (!cleanQuery) return null;
   const key = `geocode:${cleanQuery.toLocaleLowerCase()}`;
@@ -190,7 +198,7 @@ async function geocode(query, required = false) {
           'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (itinerary planning; configure OSM_USER_AGENT)',
           Accept: 'application/json',
         },
-      }));
+      }, timeoutMs));
       const result = response?.[0];
       if (!result || !isValidCoordinates(result.lat, result.lon)) return null;
       return cache(key, {
@@ -200,6 +208,7 @@ async function geocode(query, required = false) {
         countryCode: normalizeCountryCode(result.address?.country_code),
         countryName: String(result.address?.country || '').trim(),
         boundingBox: Array.isArray(result.boundingbox) ? result.boundingbox.map(Number) : [],
+        sourceId: result.osm_type && result.osm_id ? `${result.osm_type}/${result.osm_id}` : '',
         sourceUrl: result.osm_type && result.osm_id
           ? `https://www.openstreetmap.org/${result.osm_type}/${result.osm_id}`
           : 'https://www.openstreetmap.org/',
@@ -241,22 +250,36 @@ function poiFromElement(element) {
   const leisure = (tags.leisure || '').toLowerCase();
   const historic = (tags.historic || '').toLowerCase();
   const natural = (tags.natural || '').toLowerCase();
+  const waterway = (tags.waterway || '').toLowerCase();
   const isAttraction = ATTRACTION_TAGS.has(tourism) || ATTRACTION_TAGS.has(leisure) ||
-    ATTRACTION_TAGS.has(historic) || ATTRACTION_TAGS.has(natural);
+    ATTRACTION_TAGS.has(historic) || ATTRACTION_TAGS.has(natural) || waterway === 'waterfall';
   if (!isFood && !isAttraction) return null;
 
   const id = `${element.type}/${element.id}`;
   const countryTag = tags['addr:country'] || tags['is_in:country'] || '';
-  const location = [tags['addr:suburb'], tags['addr:neighbourhood'], tags['addr:city']]
-    .filter(Boolean).slice(0, 2).join(', ');
-  const tagValue = isFood ? amenity : (tourism || historic || leisure || natural || 'attraction');
+  const location = [
+    tags['addr:street'] ? [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ') : '',
+    tags['addr:suburb'] || tags['addr:neighbourhood'],
+    tags['addr:city'] || tags['addr:town'] || tags['addr:village'],
+  ].filter(Boolean).slice(0, 3).join(', ');
+  const fullAddress = String(tags['addr:full'] || location || '').trim();
+  const tagValue = isFood ? amenity : (tourism || historic || leisure || natural || waterway || 'attraction');
   const sourceUrl = `https://www.openstreetmap.org/${element.type}/${element.id}`;
+  const parsedHours = parseOpeningHours(tags.opening_hours);
+  const dietary = [
+    tags['diet:vegetarian'] === 'yes' || tags['diet:vegetarian'] === 'only' ? 'vegetarian' : '',
+    tags['diet:vegan'] === 'yes' || tags['diet:vegan'] === 'only' ? 'vegan' : '',
+    tags['diet:halal'] === 'yes' ? 'halal' : '',
+    tags['diet:gluten_free'] === 'yes' ? 'gluten-free' : '',
+  ].filter(Boolean);
+
   return {
     id,
     name: String(name).trim().slice(0, 160),
     kind: isFood ? 'food' : 'attraction',
     category: tagValue.replaceAll('_', ' '),
     location,
+    address: fullAddress,
     lat,
     lon,
     countryCode: normalizeCountryCode(
@@ -265,6 +288,17 @@ function poiFromElement(element) {
     countryName: normalizeCountryCode(countryTag) ? '' : String(countryTag).trim(),
     sourceUrl,
     description: typeof tags.description === 'string' ? tags.description.slice(0, 300) : '',
+    openingHours: parsedHours.label,
+    openingHoursRaw: parsedHours.raw,
+    openingHoursVerified: parsedHours.verified,
+    operatingDays: parsedHours.operatingDays,
+    feeTag: typeof tags.fee === 'string' ? tags.fee.trim().toLowerCase() : '',
+    chargeTag: typeof tags.charge === 'string' ? tags.charge.trim() : '',
+    cuisine: typeof tags.cuisine === 'string' ? tags.cuisine.replace(/;/g, ', ').trim() : '',
+    dietary,
+    wikipediaTag: typeof tags.wikipedia === 'string' ? tags.wikipedia.trim() : '',
+    wikidataTag: typeof tags.wikidata === 'string' ? tags.wikidata.trim() : '',
+    commonsTag: typeof tags.wikimedia_commons === 'string' ? tags.wikimedia_commons.trim() : '',
   };
 }
 
@@ -311,9 +345,10 @@ function overpassQuery(destinationPoint, radiusMeters, useCountryBoundary) {
   const countryFilter = useCountryBoundary ? '(area.destinationCountry)' : '';
   const attractions = [
     `[tourism~"attraction|museum|artwork|zoo|theme_park|viewpoint|gallery"][name]`,
-    `[historic~"monument|memorial|castle|archaeological_site|fort|ruins|palace"][name]`,
+    `[historic~"monument|memorial|castle|archaeological_site|fort|ruins|palace|heritage"][name]`,
     `[leisure~"park|garden|nature_reserve"][name]`,
-    `[natural~"beach|peak|waterfall"][name]`,
+    `[natural~"beach|peak|waterfall|valley|cliff|spring"][name]`,
+    `[waterway="waterfall"][name]`,
   ];
   const attractionQueries = attractions.map((filter) =>
     `nw(around:${radiusMeters},${location})${countryFilter}${filter};`
@@ -369,12 +404,24 @@ function poiFromNominatim(result) {
     kind: isFood ? 'food' : 'attraction',
     category: (type || category || 'attraction').replaceAll('_', ' '),
     location,
+    address: location,
     lat: Number(result.lat),
     lon: Number(result.lon),
     countryCode: normalizeCountryCode(address.country_code),
     countryName: String(address.country || '').trim(),
     sourceUrl: `https://www.openstreetmap.org/${result.osm_type}/${result.osm_id}`,
     description: '',
+    openingHours: 'Hours not verified',
+    openingHoursRaw: '',
+    openingHoursVerified: false,
+    operatingDays: '',
+    feeTag: '',
+    chargeTag: '',
+    cuisine: '',
+    dietary: [],
+    wikipediaTag: '',
+    wikidataTag: '',
+    commonsTag: '',
   };
 }
 
@@ -475,7 +522,7 @@ async function getPlacesFromNominatim(destinationPoint, radiusMeters) {
 
 async function getPlaces(destinationPoint) {
   const configuredRadius = Number(process.env.OSM_SEARCH_RADIUS_METERS);
-  const radius = Math.min(30000, Math.max(12000, Number.isFinite(configuredRadius) && configuredRadius > 0 ? configuredRadius : 18000));
+  const radius = Math.min(35000, Math.max(12000, Number.isFinite(configuredRadius) && configuredRadius > 0 ? configuredRadius : 25000));
   const key = `pois:v2:${destinationPoint.lat.toFixed(4)}:${destinationPoint.lon.toFixed(4)}:${destinationPoint.countryCode || 'unknown'}:${radius}`;
   const hit = cached(key);
   if (hit) return hit;
@@ -628,6 +675,10 @@ async function getPlaces(destinationPoint) {
 }
 
 async function geocodeDestination(destination) {
+  const region = resolveIndianStateRegion(destination);
+  if (region) {
+    return buildCuratedStateResearch(region).destinationPoint;
+  }
   const point = await geocode(destination, true);
   if (!isValidCoordinates(point?.lat, point?.lon)) {
     throw new ResearchError('OpenStreetMap could not verify the destination coordinates. Check the destination and try again.', 422);
@@ -644,6 +695,22 @@ async function geocodeLocation(location) {
 }
 
 async function fetchDestinationResearch(destination, startingLocation, knownDestinationPoint = null) {
+  const region = resolveIndianStateRegion(destination);
+  if (region) {
+    const curated = buildCuratedStateResearch(region);
+    const originPoint = startingLocation ? await geocode(startingLocation) : null;
+    const enrichedAttractions = await enrichPlacesCollection(curated.attractions, {
+      maxItems: 14,
+      regionName: region.regionName,
+    });
+    console.info(`[Itinerary research] State-wide curated destinations for ${region.regionName} (${region.regionType}): attractions=${enrichedAttractions.length} food=${curated.food.length} cities=${new Set(enrichedAttractions.map((p) => p.city)).size}`);
+    return {
+      ...curated,
+      destinationPoint: knownDestinationPoint?.isStateRegion ? knownDestinationPoint : curated.destinationPoint,
+      originPoint,
+      attractions: enrichedAttractions,
+    };
+  }
   const destinationPoint = knownDestinationPoint || await geocodeDestination(destination);
   const originPoint = startingLocation ? await geocode(startingLocation) : null;
   const places = await getPlaces(destinationPoint);
@@ -736,11 +803,59 @@ async function estimateTravelTimes(places) {
   return times;
 }
 
+async function verifyActivityLocation({ title = '', location = '', destination = '', centerCoords = [] } = {}) {
+  const cleanLocation = String(location || '').trim();
+  const cleanTitle = String(title || '').trim();
+  const cleanDestination = String(destination || '').trim();
+  if (!cleanLocation && !cleanTitle) return null;
+
+  let destinationPoint = cleanDestination ? await geocode(cleanDestination, false, 5000) : null;
+  if (!destinationPoint && Array.isArray(centerCoords) && centerCoords.length === 2 && isValidCoordinates(centerCoords[0], centerCoords[1])) {
+    destinationPoint = {
+      lat: Number(centerCoords[0]),
+      lon: Number(centerCoords[1]),
+      countryCode: '',
+      countryName: '',
+    };
+  }
+  if (!destinationPoint || !isValidCoordinates(destinationPoint.lat, destinationPoint.lon)) {
+    return null;
+  }
+
+  const isStateDestination = Boolean(resolveIndianStateRegion(cleanDestination));
+  const radiusMeters = isStateDestination ? 700000 : 35000;
+  const queries = [];
+  if (cleanLocation && cleanDestination && !cleanLocation.toLocaleLowerCase().includes(cleanDestination.toLocaleLowerCase())) {
+    queries.push(`${cleanLocation}, ${cleanDestination}`);
+  }
+  if (cleanLocation) {
+    queries.push(cleanLocation);
+  }
+  if (cleanTitle && cleanTitle.toLocaleLowerCase() !== cleanLocation.toLocaleLowerCase()) {
+    queries.push(cleanDestination ? `${cleanTitle}, ${cleanDestination}` : cleanTitle);
+  }
+
+  for (const query of [...new Set(queries)]) {
+    const point = await geocode(query, false, 5000);
+    if (!point || !isValidCoordinates(point.lat, point.lon)) continue;
+    const validation = validateCandidate(point, destinationPoint, radiusMeters, false);
+    if (validation.ok) {
+      return {
+        coords: [point.lat, point.lon],
+        sourceId: point.sourceId || '',
+        sourceUrl: point.sourceUrl || '',
+      };
+    }
+  }
+  return null;
+}
+
 module.exports = {
   ResearchError,
   fetchDestinationResearch,
   geocodeDestination,
   geocodeLocation,
+  verifyActivityLocation,
   estimateDrivingRoute,
   estimateTravelRoutes,
   estimateTravelTimes,

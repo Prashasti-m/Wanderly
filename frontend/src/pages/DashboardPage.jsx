@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Plus,
@@ -19,6 +19,7 @@ import BudgetCard from '../components/BudgetCard';
 import EmptyState from '../components/EmptyState';
 import Button from '../components/Button';
 import SmartImage from '../components/SmartImage';
+import DuplicateTripModal from '../features/trips/DuplicateTripModal';
 import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
@@ -27,20 +28,56 @@ import { getGroupPreferences } from '../utils/preferences';
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { trips, tripsLoading, tripsError, invitations, activities, acceptInvitation, declineInvitation } =
-    useTrips();
+
+  const {
+    trips,
+    tripsLoading,
+    tripsError,
+    invitations,
+    invitationsLoading,
+    invitationsError,
+    refreshInvitations,
+    activities,
+    acceptInvitation,
+    declineInvitation,
+    duplicateTrip,
+  } = useTrips();
+
   const { showToast } = useToast();
   const navigate = useNavigate();
+
   const [searchQuery, setSearchQuery] = useState('');
+  const [workingInviteId, setWorkingInviteId] = useState('');
+  const [duplicateTarget, setDuplicateTarget] = useState(null);
+
+  const handleDuplicateConfirm = async (payload) => {
+    if (!duplicateTarget) return;
+
+    const newTrip = await duplicateTrip(duplicateTarget.id, payload);
+
+    setDuplicateTarget(null);
+    showToast(`Created Draft trip "${newTrip.name}"!`);
+    navigate(`/trips/new?draft=${newTrip.id}`);
+  };
+
+  useEffect(() => {
+    refreshInvitations();
+  }, [refreshInvitations]);
 
   const filteredTrips = useMemo(() => {
     if (!searchQuery.trim()) return trips;
+
     const q = searchQuery.toLowerCase();
+
     return trips.filter(
       (t) =>
         t.name.toLowerCase().includes(q) ||
         t.destination.toLowerCase().includes(q) ||
-        t.members?.some((member) => member.preferencesSubmitted && member.vibe?.toLowerCase().includes(q))
+        t.members?.some(
+          (member) =>
+            member.preferencesSubmitted &&
+            member.vibe?.toLowerCase().includes(q)
+        )
     );
   }, [trips, searchQuery]);
 
@@ -55,26 +92,177 @@ export default function DashboardPage() {
   );
 
   const totalPlannedBudget = useMemo(
-    () => upcomingTrips.reduce((sum, trip) => sum + getGroupPreferences(trip).totalGroupBudget, 0),
+    () =>
+      upcomingTrips.reduce(
+        (sum, trip) =>
+          sum + getGroupPreferences(trip).totalGroupBudget,
+        0
+      ),
     [upcomingTrips]
   );
 
   const handleAcceptInvite = async (invite) => {
+    setWorkingInviteId(invite.id);
+
     try {
-      const newTrip = await acceptInvitation(invite.id);
-      showToast(`Joined "${invite.tripName}"!`);
-      if (newTrip) {
-        navigate(`/trips/${newTrip.id}`);
+      const result = await acceptInvitation(invite.id);
+
+      showToast(
+        result.alreadyAccepted
+          ? `You already joined "${invite.tripName}".`
+          : `Joined "${invite.tripName}"!`
+      );
+
+      if (result?.tripId) {
+        navigate(
+          result.preferencesSubmitted
+            ? `/trips/${result.tripId}`
+            : `/trips/${result.tripId}/preferences`
+        );
       }
     } catch (error) {
-      showToast(error.message || 'Unable to accept invitation.', 'error');
+      showToast(
+        error.message || 'Unable to accept invitation.',
+        'error'
+      );
+    } finally {
+      setWorkingInviteId('');
     }
   };
 
-  const handleDeclineInvite = (invite) => {
-    declineInvitation(invite.id);
-    showToast(`Declined invitation to ${invite.tripName}`, 'info');
+  const handleDeclineInvite = async (invite) => {
+    setWorkingInviteId(invite.id);
+
+    try {
+      await declineInvitation(invite.id);
+
+      showToast(
+        `Declined invitation to ${invite.tripName}`,
+        'info'
+      );
+    } catch (error) {
+      showToast(
+        error.message || 'Unable to decline invitation.',
+        'error'
+      );
+    } finally {
+      setWorkingInviteId('');
+    }
   };
+
+  const invitationsSection = (
+    <section>
+      <div className="mb-4 flex items-center justify-between">
+        <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
+          <Mail className="h-4.5 w-4.5 text-[#F08E35]" />
+          Trip Invitations ({invitations.length})
+        </h4>
+      </div>
+
+      {invitationsError && (
+        <div
+          role="alert"
+          className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700"
+        >
+          {invitationsError}
+        </div>
+      )}
+
+      {invitationsLoading && invitations.length === 0 ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white/70 px-5 py-3.5 text-sm text-slate-500">
+          <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[#F08E35] border-t-transparent" />
+          <span>Checking for invitations...</span>
+        </div>
+      ) : invitations.length === 0 ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white/70 px-5 py-4 text-sm text-slate-500">
+          <Mail className="h-4.5 w-4.5 shrink-0 text-slate-400" />
+          <span>
+            All caught up — new trip invitations from friends will appear here.
+          </span>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {invitations.map((invite) => {
+            const isWorking = workingInviteId === invite.id;
+
+            return (
+              <div
+                key={invite.id}
+                className="flex flex-col overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-soft"
+              >
+                <div className="relative h-32 overflow-hidden">
+                  <SmartImage
+                    src={invite.coverImage}
+                    alt={invite.destination}
+                    className="h-full w-full object-cover"
+                  />
+
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/80 to-transparent" />
+
+                  <div className="absolute bottom-3 left-4 right-4 text-white">
+                    <span className="text-[11px] font-semibold text-[#FFAA5C]">
+                      Invited by {invite.invitedBy}
+                    </span>
+
+                    <h5 className="font-display text-base font-bold leading-snug">
+                      {invite.tripName}
+                    </h5>
+                  </div>
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between p-4">
+                  <div className="space-y-1.5 text-xs text-slate-600">
+                    <p className="font-semibold text-[#172B4D]">
+                      {invite.destination}
+                    </p>
+
+                    <p>
+                      {formatDateRange(
+                        invite.startDate,
+                        invite.endDate
+                      )}
+                    </p>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3.5 w-3.5 text-[#087E83]" />
+                        {invite.membersCount} travelers
+                      </span>
+
+                      <span className="font-semibold text-[#087E83]">
+                        Preferences after joining
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isWorking}
+                      iconLeft={<X className="h-3.5 w-3.5" />}
+                      onClick={() => handleDeclineInvite(invite)}
+                    >
+                      Decline
+                    </Button>
+
+                    <Button
+                      size="sm"
+                      disabled={isWorking}
+                      iconLeft={<Check className="h-3.5 w-3.5" />}
+                      onClick={() => handleAcceptInvite(invite)}
+                    >
+                      {isWorking ? 'Joining...' : 'Accept'}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <AppLayout
@@ -82,22 +270,26 @@ export default function DashboardPage() {
       subtitle="Manage upcoming group adventures, invitations, and shared budgets."
     >
       <div className="space-y-8">
+
         {/* Welcome Hero Banner */}
-        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#172B4D] via-[#1B3A5C] to-[#087E83] p-6 sm:p-8 text-white shadow-card">
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#123B63] via-[#397FC5] to-[#78B8ED] p-6 sm:p-8 text-white shadow-card">
           <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-[#FFAA5C] backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
                 <Compass className="h-3.5 w-3.5" />
                 Welcome back{user?.name ? `, ${user.name}` : ''}!
               </span>
+
               <h2 className="mt-3 font-display text-2xl font-extrabold sm:text-3xl">
                 Ready to plan your next group journey?
               </h2>
+
               <p className="mt-1.5 max-w-xl text-sm text-white/80">
                 Coordinate friends, align budgets, vote on activities, and split expenses seamlessly
                 in one workspace.
               </p>
             </div>
+
             <Link to="/trips/new" className="shrink-0">
               <Button
                 variant="accent"
@@ -120,6 +312,7 @@ export default function DashboardPage() {
             icon={Compass}
             tone="teal"
           />
+
           <BudgetCard
             label="Pending Invites"
             value={invitations.length}
@@ -127,6 +320,7 @@ export default function DashboardPage() {
             icon={Mail}
             tone="amber"
           />
+
           <BudgetCard
             label="Combined Group Budgets"
             value={formatCurrency(totalPlannedBudget)}
@@ -134,6 +328,7 @@ export default function DashboardPage() {
             icon={Wallet}
             tone="sky"
           />
+
           <BudgetCard
             label="Completed Journeys"
             value={previousTrips.length}
@@ -145,15 +340,19 @@ export default function DashboardPage() {
 
         {/* Search bar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="font-display text-xl font-bold text-[#172B4D]">Your Trips</h3>
+          <h3 className="font-display text-xl font-bold text-[#172B45]">
+            Your Trips
+          </h3>
+
           <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter trips by destination..."
-              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-9 pr-4 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-2xl border border-[#DCE7F2] bg-white py-2.5 pl-9 pr-4 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
         </div>
@@ -161,11 +360,15 @@ export default function DashboardPage() {
         {/* Main Content Grid */}
         <div className="grid gap-8 xl:grid-cols-12">
           <div className="xl:col-span-8 space-y-8">
+
+            {/* Invitations at the top when available */}
+            {invitations.length > 0 && invitationsSection}
+
             {/* Upcoming Trips */}
             <section>
               <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
-                  <Calendar className="h-4.5 w-4.5 text-[#087E83]" />
+                <h4 className="font-display text-base font-bold text-[#172B45] flex items-center gap-2">
+                  <Calendar className="h-4.5 w-4.5 text-[#397FC5]" />
                   Active & Upcoming Trips ({upcomingTrips.length})
                 </h4>
               </div>
@@ -182,8 +385,11 @@ export default function DashboardPage() {
               {tripsLoading && trips.length === 0 ? (
                 <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-14 shadow-soft">
                   <div className="flex flex-col items-center gap-3">
-                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
-                    <p className="text-xs font-medium text-slate-500">Loading your trips...</p>
+                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
+
+                    <p className="text-xs font-medium text-slate-500">
+                      Loading your trips...
+                    </p>
                   </div>
                 </div>
               ) : upcomingTrips.length === 0 ? (
@@ -203,101 +409,36 @@ export default function DashboardPage() {
               )}
             </section>
 
-            {/* Invitations */}
-            <section>
-              <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
-                  <Mail className="h-4.5 w-4.5 text-[#F08E35]" />
-                  Trip Invitations ({invitations.length})
-                </h4>
-              </div>
-
-              {invitations.length === 0 ? (
-                <EmptyState
-                  icon={Mail}
-                  title="All caught up on invitations"
-                  description="When friends invite you to collaborate on a trip, their invites will appear here."
-                />
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {invitations.map((invite) => (
-                    <div
-                      key={invite.id}
-                      className="flex flex-col overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-soft"
-                    >
-                      <div className="relative h-32 overflow-hidden">
-                        <SmartImage
-                          src={invite.coverImage}
-                          alt={invite.destination}
-                          className="h-full w-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/80 to-transparent" />
-                        <div className="absolute bottom-3 left-4 right-4 text-white">
-                          <span className="text-[11px] font-semibold text-[#FFAA5C]">
-                            Invited by {invite.invitedBy}
-                          </span>
-                          <h5 className="font-display text-base font-bold leading-snug">
-                            {invite.tripName}
-                          </h5>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-1 flex-col justify-between p-4">
-                        <div className="space-y-1.5 text-xs text-slate-600">
-                          <p className="font-semibold text-[#172B4D]">{invite.destination}</p>
-                          <p>{formatDateRange(invite.startDate, invite.endDate)}</p>
-                          <div className="flex items-center justify-between pt-1">
-                            <span className="inline-flex items-center gap-1">
-                              <Users className="h-3.5 w-3.5 text-[#087E83]" />
-                              {invite.membersCount} travelers
-                            </span>
-                            <span className="font-semibold text-[#087E83]">Individual preferences collected after joining</span>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            iconLeft={<X className="h-3.5 w-3.5" />}
-                            onClick={() => handleDeclineInvite(invite)}
-                          >
-                            Decline
-                          </Button>
-                          <Button
-                            size="sm"
-                            iconLeft={<Check className="h-3.5 w-3.5" />}
-                            onClick={() => handleAcceptInvite(invite)}
-                          >
-                            Accept
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            {/* Invitations when there are no pending invitations */}
+            {invitations.length === 0 && invitationsSection}
 
             {/* Previous Trips */}
             <section>
               <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
+                <h4 className="font-display text-base font-bold text-[#172B45] flex items-center gap-2">
                   <History className="h-4.5 w-4.5 text-slate-500" />
                   Previous Trips ({previousTrips.length})
                 </h4>
               </div>
 
               {previousTrips.length === 0 ? (
-                <EmptyState
-                  icon={History}
-                  title="No past trips archived"
-                  description="Completed trips and settled expense logs will live here after your adventures."
-                />
+                <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white/70 px-5 py-4 text-sm text-slate-500">
+                  <History className="h-4.5 w-4.5 shrink-0 text-slate-400" />
+
+                  <span>
+                    No completed trips yet. Archived trips and past journeys will appear here.
+                  </span>
+                </div>
               ) : (
                 <div className="grid gap-5 sm:grid-cols-2">
                   {previousTrips.map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
+                    <TripCard
+                      key={trip.id}
+                      trip={trip}
+                      onDuplicate={(selected) =>
+                        setDuplicateTarget(selected)
+                      }
+                    />
                   ))}
                 </div>
               )}
@@ -307,9 +448,10 @@ export default function DashboardPage() {
           {/* Right Column: Recent Activity */}
           <aside className="xl:col-span-4 space-y-4">
             <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-soft">
-              <h4 className="font-display text-base font-bold text-[#172B4D]">
+              <h4 className="font-display text-base font-bold text-[#172B45]">
                 Recent Group Activity
               </h4>
+
               <p className="mt-0.5 text-xs text-slate-500">
                 Latest votes, expenses, and invites across your trips.
               </p>
@@ -321,7 +463,10 @@ export default function DashboardPage() {
                   </p>
                 ) : (
                   activities.map((activity) => (
-                    <ActivityCard key={activity.id} activity={activity} />
+                    <ActivityCard
+                      key={activity.id}
+                      activity={activity}
+                    />
                   ))
                 )}
               </div>
@@ -329,6 +474,14 @@ export default function DashboardPage() {
           </aside>
         </div>
       </div>
+
+      {/* Duplicate Trip Modal */}
+      <DuplicateTripModal
+        isOpen={Boolean(duplicateTarget)}
+        onClose={() => setDuplicateTarget(null)}
+        trip={duplicateTarget}
+        onConfirm={handleDuplicateConfirm}
+      />
     </AppLayout>
   );
 }

@@ -466,3 +466,124 @@ test('packingController enforces membership, prevents duplicates, and handles co
     Trip.findOneAndUpdate = originalFindOneAndUpdate;
   }
 });
+
+test('weatherService shifts cross-year historical ranges without inverting start and end dates', async () => {
+  weatherInternals.resetCache();
+  const originalFetch = global.fetch;
+  const requestedRanges = [];
+
+  global.fetch = async (url) => {
+    const parsed = new URL(String(url));
+    assert.match(parsed.hostname, /archive-api\.open-meteo\.com/);
+    const start = parsed.searchParams.get('start_date');
+    const end = parsed.searchParams.get('end_date');
+    assert.ok(start <= end, `Expected start_date (${start}) <= end_date (${end})`);
+    requestedRanges.push([start, end]);
+    const startYear = Number(start.slice(0, 4));
+    const endYear = Number(end.slice(0, 4));
+    return jsonResponse({
+      daily: {
+        time: [
+          `${startYear}-12-29`,
+          `${startYear}-12-30`,
+          `${startYear}-12-31`,
+          `${endYear}-01-01`,
+          `${endYear}-01-02`,
+          `${endYear}-01-03`,
+        ],
+        temperature_2m_min: [18, 19, 18, 17, 18, 19],
+        temperature_2m_max: [30, 31, 30, 29, 30, 31],
+        precipitation_sum: [0, 0, 0, 0, 0, 0],
+        wind_speed_10m_max: [12, 13, 12, 11, 12, 13],
+      },
+    });
+  };
+
+  try {
+    const result = await getTripWeather({
+      destination: 'Goa',
+      startDate: '2027-12-29',
+      endDate: '2028-01-03',
+      knownCoords: [15.2993, 74.124],
+      todayIso: '2026-12-21',
+    });
+
+    assert.equal(requestedRanges.length, 3);
+    assert.deepEqual(requestedRanges, [
+      ['2025-12-29', '2026-01-03'],
+      ['2024-12-29', '2025-01-03'],
+      ['2023-12-29', '2024-01-03'],
+    ]);
+    assert.equal(result.weatherMeta.source, 'historical_seasonal_average');
+    assert.equal(result.weatherMeta.historicalYearsSampled, 3);
+    assert.equal(result.daily.length, 6);
+    assert.equal(result.daily[0].date, '2027-12-29');
+    assert.equal(result.daily[5].date, '2028-01-03');
+  } finally {
+    global.fetch = originalFetch;
+    weatherInternals.resetCache();
+  }
+});
+
+test('weatherService retries transient 429 responses and falls back to Open-Meteo geocoding when Nominatim fails', async () => {
+  weatherInternals.resetCache();
+  const originalFetch = global.fetch;
+  const prevInterval = process.env.OSM_NOMINATIM_MIN_INTERVAL_MS;
+  process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
+  let forecastAttempts = 0;
+  let openMeteoGeocodeCalled = false;
+
+  global.fetch = async (url) => {
+    const parsed = new URL(String(url));
+    if (parsed.hostname.includes('nominatim.openstreetmap.org')) {
+      return new Response('Forbidden', { status: 403, headers: { 'content-type': 'text/plain' } });
+    }
+    if (parsed.hostname.includes('geocoding-api.open-meteo.com')) {
+      openMeteoGeocodeCalled = true;
+      return jsonResponse({
+        results: [{ latitude: 15.2993, longitude: 74.124, name: 'Goa' }],
+      });
+    }
+    if (parsed.hostname.includes('api.open-meteo.com')) {
+      forecastAttempts += 1;
+      if (forecastAttempts === 1) {
+        return new Response(JSON.stringify({ reason: 'Rate limit exceeded' }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '0' },
+        });
+      }
+      return jsonResponse({
+        daily: {
+          time: ['2026-12-23', '2026-12-24'],
+          temperature_2m_min: [20, 21],
+          temperature_2m_max: [31, 32],
+          precipitation_sum: [0, 0],
+          precipitation_probability_max: [5, 10],
+          uv_index_max: [6, 7],
+          wind_speed_10m_max: [14, 15],
+        },
+      });
+    }
+    throw new Error(`Unexpected URL: ${parsed.href}`);
+  };
+
+  try {
+    const result = await getTripWeather({
+      destination: 'Goa, India',
+      startDate: '2026-12-23',
+      endDate: '2026-12-24',
+      knownCoords: [],
+      todayIso: '2026-12-21',
+    });
+
+    assert.equal(openMeteoGeocodeCalled, true);
+    assert.equal(forecastAttempts, 2);
+    assert.equal(result.weatherMeta.source, 'live_forecast');
+    assert.deepEqual(result.coords, [15.2993, 74.124]);
+  } finally {
+    global.fetch = originalFetch;
+    if (prevInterval === undefined) delete process.env.OSM_NOMINATIM_MIN_INTERVAL_MS;
+    else process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = prevInterval;
+    weatherInternals.resetCache();
+  }
+});
