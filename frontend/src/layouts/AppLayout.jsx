@@ -55,12 +55,16 @@ export default function AppLayout({ children, title, subtitle, headerActions }) 
                 New Trip
               </Link>
               {user && (
-                <div className="hidden md:flex items-center gap-2 pl-2 border-l border-slate-200">
+                <Link
+                  to="/settings"
+                  title="Account Settings"
+                  className="hidden md:flex items-center gap-2 pl-2 border-l border-slate-200 hover:opacity-80 transition-opacity"
+                >
                   <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
                   <span className="max-w-[160px] truncate text-xs font-semibold text-[#172B45]">
                     {user.name}
                   </span>
-                </div>
+                </Link>
               )}
             </div>
           </div>

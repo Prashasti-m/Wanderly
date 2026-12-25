@@ -61,9 +61,28 @@ export function AuthProvider({ children }) {
 
   const signUp = async (payload) => {
     setPendingRedirect(null);
-    const newUser = await authService.signUp(payload);
-    setUser(newUser);
-    return newUser;
+    const result = await authService.signUp(payload);
+    if (result?.token && result?.user) {
+      setUser(result.user);
+    }
+    return result;
+  };
+
+  const verifyEmail = async (token) => {
+    setPendingRedirect(null);
+    const result = await authService.verifyEmail(token);
+    if (result?.token && result?.user) {
+      setUser(result.user);
+    }
+    return result;
+  };
+
+  const changePassword = async (payload) => {
+    const result = await authService.changePassword(payload);
+    if (result?.user) {
+      setUser(result.user);
+    }
+    return result;
   };
 
   const loginWithGoogle = async (credential) => {
@@ -82,6 +101,14 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const refreshUser = async () => {
+    const verifiedUser = await authService.getMe();
+    if (verifiedUser) {
+      setUser(verifiedUser);
+    }
+    return verifiedUser;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -91,6 +118,9 @@ export function AuthProvider({ children }) {
         pendingRedirect,
         login,
         signUp,
+        verifyEmail,
+        changePassword,
+        refreshUser,
         loginWithGoogle,
         logout,
       }}

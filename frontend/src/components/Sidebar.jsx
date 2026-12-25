@@ -6,6 +6,7 @@ import {
   Compass,
   Home,
   LogOut,
+  Settings,
   X,
 } from 'lucide-react';
 import WanderlyLogo from '../assets/WanderlyLogo';
@@ -15,7 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
 
 export default function Sidebar({ isOpenMobile, onCloseMobile }) {
-  const { user, logout } = useAuth();
+  const { user, isLoading, logout } = useAuth();
   const { trips, invitations } = useTrips();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
@@ -23,6 +24,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: invitations.length },
     { to: '/trips/new', label: 'Create Trip', icon: PlusCircle },
     { to: '/explore', label: 'Explore Destinations', icon: Compass },
+    { to: '/settings', label: 'Account Settings', icon: Settings },
     { to: '/', label: 'Home Page', icon: Home },
   ];
 
@@ -119,13 +121,18 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
       <div className="mt-6 border-t border-white/10 pt-4">
         {user ? (
           <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/10 p-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <Link
+              to="/settings"
+              onClick={onCloseMobile}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-0.5 hover:bg-white/10 transition-colors"
+              title="Account Settings"
+            >
               <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-white">{user.name}</p>
                 <p className="truncate text-[11px] text-white/60">{user.email}</p>
               </div>
-            </div>
+            </Link>
             <button
               type="button"
               onClick={() => setLogoutConfirmOpen(true)}
@@ -136,7 +143,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
               <LogOut className="h-4 w-4" />
             </button>
           </div>
-        ) : (
+        ) : !isLoading ? (
           <Link
             to="/login"
             onClick={onCloseMobile}
@@ -144,7 +151,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
           >
             Sign In to Sync Trips
           </Link>
-        )}
+        ) : null}
       </div>
     </div>
   );

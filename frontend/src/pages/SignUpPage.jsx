@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { User, Mail, Lock, ArrowRight } from 'lucide-react';
+import {
+  User,
+  Mail,
+  Lock,
+  ArrowRight,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
 import GoogleSignInButton from '../components/GoogleSignInButton';
+import PasswordRequirementsChecklist from '../components/PasswordRequirementsChecklist';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { validateSignUp } from '../utils/validators';
@@ -27,6 +35,8 @@ export default function SignUpPage() {
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   if (isLoading) {
     return (
@@ -42,6 +52,7 @@ export default function SignUpPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setSubmitError('');
     clearToasts('error');
     const validationErrors = validateSignUp(form);
@@ -52,9 +63,18 @@ export default function SignUpPage() {
 
     setIsSubmitting(true);
     try {
-      const user = await signUp(form);
+      const result = await signUp(form);
       clearToasts('error');
-      showToast(`Account created! Welcome to Wanderly, ${user.name}.`);
+      const userName = result?.user?.name || form.name.trim();
+      if (result?.verificationEmailSent) {
+        showToast(
+          'Your account is ready! Please verify your email to secure your account.',
+          'info',
+          6500
+        );
+      } else {
+        showToast(`Welcome to Wanderly, ${userName}!`);
+      }
       navigate(destination, { replace: true });
     } catch (error) {
       const message = error.message || 'Unable to create account. Please try again.';
@@ -122,11 +142,15 @@ export default function SignUpPage() {
         )}
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B45] mb-1">Full Name</label>
+          <label htmlFor="signup-name" className="mb-1 block text-xs font-semibold text-[#172B45]">
+            Full Name
+          </label>
           <div className="relative">
             <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
+              id="signup-name"
               type="text"
+              autoComplete="name"
               value={form.name}
               onChange={(e) => {
                 setForm({ ...form, name: e.target.value });
@@ -134,60 +158,77 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your name"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
           </div>
           {errors.name && <p className="mt-1 text-xs text-rose-600">{errors.name}</p>}
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B45] mb-1">
+          <label htmlFor="signup-email" className="mb-1 block text-xs font-semibold text-[#172B45]">
             Email Address
           </label>
           <div className="relative">
             <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
+              id="signup-email"
               type="email"
+              autoComplete="email"
               value={form.email}
               onChange={(e) => {
                 setForm({ ...form, email: e.target.value });
                 setErrors({ ...errors, email: '' });
                 setSubmitError('');
               }}
-              placeholder="Enter your email"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              placeholder="name@example.com"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
           </div>
           {errors.email && <p className="mt-1 text-xs text-rose-600">{errors.email}</p>}
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B45] mb-1">Password</label>
+          <label htmlFor="signup-password" className="mb-1 block text-xs font-semibold text-[#172B45]">
+            Password
+          </label>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              type="password"
+              id="signup-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
               value={form.password}
               onChange={(e) => {
                 setForm({ ...form, password: e.target.value });
                 setErrors({ ...errors, password: '' });
                 setSubmitError('');
               }}
-              placeholder="Enter your password"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              placeholder="Create a strong password"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
           </div>
           {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
+          <PasswordRequirementsChecklist password={form.password} />
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B45] mb-1">
+          <label htmlFor="signup-confirm-password" className="mb-1 block text-xs font-semibold text-[#172B45]">
             Confirm Password
           </label>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              type="password"
+              id="signup-confirm-password"
+              type={showConfirmPassword ? 'text' : 'password'}
+              autoComplete="new-password"
               value={form.confirmPassword}
               onChange={(e) => {
                 setForm({ ...form, confirmPassword: e.target.value });
@@ -195,8 +236,16 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Confirm your password"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
             />
+            <button
+              type="button"
+              onClick={() => setShowConfirmPassword((visible) => !visible)}
+              className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+              aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+            >
+              {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
           </div>
           {errors.confirmPassword && (
             <p className="mt-1 text-xs text-rose-600">{errors.confirmPassword}</p>
@@ -205,7 +254,8 @@ export default function SignUpPage() {
 
         <Button
           type="submit"
-          className="w-full mt-2"
+          variant="blue"
+          className="mt-2 h-[50px] w-full"
           size="lg"
           disabled={isSubmitting}
           iconRight={<ArrowRight className="h-4 w-4" />}

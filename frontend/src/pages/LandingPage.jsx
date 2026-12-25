@@ -18,6 +18,7 @@ import Button from '../components/Button';
 import FeatureCard from '../components/FeatureCard';
 import DestinationCarousel from '../components/DestinationCarousel';
 import { POPULAR_DESTINATIONS } from '../data/mockData';
+import { useAuth } from '../context/AuthContext';
 
 const HOW_IT_WORKS = [
   {
@@ -97,6 +98,7 @@ const FEATURES = [
 export default function LandingPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { isAuthenticated, isLoading } = useAuth();
 
   useEffect(() => {
     if (location.hash) {
@@ -317,11 +319,21 @@ export default function LandingPage() {
                     Create Your Trip Now
                   </Button>
                 </Link>
-                <Link to="/signup">
-                  <Button size="lg" variant="outline">
-                    Sign Up Free
-                  </Button>
-                </Link>
+                {!isLoading && (
+                  isAuthenticated ? (
+                    <Link to="/dashboard">
+                      <Button size="lg" variant="outline">
+                        Go to Dashboard
+                      </Button>
+                    </Link>
+                  ) : (
+                    <Link to="/signup">
+                      <Button size="lg" variant="outline">
+                        Sign Up Free
+                      </Button>
+                    </Link>
+                  )
+                )}
               </div>
             </div>
           </div>
