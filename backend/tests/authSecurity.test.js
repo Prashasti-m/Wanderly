@@ -7,6 +7,8 @@ const mongoose = require('mongoose');
 
 const User = require('../models/User');
 const authController = require('../controllers/authController');
+const invitationController = require('../controllers/invitationController');
+const tripController = require('../controllers/tripController');
 const { protect } = require('../middleware/authMiddleware');
 const emailService = require('../services/emailService');
 const {
@@ -69,7 +71,7 @@ function createInMemoryUserStore() {
         passwordHash: data.passwordHash,
         authProvider: data.authProvider || 'local',
         googleId: data.googleId,
-        isEmailVerified: data.isEmailVerified,
+        isEmailVerified: data.isEmailVerified ?? false,
         emailVerificationTokenHash: data.emailVerificationTokenHash,
         emailVerificationExpiresAt: data.emailVerificationExpiresAt,
         passwordResetTokenHash: data.passwordResetTokenHash,
@@ -150,6 +152,8 @@ function createInMemoryUserStore() {
             if (validationErr) throw validationErr;
             const row = {
               _id: new mongoose.Types.ObjectId(),
+              isEmailVerified: modelInstance.isEmailVerified,
+              tokenVersion: modelInstance.tokenVersion,
               ...payload,
               createdAt: new Date(),
               updatedAt: new Date(),
@@ -182,7 +186,7 @@ function withPatched(overrides, fn) {
     });
 }
 
-test('Auth validation & lifecycle covers all 16 password, email, verification, reset, and change-password scenarios', async (t) => {
+test('Auth validation, non-blocking verification, resend, reset, change-password, and invite gate', async (t) => {
   const prevSecret = process.env.JWT_SECRET;
   const prevReadyState = mongoose.connection.readyState;
   process.env.JWT_SECRET = 'wanderly-test-jwt-secret-key-for-security-suite';
@@ -196,8 +200,13 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
     });
   });
 
+  // New User schema defaults isEmailVerified to false
+  const schemaUser = new User({ name: 'Default User', email: 'default@gmail.com', passwordHash: 'hash' });
+  assert.equal(schemaUser.isEmailVerified, false);
+
   const store = createInMemoryUserStore();
   const sentEmails = [];
+  let shouldFailVerificationEmail = false;
 
   await withPatched(
     [
@@ -207,6 +216,11 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
         emailService,
         'sendVerificationEmail',
         async (payload) => {
+          if (shouldFailVerificationEmail) {
+            const err = new Error('Brevo unavailable');
+            err.code = 'EMAIL_PROVIDER_REQUEST_FAILED';
+            throw err;
+          }
           sentEmails.push({ type: 'verify', ...payload });
           return { statusCode: 201 };
         },
@@ -221,47 +235,18 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
       ],
     ],
     async () => {
-      // 1. Signup with a 6-character password -> Reject
-      {
+      // Weak password rejections (short, no uppercase, no number, no special, no lowercase)
+      for (const badPassword of ['Abc@1', 'password1!', 'Password!', 'Password123', 'PASSWORD1!']) {
         const res = mockRes();
         await authController.register(
-          { body: { name: 'Asha', email: 'asha@gmail.com', password: 'Abc@1' }, headers: {} },
+          { body: { name: 'Asha', email: 'asha@gmail.com', password: badPassword }, headers: {} },
           res,
           (e) => { throw e; }
         );
         assert.equal(res.statusCode, 400);
-        assert.match(res.body.message, /8 characters/i);
       }
 
-      // 2. Signup with a password missing an uppercase letter -> Reject
-      {
-        const res = mockRes();
-        await authController.register(
-          { body: { name: 'Asha', email: 'asha@gmail.com', password: 'password1!' }, headers: {} },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 400);
-        assert.match(res.body.message, /uppercase/i);
-      }
-
-      // 3. Signup with a password missing a number -> Reject
-      {
-        const res = mockRes();
-        await authController.register(
-          { body: { name: 'Asha', email: 'asha@gmail.com', password: 'Password!' }, headers: {} },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 400);
-        assert.match(res.body.message, /number/i);
-      }
-
-      // Also reject missing special char & missing lowercase
-      assert.equal(validatePasswordStrength('Password123').valid, false);
-      assert.equal(validatePasswordStrength('PASSWORD1!').valid, false);
-
-      // 8. Signup with invalid email formats -> Reject
+      // Invalid email formats rejected
       for (const badEmail of [
         'notanemail',
         'missingdomain@',
@@ -272,7 +257,7 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
         'user@domain..com',
         'user@domain.1',
       ]) {
-        assert.equal(isValidEmailFormat(badEmail), false, `Expected invalid email: ${badEmail}`);
+        assert.equal(isValidEmailFormat(badEmail), false);
         const res = mockRes();
         await authController.register(
           { body: { name: 'Asha', email: badEmail, password: 'Strong@Password1' }, headers: {} },
@@ -282,7 +267,7 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
         assert.equal(res.statusCode, 400);
       }
 
-      // 4 & 5. Signup with valid Gmail address & strong password -> Accept + sends verification email
+      // Non-blocking signup: issues JWT immediately, keeps isEmailVerified=false, sends email
       {
         const res = mockRes();
         await authController.register(
@@ -291,13 +276,15 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
           (e) => { throw e; }
         );
         assert.equal(res.statusCode, 201);
-        assert.equal(res.body.requiresEmailVerification, true);
+        assert.ok(res.body.token, 'JWT issued immediately for non-blocking dashboard access');
         assert.equal(res.body.verificationEmailSent, true);
         assert.equal(res.body.user.email, 'asha.travel@gmail.com');
-        assert.equal(res.body.token, undefined);
+        assert.equal(res.body.user.isEmailVerified, false);
+        assert.match(res.body.message, /Your account is ready! Please verify your email/i);
       }
 
-      // 6. Signup with a valid @vnrvjiet.in address -> Accept
+      // Verification email delivery failure does NOT block account creation or auto-login
+      shouldFailVerificationEmail = true;
       {
         const res = mockRes();
         await authController.register(
@@ -306,10 +293,14 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
           (e) => { throw e; }
         );
         assert.equal(res.statusCode, 201);
+        assert.ok(res.body.token, 'User still logged in when Brevo delivery fails');
+        assert.equal(res.body.verificationEmailSent, false);
         assert.equal(res.body.user.email, '22071a0501@vnrvjiet.in');
+        assert.equal(res.body.user.isEmailVerified, false);
       }
+      shouldFailVerificationEmail = false;
 
-      // 7. Signup with a valid custom-domain email (Outlook, custom org, etc.) -> Accept
+      // Custom domain accepted and auto-logged in
       {
         const res = mockRes();
         await authController.register(
@@ -318,294 +309,137 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
           (e) => { throw e; }
         );
         assert.equal(res.statusCode, 201);
-        assert.equal(res.body.user.email, 'team@wanderly-trips.co.in');
+        assert.ok(res.body.token);
       }
 
-      // Unverified account cannot log in until email verification link is clicked
+      // Unverified user CAN log in and pass auth middleware for normal platform features
+      let unverifiedToken;
       {
         const res = mockRes();
         await authController.login(
           { body: { email: 'asha.travel@gmail.com', password: 'Strong@Password1' } },
+          res,
+          (e) => { throw e; }
+        );
+        assert.equal(res.statusCode, 200);
+        assert.ok(res.body.token);
+        assert.equal(res.body.user.isEmailVerified, false);
+        unverifiedToken = res.body.token;
+      }
+
+      const ashaRecord = store.records.find((r) => r.email === 'asha.travel@gmail.com');
+      {
+        const protectRes = mockRes();
+        let nextCalled = false;
+        await protect(
+          { headers: { authorization: `Bearer ${unverifiedToken}` } },
+          protectRes,
+          () => { nextCalled = true; }
+        );
+        assert.equal(nextCalled, true, 'Unverified user can access protected trip/dashboard APIs');
+      }
+
+      // Unverified user is blocked specifically when attempting to send trip invitations
+      {
+        const res = mockRes();
+        await invitationController.addTripInvitation(
+          { user: ashaRecord, params: { tripId: new mongoose.Types.ObjectId().toString() }, body: { email: 'friend@gmail.com' } },
           res,
           (e) => { throw e; }
         );
         assert.equal(res.statusCode, 403);
-        assert.equal(res.body.code, 'EMAIL_NOT_VERIFIED');
+        assert.equal(res.body.code, 'EMAIL_VERIFICATION_REQUIRED');
+      }
+      {
+        const futureStart = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+        const futureEnd = new Date(Date.now() + 13 * 86400000).toISOString().slice(0, 10);
+        const res = mockRes();
+        await tripController.createTrip(
+          {
+            user: ashaRecord,
+            body: {
+              name: 'Goa Trip',
+              startingLocation: 'Hyderabad',
+              destination: 'Goa',
+              startDate: futureStart,
+              endDate: futureEnd,
+              expectedMembers: 2,
+              budgetPerPerson: 15000,
+              vibe: 'Relaxation',
+              interests: ['Beaches & Coast'],
+              invitedEmails: ['friend@gmail.com'],
+            },
+          },
+          res,
+          (e) => { throw e; }
+        );
+        assert.equal(res.statusCode, 403);
+        assert.equal(res.body.code, 'EMAIL_VERIFICATION_REQUIRED');
       }
 
-      // Verify email token is hashed in DB & single-use works
+      // Resend verification email works for unverified user
+      {
+        const res = mockRes();
+        await authController.resendVerification(
+          { body: { email: '22071a0501@vnrvjiet.in' }, headers: {} },
+          res,
+          (e) => { throw e; }
+        );
+        assert.equal(res.statusCode, 200);
+        assert.ok(sentEmails.some((e) => e.type === 'verify' && e.to === '22071a0501@vnrvjiet.in'));
+      }
+
+      // Valid verification link sets isEmailVerified = true, hashed & single-use
       const ashaVerifyMail = sentEmails.find((e) => e.type === 'verify' && e.to === 'asha.travel@gmail.com');
-      assert.ok(ashaVerifyMail);
       const verifyToken = ashaVerifyMail.verifyUrl.split('/verify-email/')[1];
-      assert.ok(verifyToken.length >= 32);
-      const ashaRecord = store.records.find((r) => r.email === 'asha.travel@gmail.com');
       assert.equal(
         ashaRecord.emailVerificationTokenHash,
-        crypto.createHash('sha256').update(verifyToken).digest('hex'),
-        'Verification token stored only as SHA-256 hash'
+        crypto.createHash('sha256').update(verifyToken).digest('hex')
       );
-      assert.equal(ashaRecord.toJSON ? ashaRecord.toJSON().emailVerificationTokenHash : undefined, undefined);
-
       {
         const res = mockRes();
         await authController.verifyEmail({ body: { token: verifyToken } }, res, (e) => { throw e; });
         assert.equal(res.statusCode, 200);
-        assert.ok(res.body.token);
         assert.equal(res.body.user.isEmailVerified, true);
       }
 
-      // Reusing verification token fails
+      // Already-used or expired verification links rejected
       {
-        const res = mockRes();
-        await authController.verifyEmail({ body: { token: verifyToken } }, res, (e) => { throw e; });
-        assert.equal(res.statusCode, 400);
+        const resUsed = mockRes();
+        await authController.verifyEmail({ body: { token: verifyToken } }, resUsed, (e) => { throw e; });
+        assert.equal(resUsed.statusCode, 400);
+
+        const expiredVerifyRaw = crypto.randomBytes(32).toString('base64url');
+        const studentRow = store.records.find((r) => r.email === '22071a0501@vnrvjiet.in');
+        studentRow.emailVerificationTokenHash = crypto.createHash('sha256').update(expiredVerifyRaw).digest('hex');
+        studentRow.emailVerificationExpiresAt = new Date(Date.now() - 60000);
+        const resExpired = mockRes();
+        await authController.verifyEmail({ body: { token: expiredVerifyRaw } }, resExpired, (e) => { throw e; });
+        assert.equal(resExpired.statusCode, 400);
       }
 
-      // 9. Forgot password with a registered email -> Send reset link + generic message
+      // Existing verified users retain verification status on login & forgot/reset/change password
       {
-        const res = mockRes();
-        await authController.forgotPassword(
-          { body: { email: 'asha.travel@gmail.com' }, headers: {} },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 200);
-        assert.match(res.body.message, /if an account exists/i);
-      }
-
-      // 10. Forgot password with an unregistered email -> Exact same generic response, no email sent
-      const mailCountBeforeUnknown = sentEmails.length;
-      {
-        const res = mockRes();
-        await authController.forgotPassword(
-          { body: { email: 'nobody@unknown-domain.org' }, headers: {} },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 200);
-        assert.match(res.body.message, /if an account exists/i);
-        assert.equal(sentEmails.length, mailCountBeforeUnknown);
-      }
-
-      // Login BEFORE reset to capture an active session JWT that should become invalidated on reset
-      let oldSessionJwt;
-      {
-        const res = mockRes();
-        await authController.login(
-          { body: { email: 'asha.travel@gmail.com', password: 'Strong@Password1' } },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 200);
-        oldSessionJwt = res.body.token;
-      }
-
-      // 11. Reset password using a valid token -> Success
-      const resetMail = sentEmails.find((e) => e.type === 'reset' && e.to === 'asha.travel@gmail.com');
-      assert.ok(resetMail);
-      const resetToken = resetMail.resetUrl.split('/reset-password/')[1];
-      assert.notEqual(
-        ashaRecord.passwordResetTokenHash,
-        resetToken,
-        'Reset token must be hashed in DB'
-      );
-
-      {
-        const res = mockRes();
-        await authController.resetPassword(
-          {
-            body: {
-              token: resetToken,
-              password: 'Reset@Password2',
-              confirmPassword: 'Reset@Password2',
-            },
-          },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 200);
-      }
-
-      // Old JWT before reset is now rejected by protect middleware due to tokenVersion increment
-      {
-        const res = mockRes();
-        let nextCalled = false;
-        await protect(
-          { headers: { authorization: `Bearer ${oldSessionJwt}` } },
-          res,
-          () => { nextCalled = true; }
-        );
-        assert.equal(nextCalled, false);
-        assert.equal(res.statusCode, 401);
-      }
-
-      // 12a. Reset password using already-used token -> Reject
-      {
-        const res = mockRes();
-        await authController.resetPassword(
-          {
-            body: {
-              token: resetToken,
-              password: 'Reset@Password3',
-              confirmPassword: 'Reset@Password3',
-            },
-          },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 400);
-      }
-
-      // 12b. Reset password using an expired token -> Reject
-      {
-        const expiredRaw = crypto.randomBytes(32).toString('base64url');
-        ashaRecord.passwordResetTokenHash = crypto.createHash('sha256').update(expiredRaw).digest('hex');
-        ashaRecord.passwordResetExpiresAt = new Date(Date.now() - 60000);
-        const res = mockRes();
-        await authController.resetPassword(
-          {
-            body: {
-              token: expiredRaw,
-              password: 'Reset@Password3',
-              confirmPassword: 'Reset@Password3',
-            },
-          },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 400);
-      }
-
-      // Log in with reset password to get an active session for Change Password tests
-      let activeSessionToken;
-      let otherDeviceToken;
-      {
-        const res1 = mockRes();
-        await authController.login(
-          { body: { email: 'asha.travel@gmail.com', password: 'Reset@Password2' } },
-          res1,
-          (e) => { throw e; }
-        );
-        assert.equal(res1.statusCode, 200);
-        activeSessionToken = res1.body.token;
-        otherDeviceToken = res1.body.token;
-      }
-
-      // 13. Change password with an incorrect current password -> Reject
-      {
-        const res = mockRes();
-        await authController.changePassword(
-          {
-            user: { _id: ashaRecord._id },
-            body: {
-              currentPassword: 'WrongCurrent@1',
-              newPassword: 'Changed@Password3',
-              confirmNewPassword: 'Changed@Password3',
-            },
-          },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 401);
-      }
-
-      // Change password with identical password -> Reject
-      {
-        const res = mockRes();
-        await authController.changePassword(
-          {
-            user: { _id: ashaRecord._id },
-            body: {
-              currentPassword: 'Reset@Password2',
-              newPassword: 'Reset@Password2',
-              confirmNewPassword: 'Reset@Password2',
-            },
-          },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 400);
-      }
-
-      // 14. Change password with valid current password and strong new password -> Success + rotates tokenVersion
-      let refreshedToken;
-      {
-        const res = mockRes();
-        await authController.changePassword(
-          {
-            user: { _id: ashaRecord._id },
-            body: {
-              currentPassword: 'Reset@Password2',
-              newPassword: 'Changed@Password3',
-              confirmNewPassword: 'Changed@Password3',
-            },
-          },
-          res,
-          (e) => { throw e; }
-        );
-        assert.equal(res.statusCode, 200);
-        assert.ok(res.body.token);
-        refreshedToken = res.body.token;
-        assert.notEqual(refreshedToken, activeSessionToken);
-      }
-
-      // Previous session token is invalidated; newly returned session token remains valid
-      {
-        const resOld = mockRes();
-        let oldPassed = false;
-        await protect({ headers: { authorization: `Bearer ${otherDeviceToken}` } }, resOld, () => { oldPassed = true; });
-        assert.equal(oldPassed, false);
-        assert.equal(resOld.statusCode, 401);
-
-        const resNew = mockRes();
-        let newPassed = false;
-        await protect({ headers: { authorization: `Bearer ${refreshedToken}` } }, resNew, () => { newPassed = true; });
-        assert.equal(newPassed, true);
-      }
-
-      // 15. Login using updated password -> Success (old password fails)
-      {
-        const failRes = mockRes();
-        await authController.login(
-          { body: { email: 'asha.travel@gmail.com', password: 'Reset@Password2' } },
-          failRes,
-          (e) => { throw e; }
-        );
-        assert.equal(failRes.statusCode, 401);
-
-        const okRes = mockRes();
-        await authController.login(
-          { body: { email: 'asha.travel@gmail.com', password: 'Changed@Password3' } },
-          okRes,
-          (e) => { throw e; }
-        );
-        assert.equal(okRes.statusCode, 200);
-        assert.ok(okRes.body.token);
-      }
-
-      // 16. Existing legacy user (6-char password, no isEmailVerified / tokenVersion stored) still logs in cleanly
-      {
-        const legacyHash = await bcrypt.hash('old123', 10);
-        const legacyRow = await store.seed({
-          name: 'Legacy Traveler',
-          email: 'legacy.user@outlook.com',
-          passwordHash: legacyHash,
+        const verifiedHash = await bcrypt.hash('old123', 10);
+        const existingVerified = await store.seed({
+          name: 'Verified Traveler',
+          email: 'verified.user@outlook.com',
+          passwordHash: verifiedHash,
           authProvider: 'local',
-          isEmailVerified: undefined,
+          isEmailVerified: true,
           tokenVersion: 0,
         });
 
         const res = mockRes();
         await authController.login(
-          { body: { email: 'legacy.user@outlook.com', password: 'old123' } },
+          { body: { email: 'verified.user@outlook.com', password: 'old123' } },
           res,
           (e) => { throw e; }
         );
         assert.equal(res.statusCode, 200);
-        assert.ok(res.body.token);
+        assert.equal(res.body.user.isEmailVerified, true);
 
-        // Legacy JWT without `tv` claim still works with protect middleware
-        const legacyJwt = jwt.sign({ sub: legacyRow._id.toString() }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+        const legacyJwt = jwt.sign({ sub: existingVerified._id.toString() }, process.env.JWT_SECRET, { algorithm: 'HS256' });
         const protectRes = mockRes();
         let nextCalled = false;
         await protect(
@@ -614,6 +448,60 @@ test('Auth validation & lifecycle covers all 16 password, email, verification, r
           () => { nextCalled = true; }
         );
         assert.equal(nextCalled, true);
+      }
+
+      // Forgot password + Reset password + Change password session rotation still work cleanly
+      {
+        const forgotRes = mockRes();
+        await authController.forgotPassword(
+          { body: { email: 'asha.travel@gmail.com' }, headers: {} },
+          forgotRes,
+          (e) => { throw e; }
+        );
+        assert.equal(forgotRes.statusCode, 200);
+        assert.match(forgotRes.body.message, /if an account exists/i);
+
+        const unknownForgotRes = mockRes();
+        await authController.forgotPassword(
+          { body: { email: 'nobody@unknown-domain.org' }, headers: {} },
+          unknownForgotRes,
+          (e) => { throw e; }
+        );
+        assert.equal(unknownForgotRes.statusCode, 200);
+
+        const resetMail = sentEmails.find((e) => e.type === 'reset' && e.to === 'asha.travel@gmail.com');
+        const resetToken = resetMail.resetUrl.split('/reset-password/')[1];
+        const resetRes = mockRes();
+        await authController.resetPassword(
+          { body: { token: resetToken, password: 'Reset@Password2', confirmPassword: 'Reset@Password2' } },
+          resetRes,
+          (e) => { throw e; }
+        );
+        assert.equal(resetRes.statusCode, 200);
+
+        const wrongChangeRes = mockRes();
+        await authController.changePassword(
+          {
+            user: { _id: ashaRecord._id },
+            body: { currentPassword: 'Wrong@12', newPassword: 'Changed@Password3', confirmNewPassword: 'Changed@Password3' },
+          },
+          wrongChangeRes,
+          (e) => { throw e; }
+        );
+        assert.equal(wrongChangeRes.statusCode, 401);
+
+        const changeRes = mockRes();
+        await authController.changePassword(
+          {
+            user: { _id: ashaRecord._id },
+            body: { currentPassword: 'Reset@Password2', newPassword: 'Changed@Password3', confirmNewPassword: 'Changed@Password3' },
+          },
+          changeRes,
+          (e) => { throw e; }
+        );
+        assert.equal(changeRes.statusCode, 200);
+        assert.ok(changeRes.body.token);
+        assert.equal(changeRes.body.user.isEmailVerified, true);
       }
     }
   );

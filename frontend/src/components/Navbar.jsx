@@ -10,7 +10,7 @@ import { useAuth } from '../context/AuthContext';
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -68,7 +68,9 @@ export default function Navbar() {
 
         {/* Desktop Auth Actions */}
         <div className="hidden md:flex items-center gap-3">
-          {isAuthenticated ? (
+          {isLoading ? (
+            <div className="h-8 w-36" aria-hidden="true" />
+          ) : isAuthenticated ? (
             <>
               <Link to="/dashboard">
                 <Button
@@ -168,7 +170,7 @@ export default function Navbar() {
           </div>
 
           <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4">
-            {isAuthenticated && user ? (
+            {isLoading ? null : isAuthenticated && user ? (
               <>
                 <div className="flex items-center gap-2.5 rounded-xl bg-[#F5F9FE] px-3 py-2">
                   <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />

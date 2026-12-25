@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShieldCheck,
@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   CheckCircle2,
+  AlertCircle,
   Mail,
   KeyRound,
   RefreshCw,
@@ -20,8 +21,13 @@ import { authService } from '../services/authService';
 import { validateChangePassword } from '../utils/validators';
 
 export default function AccountSettingsPage() {
-  const { user, changePassword } = useAuth();
+  const { user, changePassword, refreshUser } = useAuth();
   const { showToast, clearToasts } = useToast();
+
+  useEffect(() => {
+    refreshUser?.().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [form, setForm] = useState({
     currentPassword: '',
@@ -112,14 +118,15 @@ export default function AccountSettingsPage() {
                     <Mail className="h-3.5 w-3.5 text-[#397FC5]" />
                     {user?.email}
                   </span>
-                  {user?.isEmailVerified !== false ? (
+                  {user?.isEmailVerified ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
                       <CheckCircle2 className="h-3 w-3" />
-                      Verified email
+                      Email Verified
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
-                      Pending verification
+                      <AlertCircle className="h-3 w-3" />
+                      Email Not Verified
                     </span>
                   )}
                 </div>
@@ -138,20 +145,23 @@ export default function AccountSettingsPage() {
             </div>
           </div>
 
-          {user?.isEmailVerified === false && (
+          {!user?.isEmailVerified && (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-              <span>Your email address is not yet verified. Verify it to secure account recovery.</span>
-              <button
+              <span>
+                Verify your email address to unlock trip invitations and secure account recovery.
+              </span>
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={handleResendVerification}
                 disabled={isResendingVerify}
-                className="inline-flex items-center gap-1.5 font-bold text-[#174E9C] underline-offset-2 hover:underline disabled:opacity-60"
+                iconLeft={<RefreshCw className={`h-3.5 w-3.5 ${isResendingVerify ? 'animate-spin' : ''}`} />}
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isResendingVerify ? 'animate-spin' : ''}`} />
-                {isResendingVerify ? 'Sending...' : 'Resend verification email'}
-              </button>
+                {isResendingVerify ? 'Sending...' : 'Resend Verification Email'}
+              </Button>
               {verifyFeedback && (
-                <p className="w-full text-[11px] font-medium text-emerald-700">{verifyFeedback}</p>
+                <p className="w-full text-[11px] font-medium text-[#172B45]">{verifyFeedback}</p>
               )}
             </div>
           )}

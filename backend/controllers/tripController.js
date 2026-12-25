@@ -625,6 +625,12 @@ async function createTrip(req, res, next, isDraft = false) {
     };
 
     normalizedEmails = normalizedEmails.filter((email) => email !== req.user.email.toLowerCase());
+    if (normalizedEmails.length > 0 && req.user?.isEmailVerified === false) {
+      return res.status(403).json({
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Please verify your email address in Account Settings before sending trip invitations.',
+      });
+    }
 
     const requestId = !isDraft && typeof clientRequestId === 'string' && CLIENT_REQUEST_ID_REGEX.test(clientRequestId)
       ? clientRequestId

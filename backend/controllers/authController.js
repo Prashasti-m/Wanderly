@@ -78,7 +78,7 @@ function formatUserResponse(user, options = {}) {
     authProvider: user.authProvider || 'local',
     hasGoogleLinked: Boolean(user.googleId),
     hasPassword,
-    isEmailVerified: user.isEmailVerified !== false,
+    isEmailVerified: Boolean(user.isEmailVerified),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
@@ -205,12 +205,14 @@ async function register(req, res, next) {
       verificationEmailSent = false;
     }
 
+    const token = signToken(user);
+
     return res.status(201).json({
-      requiresEmailVerification: true,
+      token,
       verificationEmailSent,
       message: verificationEmailSent
-        ? 'Account created! Please check your email and click the verification link to activate your account.'
-        : 'Account created, but the verification email could not be sent right now. Please try resending the verification link.',
+        ? 'Your account is ready! Please verify your email to secure your account.'
+        : 'Your account is ready!',
       user: formatUserResponse(user, { hasPassword: true }),
     });
   } catch (error) {
@@ -292,7 +294,7 @@ async function resendVerification(req, res, next) {
     const user = await User.findOne({ email: normalizedEmail }).select(
       '+emailVerificationTokenHash +emailVerificationExpiresAt'
     );
-    if (!user || user.isEmailVerified !== false) {
+    if (!user || user.isEmailVerified) {
       return res.status(200).json({ message: genericMessage });
     }
 
@@ -353,15 +355,6 @@ async function login(req, res, next) {
     const isMatch = await bcrypt.compare(rawPassword, user.passwordHash);
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid email or password.' });
-    }
-
-    if (user.isEmailVerified === false) {
-      return res.status(403).json({
-        code: 'EMAIL_NOT_VERIFIED',
-        email: user.email,
-        message:
-          'Please verify your email address before logging in. Check your inbox or request a new verification link.',
-      });
     }
 
     const token = signToken(user);

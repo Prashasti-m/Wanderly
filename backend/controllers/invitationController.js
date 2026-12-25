@@ -105,6 +105,12 @@ async function listTripInvitations(req, res, next) {
 
 async function addTripInvitation(req, res, next) {
   try {
+    if (req.user?.isEmailVerified === false) {
+      return res.status(403).json({
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Please verify your email address in Account Settings before sending trip invitations.',
+      });
+    }
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     if (!email || !GMAIL_REGEX.test(email) || email.includes('..')) {
       return res.status(400).json({ message: 'Enter a valid @gmail.com email address.' });
@@ -169,6 +175,12 @@ async function removeTripInvitation(req, res, next) {
 
 async function resendTripInvitation(req, res, next) {
   try {
+    if (req.user?.isEmailVerified === false) {
+      return res.status(403).json({
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Please verify your email address in Account Settings before resending trip invitations.',
+      });
+    }
     if (!mongoose.Types.ObjectId.isValid(req.params.invitationId)) {
       return res.status(400).json({ message: 'Invalid invitation ID.' });
     }

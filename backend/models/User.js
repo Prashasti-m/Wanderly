@@ -37,11 +37,11 @@ const userSchema = new mongoose.Schema(
       sparse: true,
       index: true,
     },
-    // Defaults to true so pre-existing accounts in MongoDB continue working without lockouts.
-    // New local registrations explicitly set isEmailVerified = false until verified via email link.
+    // Defaults to false for newly registered local users; set to true after email link
+    // verification or verified Google OAuth sign-in.
     isEmailVerified: {
       type: Boolean,
-      default: true,
+      default: false,
     },
     emailVerificationTokenHash: {
       type: String,

@@ -16,7 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
 
 export default function Sidebar({ isOpenMobile, onCloseMobile }) {
-  const { user, logout } = useAuth();
+  const { user, isLoading, logout } = useAuth();
   const { trips, invitations } = useTrips();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
@@ -143,7 +143,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
               <LogOut className="h-4 w-4" />
             </button>
           </div>
-        ) : (
+        ) : !isLoading ? (
           <Link
             to="/login"
             onClick={onCloseMobile}
@@ -151,7 +151,7 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }) {
           >
             Sign In to Sync Trips
           </Link>
-        )}
+        ) : null}
       </div>
     </div>
   );

@@ -101,6 +101,14 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const refreshUser = async () => {
+    const verifiedUser = await authService.getMe();
+    if (verifiedUser) {
+      setUser(verifiedUser);
+    }
+    return verifiedUser;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -112,6 +120,7 @@ export function AuthProvider({ children }) {
         signUp,
         verifyEmail,
         changePassword,
+        refreshUser,
         loginWithGoogle,
         logout,
       }}

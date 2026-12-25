@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MapPin,
   Calendar,
@@ -625,6 +625,15 @@ export default function CreateTripPage() {
                   Add friends with Gmail addresses and send invitations now. The trip workspace is
                   finalized when you complete the four steps.
                 </p>
+                {user?.isEmailVerified === false && (
+                  <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+                    Please verify your email in{' '}
+                    <Link to="/settings" className="font-bold underline underline-offset-2">
+                      Account Settings
+                    </Link>{' '}
+                    before sending invitations, or click Next to continue as a solo organizer.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col sm:flex-row gap-2.5">
