@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, Compass, LogOut, LayoutDashboard } from 'lucide-react';
+import { Menu, X, Compass, LogOut, LayoutDashboard, Settings } from 'lucide-react';
 import WanderlyLogo from '../assets/WanderlyLogo';
 import Button from './Button';
 import LogoutConfirmModal from './LogoutConfirmModal';
@@ -87,10 +87,17 @@ export default function Navbar() {
                 Plan Trip
               </Link>
               <div className="ml-1 flex items-center gap-2 border-l border-slate-200 pl-3">
-                <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
-                <span className="max-w-[140px] truncate text-xs font-semibold text-[#172B45]">
-                  {user.name}
-                </span>
+                <Link
+                  to="/settings"
+                  title="Account Settings"
+                  className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-100 transition-colors"
+                >
+                  <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
+                  <span className="max-w-[140px] truncate text-xs font-semibold text-[#172B45]">
+                    {user.name}
+                  </span>
+                  <Settings className="h-3.5 w-3.5 text-slate-400" />
+                </Link>
                 <button
                   type="button"
                   onClick={() => setLogoutConfirmOpen(true)}
@@ -178,6 +185,11 @@ export default function Navbar() {
                 <Link to="/trips/new" onClick={() => setMobileOpen(false)}>
                   <Button variant="primary" className="w-full">
                     Plan a New Trip
+                  </Button>
+                </Link>
+                <Link to="/settings" onClick={() => setMobileOpen(false)}>
+                  <Button variant="outline" className="w-full">
+                    Account Settings
                   </Button>
                 </Link>
                 <Button

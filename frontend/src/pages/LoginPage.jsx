@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Mail, Lock, ArrowRight, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { authService } from '../services/authService';
 import { validateLogin } from '../utils/validators';
 
 export default function LoginPage() {
@@ -17,6 +18,9 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [resendStatus, setResendStatus] = useState('');
+  const [isResending, setIsResending] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -39,6 +43,8 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitError('');
+    setUnverifiedEmail('');
+    setResendStatus('');
     clearToasts('error');
     const validationErrors = validateLogin(form);
     if (Object.keys(validationErrors).length > 0) {
@@ -55,9 +61,30 @@ export default function LoginPage() {
     } catch (error) {
       const message = error.message || 'Unable to log in. Please try again.';
       setSubmitError(message);
+      if (error.code === 'EMAIL_NOT_VERIFIED' || error.status === 403) {
+        setUnverifiedEmail(error.email || form.email.trim().toLowerCase());
+      }
       showToast(message, 'error');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!unverifiedEmail || isResending) return;
+    setIsResending(true);
+    setResendStatus('');
+    try {
+      const res = await authService.resendVerification(unverifiedEmail);
+      const msg = res?.message || 'Verification email sent. Please check your inbox.';
+      setResendStatus(msg);
+      showToast(msg);
+    } catch (error) {
+      const msg = error.message || 'Could not resend verification email.';
+      setResendStatus(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -113,7 +140,23 @@ export default function LoginPage() {
             role="alert"
             className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
           >
-            {submitError}
+            <p>{submitError}</p>
+            {unverifiedEmail && (
+              <div className="mt-2 border-t border-rose-200/70 pt-2">
+                <button
+                  type="button"
+                  onClick={handleResendVerification}
+                  disabled={isResending}
+                  className="inline-flex items-center gap-1.5 font-bold text-[#174E9C] underline-offset-2 hover:underline disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isResending ? 'animate-spin' : ''}`} />
+                  {isResending ? 'Sending verification link...' : 'Resend verification email'}
+                </button>
+                {resendStatus && (
+                  <p className="mt-1 text-[11px] font-medium text-emerald-700">{resendStatus}</p>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -171,6 +214,14 @@ export default function LoginPage() {
             </button>
           </div>
           {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
+          <div className="mt-1.5 flex justify-end">
+            <Link
+              to="/forgot-password"
+              className="text-xs font-semibold text-[#1E72C9] hover:text-[#174E9C] hover:underline underline-offset-2"
+            >
+              Forgot Password?
+            </Link>
+          </div>
         </div>
 
         <Button

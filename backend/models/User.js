@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { isValidEmailFormat } = require('../utils/authValidation');
 
 const userSchema = new mongoose.Schema(
   {
@@ -14,7 +15,10 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a valid email address.'],
+      validate: {
+        validator: isValidEmailFormat,
+        message: 'Enter a valid email address.',
+      },
     },
     passwordHash: {
       type: String,
@@ -32,6 +36,39 @@ const userSchema = new mongoose.Schema(
       type: String,
       sparse: true,
       index: true,
+    },
+    // Defaults to true so pre-existing accounts in MongoDB continue working without lockouts.
+    // New local registrations explicitly set isEmailVerified = false until verified via email link.
+    isEmailVerified: {
+      type: Boolean,
+      default: true,
+    },
+    emailVerificationTokenHash: {
+      type: String,
+      select: false,
+      index: true,
+      sparse: true,
+    },
+    emailVerificationExpiresAt: {
+      type: Date,
+      select: false,
+    },
+    passwordResetTokenHash: {
+      type: String,
+      select: false,
+      index: true,
+      sparse: true,
+    },
+    passwordResetExpiresAt: {
+      type: Date,
+      select: false,
+    },
+    passwordChangedAt: {
+      type: Date,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
     avatarColor: {
       type: String,
@@ -52,6 +89,11 @@ const userSchema = new mongoose.Schema(
         delete ret._id;
         delete ret.__v;
         delete ret.passwordHash;
+        delete ret.emailVerificationTokenHash;
+        delete ret.emailVerificationExpiresAt;
+        delete ret.passwordResetTokenHash;
+        delete ret.passwordResetExpiresAt;
+        delete ret.tokenVersion;
         return ret;
       },
     },

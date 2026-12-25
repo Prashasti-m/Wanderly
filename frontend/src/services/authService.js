@@ -46,13 +46,58 @@ export const authService = {
     return data.user;
   },
 
-  async signUp({ name, email, password }) {
+  async signUp({ name, email, password, confirmPassword }) {
     const data = await request('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, confirmPassword }),
     });
-    persistSession(data.token, data.user);
-    return data.user;
+    if (data.token && data.user) {
+      persistSession(data.token, data.user);
+    }
+    return data;
+  },
+
+  async verifyEmail(token) {
+    const data = await request('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    if (data.token && data.user) {
+      persistSession(data.token, data.user);
+    }
+    return data;
+  },
+
+  async resendVerification(email) {
+    return request('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async forgotPassword(email) {
+    return request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async resetPassword({ token, password, confirmPassword }) {
+    return request('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password, confirmPassword }),
+    });
+  },
+
+  async changePassword({ currentPassword, newPassword, confirmNewPassword }) {
+    const data = await request('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword, confirmNewPassword }),
+    });
+    if (data.token && data.user) {
+      persistSession(data.token, data.user);
+    }
+    return data;
   },
 
   async loginWithGoogle(credential) {

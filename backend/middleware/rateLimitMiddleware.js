@@ -54,6 +54,30 @@ const itineraryGenerationLimiter = createAuthLimiter({
   message: 'Too many itinerary generations. Please wait a few minutes and try again.',
 });
 
+const forgotPasswordLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 5,
+  message: 'Too many password reset requests. Please wait 15 minutes and try again.',
+});
+
+const resetPasswordLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 10,
+  message: 'Too many password reset attempts. Please wait 15 minutes and try again.',
+});
+
+const verifyEmailLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 15,
+  message: 'Too many email verification requests. Please wait a few minutes and try again.',
+});
+
+const changePasswordLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 10,
+  message: 'Too many password change attempts. Please wait 15 minutes and try again.',
+});
+
 module.exports = {
   registerLimiter,
   loginLimiter,
@@ -62,4 +86,8 @@ module.exports = {
   createTripLimiter,
   invitationLimiter,
   itineraryGenerationLimiter,
+  forgotPasswordLimiter,
+  resetPasswordLimiter,
+  verifyEmailLimiter,
+  changePasswordLimiter,
 };

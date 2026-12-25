@@ -222,4 +222,58 @@ async function sendItineraryReviewNotification({ to, organizerName, trip, versio
   });
 }
 
-module.exports = { sendTripInvitation, sendItineraryReviewNotification, isEmailConfigured };
+async function sendVerificationEmail({ to, name, verifyUrl, expiresHours = 24 }) {
+  const safeName = escapeHtml(name || 'Traveler');
+  const safeUrl = escapeHtml(verifyUrl);
+
+  await sendBrevoEmail({
+    to,
+    subject: 'Verify your Wanderly email address',
+    text: `Hi ${name || 'there'},\n\nWelcome to Wanderly! Please verify your email address to activate your account:\n${verifyUrl}\n\nThis verification link expires in ${expiresHours} hours. If you did not create a Wanderly account, you can ignore this email.`,
+    html: `
+      <div style="margin:0;background:#f8fafc;padding:36px 16px;font-family:Arial,Helvetica,sans-serif;color:#172b4d">
+        <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden">
+          <div style="padding:24px 28px;background:#087e83;color:#fff;font-size:24px;font-weight:700">Wander<span style="color:#ffaa5c">ly</span></div>
+          <div style="padding:28px">
+            <p style="margin:0 0 12px;font-size:16px">Hi ${safeName},</p>
+            <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3">Confirm your email address</h1>
+            <p style="margin:0 0 22px;color:#475569;line-height:1.6">Thanks for signing up for Wanderly! Click the button below to verify that you own this email address and unlock your trip planning workspace.</p>
+            <p style="margin:0 0 24px;text-align:center"><a href="${safeUrl}" style="display:inline-block;padding:14px 26px;border-radius:12px;background:#087e83;color:#fff;text-decoration:none;font-weight:700">Verify Email Address</a></p>
+            <p style="margin:0;color:#64748b;font-size:12px;line-height:1.5">This verification link expires in ${expiresHours} hours and can only be used once. If you did not create a Wanderly account, you can safely ignore this message.</p>
+          </div>
+        </div>
+      </div>`,
+  });
+}
+
+async function sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes = 20 }) {
+  const safeName = escapeHtml(name || 'Traveler');
+  const safeUrl = escapeHtml(resetUrl);
+
+  await sendBrevoEmail({
+    to,
+    subject: 'Reset your Wanderly password',
+    text: `Hi ${name || 'there'},\n\nWe received a request to reset your Wanderly account password.\n\nUse this link within ${expiresMinutes} minutes to set a new password:\n${resetUrl}\n\nThis link can only be used once. If you did not request a password reset, you can ignore this email and your password will remain unchanged.`,
+    html: `
+      <div style="margin:0;background:#f8fafc;padding:36px 16px;font-family:Arial,Helvetica,sans-serif;color:#172b4d">
+        <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden">
+          <div style="padding:24px 28px;background:#087e83;color:#fff;font-size:24px;font-weight:700">Wander<span style="color:#ffaa5c">ly</span></div>
+          <div style="padding:28px">
+            <p style="margin:0 0 12px;font-size:16px">Hi ${safeName},</p>
+            <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3">Reset your password</h1>
+            <p style="margin:0 0 22px;color:#475569;line-height:1.6">We received a request to reset your Wanderly password. Click the button below within <strong>${expiresMinutes} minutes</strong> to choose a new password.</p>
+            <p style="margin:0 0 24px;text-align:center"><a href="${safeUrl}" style="display:inline-block;padding:14px 26px;border-radius:12px;background:#087e83;color:#fff;text-decoration:none;font-weight:700">Reset Password</a></p>
+            <p style="margin:0;color:#64748b;font-size:12px;line-height:1.5">This reset link expires in ${expiresMinutes} minutes and can only be used once. If you didn’t request this, you can safely ignore this email.</p>
+          </div>
+        </div>
+      </div>`,
+  });
+}
+
+module.exports = {
+  sendTripInvitation,
+  sendItineraryReviewNotification,
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+  isEmailConfigured,
+};

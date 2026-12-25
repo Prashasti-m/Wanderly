@@ -32,6 +32,12 @@ async function protect(req, res, next) {
       return res.status(401).json({ message: 'Invalid or expired authentication token.' });
     }
 
+    const tokenVersion = Number.isInteger(decoded.tv) ? decoded.tv : 0;
+    const currentVersion = Number.isInteger(user.tokenVersion) ? user.tokenVersion : 0;
+    if (tokenVersion !== currentVersion) {
+      return res.status(401).json({ message: 'Session expired. Please log in again.' });
+    }
+
     req.user = user;
     return next();
   } catch (error) {
