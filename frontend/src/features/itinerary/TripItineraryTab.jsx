@@ -1177,6 +1177,7 @@ import {
   CloudSun,
   Info,
   RefreshCw,
+  Download,
 } from 'lucide-react';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
@@ -1190,6 +1191,7 @@ import DailyRouteMap from './DailyRouteMap';
 import ItineraryActivityCard from './ItineraryActivityCard';
 import ItineraryReplanModal from './ItineraryReplanModal';
 import WeatherImpactModal from './WeatherImpactModal';
+import { downloadItineraryPdf } from '../../utils/itineraryPdf';
 
 export default function TripItineraryTab({ trip, readOnly = false, replanTrigger = 0 }) {
   const isReadOnly = readOnly || trip.status === 'Completed';
@@ -1243,6 +1245,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
   const [impactError, setImpactError] = useState('');
   const [impactData, setImpactData] = useState(null);
   const impactAbortRef = useRef(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const itinerary = trip.itinerary || [];
   const versionHistory = trip.itineraryVersions || [];
@@ -1506,6 +1509,23 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
     handleOpenReplan();
   };
 
+  const handleDownloadPdf = async () => {
+    if (!displayedItinerary.length || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadItineraryPdf({
+        trip,
+        itinerary: displayedItinerary,
+        itineraryMeta: displayedMeta,
+        groupSize: displayedGroupSize,
+      });
+    } catch (error) {
+      showToast(error?.message || 'Unable to generate PDF right now.', 'error');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const dayEstimatedTotal = Number(activeDay?.budgetBreakdown?.total) ||
     (activeDay?.activities || []).reduce((sum, activity) => sum + (Number(activity.cost) || 0), 0);
   const approvalCount = (itineraryMeta.approvedBy || []).length;
@@ -1533,37 +1553,58 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
     <div className="space-y-6">
       {/* AI-Powered Day-Wise Itinerary Summary */}
       <section className="min-w-0 space-y-4 rounded-3xl border border-slate-100 bg-white p-5 sm:p-6 shadow-soft">
-          <div className="flex items-start gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
-              <Bot className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-lg font-bold text-[#172B4D]">
-                  AI-Powered Day-Wise Itinerary
-                </h3>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                    displayedMeta.status === 'Finalized'
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : displayedMeta.status === 'Group Personalized'
-                      ? 'bg-[#087E83]/10 text-[#087E83]'
-                      : 'bg-amber-50 text-amber-700'
-                  }`}
-                >
-                  {displayedMeta.status === 'Preliminary'
-                    ? 'Preliminary – Based on Creator Preferences'
-                    : displayedMeta.status === 'Group Personalized'
-                    ? 'Group Personalized – Available Group Preferences'
-                    : 'Finalized – Approved by Group'}
-                </span>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex min-w-0 flex-1 items-start gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
+                <Bot className="h-5 w-5" />
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                {itinerary.length
-                  ? `${displayedMeta.preferenceMemberCount || 0} of ${displayedGroupSize} accepted members’ preferences considered · ${displayedGroupSize} accepted member${displayedGroupSize === 1 ? '' : 's'} in expense estimate.`
-                  : `A preliminary itinerary will use ${trip.startingLocation || 'your starting location'} and the creator’s preferences.`}
-              </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-display text-lg font-bold text-[#172B4D]">
+                    AI-Powered Day-Wise Itinerary
+                  </h3>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      displayedMeta.status === 'Finalized'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : displayedMeta.status === 'Group Personalized'
+                        ? 'bg-[#087E83]/10 text-[#087E83]'
+                        : 'bg-amber-50 text-amber-700'
+                    }`}
+                  >
+                    {displayedMeta.status === 'Preliminary'
+                      ? 'Preliminary – Based on Creator Preferences'
+                      : displayedMeta.status === 'Group Personalized'
+                      ? 'Group Personalized – Available Group Preferences'
+                      : 'Finalized – Approved by Group'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  {itinerary.length
+                    ? `${displayedMeta.preferenceMemberCount || 0} of ${displayedGroupSize} accepted members’ preferences considered · ${displayedGroupSize} accepted member${displayedGroupSize === 1 ? '' : 's'} in expense estimate.`
+                    : `A preliminary itinerary will use ${trip.startingLocation || 'your starting location'} and the creator’s preferences.`}
+                </p>
+              </div>
             </div>
+
+            {displayedItinerary.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start shrink-0"
+                disabled={downloadingPdf}
+                onClick={handleDownloadPdf}
+                iconLeft={
+                  downloadingPdf ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#087E83]" />
+                  ) : (
+                    <Download className="h-4 w-4 text-[#087E83]" />
+                  )
+                }
+              >
+                {downloadingPdf ? 'Generating PDF...' : 'Download PDF'}
+              </Button>
+            )}
           </div>
 
           {/* Budget & Cost Summary Cards */}
