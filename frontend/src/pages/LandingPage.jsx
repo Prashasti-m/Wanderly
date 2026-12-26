@@ -116,7 +116,7 @@ export default function LandingPage() {
   return (
     <PublicLayout>
       <section className="overflow-hidden bg-[#F3F7FD]">
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-16 lg:grid-cols-2 lg:px-8 lg:py-20">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pt-4 pb-14 sm:px-6 sm:pt-5 sm:pb-16 lg:grid-cols-2 lg:px-8 lg:pt-4 lg:pb-4">
           <div className="max-w-xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-[#78B8ED]/35 bg-white px-4 py-2 text-xs font-semibold text-[#163B5C] shadow-sm">
               <Sparkles className="h-3.5 w-3.5 text-[#397FC5]" />
