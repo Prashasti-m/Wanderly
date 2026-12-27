@@ -22,6 +22,8 @@ class DashboardProvider extends ChangeNotifier {
 
   DashboardProvider(this._tripService);
 
+  TripService get tripService => _tripService;
+
   List<TripModel> get trips => _trips;
   List<InvitationModel> get invitations => _invitations;
   bool get isLoading => _isLoading;
@@ -198,6 +200,16 @@ class DashboardProvider extends ChangeNotifier {
 
     await Future.wait(unreadTripIds.map(_tripService.markNotificationsRead));
     await loadDashboard(refresh: true);
+  }
+
+  void upsertTrip(TripModel updated) {
+    final idx = _trips.indexWhere((t) => t.id == updated.id);
+    if (idx >= 0) {
+      _trips = [..._trips]..[idx] = updated;
+    } else {
+      _trips = [updated, ..._trips];
+    }
+    notifyListeners();
   }
 
   void reset() {

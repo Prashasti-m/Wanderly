@@ -40,28 +40,35 @@ class ApiClient {
         _httpClient = httpClient ?? http.Client(),
         baseUrl = (baseUrl ?? ApiConfig.baseUrl).replaceAll(RegExp(r'/+$'), '');
 
-  Future<Map<String, dynamic>> get(String endpoint, {bool authenticated = true}) =>
-      _request('GET', endpoint, authenticated: authenticated);
+  Future<Map<String, dynamic>> get(
+    String endpoint, {
+    bool authenticated = true,
+    Duration? timeout,
+  }) =>
+      _request('GET', endpoint, authenticated: authenticated, timeout: timeout);
 
   Future<Map<String, dynamic>> post(
     String endpoint, {
     Map<String, dynamic>? body,
     bool authenticated = true,
+    Duration? timeout,
   }) =>
-      _request('POST', endpoint, body: body, authenticated: authenticated);
+      _request('POST', endpoint, body: body, authenticated: authenticated, timeout: timeout);
 
   Future<Map<String, dynamic>> put(
     String endpoint, {
     Map<String, dynamic>? body,
     bool authenticated = true,
+    Duration? timeout,
   }) =>
-      _request('PUT', endpoint, body: body, authenticated: authenticated);
+      _request('PUT', endpoint, body: body, authenticated: authenticated, timeout: timeout);
 
   Future<Map<String, dynamic>> _request(
     String method,
     String endpoint, {
     Map<String, dynamic>? body,
     bool authenticated = true,
+    Duration? timeout,
   }) async {
     final uri = Uri.parse('$baseUrl$endpoint');
     final headers = <String, String>{
@@ -93,7 +100,7 @@ class ApiClient {
           ),
         _ => throw UnsupportedError('HTTP method $method not supported'),
       };
-      response = await future.timeout(ApiConfig.requestTimeout);
+      response = await future.timeout(timeout ?? ApiConfig.requestTimeout);
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,

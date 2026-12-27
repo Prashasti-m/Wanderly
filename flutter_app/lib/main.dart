@@ -4,13 +4,16 @@ import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/auth_provider.dart';
 import 'providers/dashboard_provider.dart';
+import 'providers/trip_details_provider.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/signup_screen.dart';
 import 'screens/dashboard/dashboard_screen.dart';
 import 'screens/splash/splash_screen.dart';
+import 'screens/trip_details/trip_details_screen.dart';
 import 'services/api_client.dart';
 import 'services/auth_service.dart';
+import 'services/itinerary_service.dart';
 import 'services/storage_service.dart';
 import 'services/trip_service.dart';
 
@@ -22,11 +25,13 @@ void main() {
 class WanderlyApp extends StatefulWidget {
   final AuthProvider? authProviderOverride;
   final DashboardProvider? dashboardProviderOverride;
+  final TripDetailsProvider? tripDetailsProviderOverride;
 
   const WanderlyApp({
     super.key,
     this.authProviderOverride,
     this.dashboardProviderOverride,
+    this.tripDetailsProviderOverride,
   });
 
   @override
@@ -36,6 +41,7 @@ class WanderlyApp extends StatefulWidget {
 class _WanderlyAppState extends State<WanderlyApp> {
   late final AuthProvider _authProvider;
   late final DashboardProvider _dashboardProvider;
+  late final TripDetailsProvider _tripDetailsProvider;
   late final GoRouter _router;
 
   @override
@@ -46,14 +52,27 @@ class _WanderlyAppState extends State<WanderlyApp> {
         widget.dashboardProviderOverride != null) {
       _authProvider = widget.authProviderOverride!;
       _dashboardProvider = widget.dashboardProviderOverride!;
+      _tripDetailsProvider = widget.tripDetailsProviderOverride ??
+          TripDetailsProvider(
+            tripService: _dashboardProvider.tripService,
+            itineraryService: ItineraryService(_dashboardProvider.tripService.client),
+            dashboardProvider: _dashboardProvider,
+          );
     } else {
       final storage = SecureStorageService();
       final apiClient = ApiClient(storage: storage);
       final authService = AuthService(apiClient);
       final tripService = TripService(apiClient);
+      final itineraryService = ItineraryService(apiClient);
 
       _authProvider = AuthProvider(authService: authService, storage: storage);
       _dashboardProvider = DashboardProvider(tripService);
+      _tripDetailsProvider = widget.tripDetailsProviderOverride ??
+          TripDetailsProvider(
+            tripService: tripService,
+            itineraryService: itineraryService,
+            dashboardProvider: _dashboardProvider,
+          );
 
       apiClient.onUnauthorized = () {
         _dashboardProvider.reset();
@@ -108,12 +127,21 @@ class _WanderlyAppState extends State<WanderlyApp> {
           path: '/dashboard',
           builder: (_, _) => const DashboardScreen(),
         ),
+        GoRoute(
+          path: '/trips/:tripId',
+          builder: (_, state) => TripDetailsScreen(
+            tripId: state.pathParameters['tripId'] ?? '',
+          ),
+        ),
       ],
     );
   }
 
   @override
   void dispose() {
+    if (widget.tripDetailsProviderOverride == null) {
+      _tripDetailsProvider.dispose();
+    }
     _router.dispose();
     super.dispose();
   }
@@ -124,6 +152,7 @@ class _WanderlyAppState extends State<WanderlyApp> {
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
         ChangeNotifierProvider<DashboardProvider>.value(value: _dashboardProvider),
+        ChangeNotifierProvider<TripDetailsProvider>.value(value: _tripDetailsProvider),
       ],
       child: MaterialApp.router(
         title: 'Wanderly',

@@ -1,12 +1,25 @@
 import '../core/constants/api_config.dart';
 import '../models/invitation_model.dart';
+import '../models/itinerary_model.dart';
 import '../models/trip_model.dart';
 import 'api_client.dart';
+
+class TripDetailsResponse {
+  final TripModel trip;
+  final List<TripInvitationItemModel> invitations;
+
+  const TripDetailsResponse({
+    required this.trip,
+    this.invitations = const [],
+  });
+}
 
 class TripService {
   final ApiClient _client;
 
   TripService(this._client);
+
+  ApiClient get client => _client;
 
   Future<List<TripModel>> getTrips() async {
     final data = await _client.get(ApiConfig.trips);
@@ -16,12 +29,25 @@ class TripService {
   }
 
   Future<TripModel> getTripById(String tripId) async {
+    final details = await getTripDetailsById(tripId);
+    return details.trip;
+  }
+
+  Future<TripDetailsResponse> getTripDetailsById(String tripId) async {
     final data = await _client.get('${ApiConfig.trips}/$tripId');
     final raw = data['trip'];
     if (raw is! Map<String, dynamic>) {
       throw const ApiException(statusCode: 404, message: 'Trip not found.');
     }
-    return TripModel.fromJson(raw);
+    final invitations = (data['invitations'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(TripInvitationItemModel.fromJson)
+            .toList() ??
+        const <TripInvitationItemModel>[];
+    return TripDetailsResponse(
+      trip: TripModel.fromJson(raw),
+      invitations: invitations,
+    );
   }
 
   Future<TripModel> createTrip({

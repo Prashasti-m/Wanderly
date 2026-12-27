@@ -1,3 +1,5 @@
+import 'itinerary_model.dart';
+
 class TripMember {
   final String id;
   final String name;
@@ -7,6 +9,9 @@ class TripMember {
   final int? budget;
   final String vibe;
   final List<String> interests;
+  final List<String> foodPreferences;
+  final List<String> accommodationPreferences;
+  final List<String> activityPreferences;
   final bool preferencesSubmitted;
 
   const TripMember({
@@ -18,8 +23,13 @@ class TripMember {
     this.budget,
     this.vibe = '',
     this.interests = const [],
+    this.foodPreferences = const [],
+    this.accommodationPreferences = const [],
+    this.activityPreferences = const [],
     this.preferencesSubmitted = false,
   });
+
+  bool get isOrganizer => role.trim().toLowerCase() == 'organizer';
 
   factory TripMember.fromJson(Map<String, dynamic> json) {
     final rawBudget = json['budget'];
@@ -32,6 +42,13 @@ class TripMember {
       budget: rawBudget is num ? rawBudget.round() : int.tryParse('${rawBudget ?? ''}'),
       vibe: (json['vibe'] ?? '').toString(),
       interests: (json['interests'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      foodPreferences:
+          (json['foodPreferences'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      accommodationPreferences:
+          (json['accommodationPreferences'] as List?)?.map((e) => e.toString()).toList() ??
+              const [],
+      activityPreferences:
+          (json['activityPreferences'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       preferencesSubmitted: json['preferencesSubmitted'] == true,
     );
   }
@@ -98,6 +115,7 @@ class TripModel {
   ];
 
   final String id;
+  final String createdBy;
   final String name;
   final String description;
   final String startingLocation;
@@ -110,19 +128,29 @@ class TripModel {
   final List<String> interests;
   final String coverImage;
   final String status;
+  final String weatherSummary;
+  final String weatherLabel;
+  final String weatherAttribution;
   final List<TripMember> members;
   final int submittedPreferencesCount;
   final int totalGroupBudget;
   final int itineraryDaysCount;
   final int expensesCount;
   final double totalExpenses;
+  final int packingTotalCount;
+  final int packingPackedCount;
   final String generationStatus;
   final String generationError;
+  final Map<String, dynamic>? budgetRecommendation;
+  final List<ItineraryDayModel> itinerary;
+  final ItineraryMetaModel itineraryMeta;
+  final List<ItineraryVersionModel> itineraryVersions;
   final List<TripNotification> notifications;
   final int unreadNotificationCount;
 
   const TripModel({
     required this.id,
+    this.createdBy = '',
     required this.name,
     this.description = '',
     this.startingLocation = '',
@@ -135,14 +163,23 @@ class TripModel {
     this.interests = const [],
     this.coverImage = '',
     this.status = 'Planning',
+    this.weatherSummary = '',
+    this.weatherLabel = '',
+    this.weatherAttribution = 'Open-Meteo',
     this.members = const [],
     this.submittedPreferencesCount = 0,
     this.totalGroupBudget = 0,
     this.itineraryDaysCount = 0,
     this.expensesCount = 0,
     this.totalExpenses = 0,
+    this.packingTotalCount = 0,
+    this.packingPackedCount = 0,
     this.generationStatus = '',
     this.generationError = '',
+    this.budgetRecommendation,
+    this.itinerary = const [],
+    this.itineraryMeta = const ItineraryMetaModel(),
+    this.itineraryVersions = const [],
     this.notifications = const [],
     this.unreadNotificationCount = 0,
   });
@@ -150,7 +187,23 @@ class TripModel {
   int get memberCount => members.isNotEmpty ? members.length : (expectedMembers > 0 ? expectedMembers : 1);
   bool get isCompleted => status == 'Completed';
   bool get isGenerating => generationStatus == 'pending' || generationStatus == 'running';
-  bool get generationFailed => generationStatus == 'failed' && itineraryDaysCount == 0;
+  bool get generationFailed => generationStatus == 'failed' && itinerary.isEmpty;
+
+  bool isCreator(String? userId) {
+    if (userId == null || userId.trim().isEmpty) return false;
+    if (createdBy.isNotEmpty && createdBy == userId) return true;
+    return members.any((m) => m.id == userId && m.isOrganizer);
+  }
+
+  bool isMember(String? userId) {
+    if (userId == null || userId.trim().isEmpty) return false;
+    return isCreator(userId) || members.any((m) => m.id == userId);
+  }
+
+  bool hasApprovedItinerary(String? userId) {
+    if (userId == null || userId.trim().isEmpty) return false;
+    return itineraryMeta.approvedBy.contains(userId);
+  }
 
   factory TripModel.fromJson(Map<String, dynamic> json) {
     final id = (json['id'] ?? json['_id'] ?? '').toString();
@@ -189,6 +242,41 @@ class TripModel {
         ? json['generation'] as Map<String, dynamic>
         : const <String, dynamic>{};
 
+    final rawCreatedBy = json['createdBy'];
+    final createdById = rawCreatedBy is Map<String, dynamic>
+        ? (rawCreatedBy['id'] ?? rawCreatedBy['_id'] ?? '').toString()
+        : (rawCreatedBy ?? '').toString();
+
+    final itineraryList = (json['itinerary'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ItineraryDayModel.fromJson)
+            .toList() ??
+        const <ItineraryDayModel>[];
+
+    final versionsList = (json['itineraryVersions'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ItineraryVersionModel.fromJson)
+            .toList() ??
+        const <ItineraryVersionModel>[];
+
+    final meta = ItineraryMetaModel.fromJson(
+      json['itineraryMeta'] is Map<String, dynamic>
+          ? json['itineraryMeta'] as Map<String, dynamic>
+          : null,
+    );
+
+    final weatherMeta = json['weatherMeta'] is Map<String, dynamic>
+        ? json['weatherMeta'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+
+    final packingList = (json['packingList'] as List?) ?? const [];
+    final packedCount = packingList
+        .whereType<Map<String, dynamic>>()
+        .where((item) => item['packed'] == true)
+        .length;
+
+    final rawBudgetRec = generation['budgetRecommendation'];
+
     final notificationsList = (json['notifications'] as List?)
             ?.whereType<Map<String, dynamic>>()
             .map((entry) => TripNotification.fromJson(entry, tripId: id, tripName: name))
@@ -202,6 +290,7 @@ class TripModel {
 
     return TripModel(
       id: id,
+      createdBy: createdById,
       name: name,
       description: (json['description'] ?? '').toString(),
       startingLocation: (json['startingLocation'] ?? '').toString(),
@@ -218,14 +307,24 @@ class TripModel {
       interests: (json['interests'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       coverImage: (json['coverImage'] ?? '').toString(),
       status: (json['status'] ?? 'Planning').toString(),
+      weatherSummary: (json['weatherSummary'] ?? '').toString(),
+      weatherLabel: (weatherMeta['label'] ?? '').toString(),
+      weatherAttribution: (weatherMeta['attribution'] ?? 'Open-Meteo').toString(),
       members: membersList,
       submittedPreferencesCount: submittedCount,
       totalGroupBudget: groupBudget,
-      itineraryDaysCount: (json['itinerary'] as List?)?.length ?? 0,
+      itineraryDaysCount: itineraryList.length,
       expensesCount: expensesList.length,
       totalExpenses: expSum,
+      packingTotalCount: packingList.length,
+      packingPackedCount: packedCount,
       generationStatus: (generation['status'] ?? '').toString(),
       generationError: (generation['error'] ?? '').toString(),
+      budgetRecommendation:
+          rawBudgetRec is Map<String, dynamic> ? Map<String, dynamic>.from(rawBudgetRec) : null,
+      itinerary: itineraryList,
+      itineraryMeta: meta,
+      itineraryVersions: versionsList,
       notifications: notificationsList,
       unreadNotificationCount: unreadCount,
     );

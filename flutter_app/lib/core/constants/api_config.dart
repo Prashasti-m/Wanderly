@@ -23,6 +23,7 @@ class ApiConfig {
   }
 
   static const Duration requestTimeout = Duration(seconds: 25);
+  static const Duration aiGenerationTimeout = Duration(seconds: 95);
 
   static const String authLogin = '/auth/login';
   static const String authRegister = '/auth/register';

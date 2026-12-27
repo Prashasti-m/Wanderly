@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
@@ -18,7 +19,6 @@ import '../../widgets/wanderly_card.dart';
 import '../../widgets/wanderly_logo.dart';
 import 'change_password_sheet.dart';
 import 'create_trip_sheet.dart';
-import 'trip_overview_sheet.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -565,7 +565,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 for (final trip in dashboard.trips.take(4)) ...[
                   TripCard(
                     trip: trip,
-                    onTap: () => TripOverviewSheet.show(context, trip),
+                    onTap: () => context.push('/trips/${trip.id}'),
                   ),
                   const SizedBox(height: 14),
                 ],
@@ -687,7 +687,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             for (final trip in filtered) ...[
               TripCard(
                 trip: trip,
-                onTap: () => TripOverviewSheet.show(context, trip),
+                onTap: () => context.push('/trips/${trip.id}'),
               ),
               const SizedBox(height: 14),
             ],
