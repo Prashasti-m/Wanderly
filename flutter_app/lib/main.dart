@@ -10,6 +10,7 @@ import 'screens/auth/login_screen.dart';
 import 'screens/auth/signup_screen.dart';
 import 'screens/dashboard/dashboard_screen.dart';
 import 'screens/splash/splash_screen.dart';
+import 'screens/trip_details/preferences_screen.dart';
 import 'screens/trip_details/trip_details_screen.dart';
 import 'services/api_client.dart';
 import 'services/auth_service.dart';
@@ -126,6 +127,12 @@ class _WanderlyAppState extends State<WanderlyApp> {
         GoRoute(
           path: '/dashboard',
           builder: (_, _) => const DashboardScreen(),
+        ),
+        GoRoute(
+          path: '/trips/:tripId/preferences',
+          builder: (_, state) => TripPreferencesScreen(
+            tripId: state.pathParameters['tripId'] ?? '',
+          ),
         ),
         GoRoute(
           path: '/trips/:tripId',

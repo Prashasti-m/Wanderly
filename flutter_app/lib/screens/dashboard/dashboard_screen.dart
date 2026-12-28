@@ -70,8 +70,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _handleAcceptInvitation(String id, String tripName) async {
     try {
-      await context.read<DashboardProvider>().acceptInvitation(id);
-      _showSnack('Joined "$tripName"!');
+      final result = await context.read<DashboardProvider>().acceptInvitation(id);
+      if (!mounted) return;
+      _showSnack(
+        result['alreadyAccepted'] == true
+            ? 'You already joined "$tripName".'
+            : 'Joined "$tripName"!',
+      );
+      final tripId = (result['tripId'] ?? '').toString();
+      if (tripId.isNotEmpty) {
+        final prefsSubmitted = result['preferencesSubmitted'] == true;
+        context.push(prefsSubmitted ? '/trips/$tripId' : '/trips/$tripId/preferences');
+      }
     } on ApiException catch (e) {
       _showSnack(e.message, isError: true);
     } catch (_) {

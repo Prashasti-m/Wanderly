@@ -63,6 +63,22 @@ class ApiClient {
   }) =>
       _request('PUT', endpoint, body: body, authenticated: authenticated, timeout: timeout);
 
+  Future<Map<String, dynamic>> patch(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool authenticated = true,
+    Duration? timeout,
+  }) =>
+      _request('PATCH', endpoint, body: body, authenticated: authenticated, timeout: timeout);
+
+  Future<Map<String, dynamic>> delete(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool authenticated = true,
+    Duration? timeout,
+  }) =>
+      _request('DELETE', endpoint, body: body, authenticated: authenticated, timeout: timeout);
+
   Future<Map<String, dynamic>> _request(
     String method,
     String endpoint, {
@@ -94,6 +110,16 @@ class ApiClient {
             body: body != null ? jsonEncode(body) : null,
           ),
         'PUT' => _httpClient.put(
+            uri,
+            headers: headers,
+            body: body != null ? jsonEncode(body) : null,
+          ),
+        'PATCH' => _httpClient.patch(
+            uri,
+            headers: headers,
+            body: body != null ? jsonEncode(body) : null,
+          ),
+        'DELETE' => _httpClient.delete(
             uri,
             headers: headers,
             body: body != null ? jsonEncode(body) : null,

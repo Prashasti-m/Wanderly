@@ -1,7 +1,13 @@
+import 'expense_model.dart';
 import 'itinerary_model.dart';
+import 'voting_place_model.dart';
 
 class TripMember {
+  /// User ID when available (`json['userId']`), falling back to `json['id']`.
   final String id;
+
+  /// Backend `members[].id` used by `tripController` expense validation.
+  final String memberId;
   final String name;
   final String email;
   final String role;
@@ -16,6 +22,7 @@ class TripMember {
 
   const TripMember({
     required this.id,
+    this.memberId = '',
     required this.name,
     required this.email,
     this.role = 'Member',
@@ -29,12 +36,25 @@ class TripMember {
     this.preferencesSubmitted = false,
   });
 
+  String get expenseMemberId => memberId.isNotEmpty ? memberId : id;
+
   bool get isOrganizer => role.trim().toLowerCase() == 'organizer';
+
+  List<String> get vibesList => vibe
+      .split(',')
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList();
 
   factory TripMember.fromJson(Map<String, dynamic> json) {
     final rawBudget = json['budget'];
+    final rawMemberId = (json['id'] ?? '').toString();
+    final rawUserId = (json['userId'] ?? '').toString();
+    final resolvedUserId = rawUserId.isNotEmpty ? rawUserId : rawMemberId;
+    final resolvedMemberId = rawMemberId.isNotEmpty ? rawMemberId : resolvedUserId;
     return TripMember(
-      id: (json['userId'] ?? json['id'] ?? '').toString(),
+      id: resolvedUserId,
+      memberId: resolvedMemberId,
       name: (json['name'] ?? '').toString(),
       email: (json['email'] ?? '').toString(),
       role: (json['role'] ?? 'Member').toString(),
@@ -114,8 +134,41 @@ class TripModel {
     'Wellness & Spa',
   ];
 
+  static const List<String> foodPreferencesPresets = [
+    'Local Street Food',
+    'Vegetarian',
+    'Vegan',
+    'Seafood',
+    'Fine Dining',
+    'Cafes & Bakeries',
+    'Halal',
+    'Budget Eats',
+  ];
+
+  static const List<String> accommodationPreferencesPresets = [
+    'Boutique Hotel',
+    'Budget Stay',
+    'Homestay',
+    'Hostel',
+    'Resort',
+    'City Center',
+    'Quiet Retreat',
+  ];
+
+  static const List<String> activityPreferencesPresets = [
+    'Heritage Walks',
+    'Museum Tours',
+    'Nature & Parks',
+    'Food Crawls',
+    'Adventure Sports',
+    'Sunrise & Sunset Spots',
+    'Shopping & Crafts',
+    'Boat & Lake Tours',
+  ];
+
   final String id;
   final String createdBy;
+  final String updatedAtRaw;
   final String name;
   final String description;
   final String startingLocation;
@@ -137,6 +190,8 @@ class TripModel {
   final int itineraryDaysCount;
   final int expensesCount;
   final double totalExpenses;
+  final List<ExpenseModel> expenses;
+  final List<VotingPlaceModel> votingPlaces;
   final int packingTotalCount;
   final int packingPackedCount;
   final String generationStatus;
@@ -151,6 +206,7 @@ class TripModel {
   const TripModel({
     required this.id,
     this.createdBy = '',
+    this.updatedAtRaw = '',
     required this.name,
     this.description = '',
     this.startingLocation = '',
@@ -172,6 +228,8 @@ class TripModel {
     this.itineraryDaysCount = 0,
     this.expensesCount = 0,
     this.totalExpenses = 0,
+    this.expenses = const [],
+    this.votingPlaces = const [],
     this.packingTotalCount = 0,
     this.packingPackedCount = 0,
     this.generationStatus = '',
@@ -189,6 +247,14 @@ class TripModel {
   bool get isGenerating => generationStatus == 'pending' || generationStatus == 'running';
   bool get generationFailed => generationStatus == 'failed' && itinerary.isEmpty;
 
+  TripMember? memberForUser(String? userId) {
+    if (userId == null || userId.trim().isEmpty) return null;
+    for (final m in members) {
+      if (m.id == userId || m.memberId == userId) return m;
+    }
+    return null;
+  }
+
   bool isCreator(String? userId) {
     if (userId == null || userId.trim().isEmpty) return false;
     if (createdBy.isNotEmpty && createdBy == userId) return true;
@@ -197,7 +263,7 @@ class TripModel {
 
   bool isMember(String? userId) {
     if (userId == null || userId.trim().isEmpty) return false;
-    return isCreator(userId) || members.any((m) => m.id == userId);
+    return isCreator(userId) || members.any((m) => m.id == userId || m.memberId == userId);
   }
 
   bool hasApprovedItinerary(String? userId) {
@@ -228,15 +294,18 @@ class TripModel {
       if (rawBudget is num) groupBudget = rawBudget.round();
     }
 
-    final expensesList = (json['expenses'] as List?) ?? const [];
-    final expSum = expensesList.fold<double>(0, (sum, item) {
-      if (item is Map<String, dynamic>) {
-        final amt = item['amount'];
-        if (amt is num) return sum + amt.toDouble();
-        return sum + (double.tryParse('${amt ?? 0}') ?? 0);
-      }
-      return sum;
-    });
+    final expensesList = (json['expenses'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ExpenseModel.fromJson)
+            .toList() ??
+        const <ExpenseModel>[];
+    final expSum = expensesList.fold<double>(0, (sum, item) => sum + item.amount);
+
+    final votingPlacesList = (json['votingPlaces'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(VotingPlaceModel.fromJson)
+            .toList() ??
+        const <VotingPlaceModel>[];
 
     final generation = json['generation'] is Map<String, dynamic>
         ? json['generation'] as Map<String, dynamic>
@@ -291,6 +360,7 @@ class TripModel {
     return TripModel(
       id: id,
       createdBy: createdById,
+      updatedAtRaw: (json['updatedAt'] ?? '').toString(),
       name: name,
       description: (json['description'] ?? '').toString(),
       startingLocation: (json['startingLocation'] ?? '').toString(),
@@ -316,6 +386,8 @@ class TripModel {
       itineraryDaysCount: itineraryList.length,
       expensesCount: expensesList.length,
       totalExpenses: expSum,
+      expenses: expensesList,
+      votingPlaces: votingPlacesList,
       packingTotalCount: packingList.length,
       packingPackedCount: packedCount,
       generationStatus: (generation['status'] ?? '').toString(),

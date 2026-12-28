@@ -12,6 +12,15 @@ class AppFormatters {
 
   static String formatCurrency(num amount) => _inrFormat.format(amount.round());
 
+  static String formatDate(String? dateStr) {
+    final parsed = _parseIsoDateOnly(dateStr);
+    if (parsed == null) {
+      final raw = (dateStr ?? '').trim();
+      return raw.isEmpty ? 'Date TBD' : raw;
+    }
+    return DateFormat('MMM d, yyyy').format(parsed);
+  }
+
   static DateTime? _parseIsoDateOnly(String? dateStr) {
     if (dateStr == null) return null;
     final trimmed = dateStr.trim();

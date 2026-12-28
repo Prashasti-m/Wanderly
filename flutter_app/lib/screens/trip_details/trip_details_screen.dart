@@ -8,9 +8,12 @@ import '../../providers/trip_details_provider.dart';
 import '../../widgets/loading_indicator.dart';
 import '../../widgets/status_banner.dart';
 import '../../widgets/wanderly_button.dart';
+import 'tabs/expenses_tab.dart';
 import 'tabs/itinerary_tab.dart';
 import 'tabs/module_placeholders_tab.dart';
 import 'tabs/overview_tab.dart';
+import 'tabs/preferences_tab.dart';
+import 'tabs/voting_tab.dart';
 
 class TripDetailsScreen extends StatefulWidget {
   final String tripId;
@@ -28,7 +31,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<TripDetailsProvider>().loadTrip(widget.tripId);
@@ -174,6 +177,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
                   Tab(text: 'Overview'),
                   Tab(text: 'Itinerary'),
                   Tab(text: 'Preferences'),
+                  Tab(text: 'Voting'),
                   Tab(text: 'Expenses'),
                   Tab(text: 'Transport'),
                 ],
@@ -190,15 +194,12 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
               onOpenItinerary: () => _tabController.animateTo(1),
             ),
             TripItineraryTab(trip: trip),
-            PreferencesOverviewTab(trip: trip),
-            WorkspaceModulePlaceholderTab(
-              icon: Icons.receipt_long_rounded,
-              title: 'Expenses & Cost Splitting',
-              summaryLine:
-                  '${trip.expensesCount} recorded • ${AppFormatters.formatCurrency(trip.totalExpenses)}',
-              description:
-                  'Expense entry, shared splits, and group settlement tracking for ${trip.name} will unlock in the next mobile phase. Existing records stay synced with the Wanderly web workspace.',
+            TripPreferencesTab(
+              trip: trip,
+              onSwitchToItinerary: () => _tabController.animateTo(1),
             ),
+            TripVotingTab(trip: trip),
+            TripExpensesTab(trip: trip),
             WorkspaceModulePlaceholderTab(
               icon: Icons.train_rounded,
               title: 'Transportation Planning',

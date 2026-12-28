@@ -25,6 +25,8 @@ class TripDetailsProvider extends ChangeNotifier {
   String _actionSuccess = '';
   String _selectedVersionKey = 'current';
   final Set<int> _collapsedDays = <int>{};
+  String _workingVotePlaceId = '';
+  String _deletingExpenseId = '';
   Timer? _pollTimer;
   bool _disposed = false;
 
@@ -50,6 +52,11 @@ class TripDetailsProvider extends ChangeNotifier {
   String get actionError => _actionError;
   String get actionSuccess => _actionSuccess;
   String get selectedVersionKey => _selectedVersionKey;
+  String get workingVotePlaceId => _workingVotePlaceId;
+  String get deletingExpenseId => _deletingExpenseId;
+
+  bool isVotingOnPlace(String placeId) => _workingVotePlaceId == placeId;
+  bool isDeletingExpense(String expenseId) => _deletingExpenseId == expenseId;
 
   bool isDayExpanded(int dayNumber) => !_collapsedDays.contains(dayNumber);
 
@@ -410,6 +417,265 @@ class TripDetailsProvider extends ChangeNotifier {
     } finally {
       if (!_disposed) {
         _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> savePreferences({
+    required int budget,
+    required String vibe,
+    required List<String> interests,
+    List<String> foodPreferences = const [],
+    List<String> accommodationPreferences = const [],
+    List<String> activityPreferences = const [],
+  }) async {
+    final current = _trip;
+    if (current == null || _isMutating) return false;
+
+    _isMutating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.saveTripPreferences(
+        tripId: current.id,
+        budget: budget,
+        vibe: vibe,
+        interests: interests,
+        foodPreferences: foodPreferences,
+        accommodationPreferences: accommodationPreferences,
+        activityPreferences: activityPreferences,
+        expectedUpdatedAt: current.updatedAtRaw,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      _actionSuccess = 'Your individual preferences were saved!';
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Unable to save your preferences right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> addExpense({
+    required String title,
+    required String category,
+    required int amount,
+    required String paidById,
+    required List<String> splitAmongIds,
+    String date = '',
+  }) async {
+    final current = _trip;
+    if (current == null || _isMutating) return false;
+
+    _isMutating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.addExpense(
+        tripId: current.id,
+        title: title,
+        category: category,
+        amount: amount,
+        paidById: paidById,
+        splitAmongIds: splitAmongIds,
+        date: date,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      _actionSuccess = 'Logged "${title.trim()}".';
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Unable to save expense right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> updateExpense({
+    required String expenseId,
+    required String title,
+    required String category,
+    required int amount,
+    required String paidById,
+    required List<String> splitAmongIds,
+    String date = '',
+  }) async {
+    final current = _trip;
+    if (current == null || _isMutating) return false;
+
+    _isMutating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.updateExpense(
+        tripId: current.id,
+        expenseId: expenseId,
+        title: title,
+        category: category,
+        amount: amount,
+        paidById: paidById,
+        splitAmongIds: splitAmongIds,
+        date: date,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      _actionSuccess = 'Updated "${title.trim()}".';
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Unable to update expense right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> deleteExpense(String expenseId) async {
+    final current = _trip;
+    if (current == null || _deletingExpenseId.isNotEmpty) return false;
+
+    _deletingExpenseId = expenseId;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.deleteExpense(
+        tripId: current.id,
+        expenseId: expenseId,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      _actionSuccess = 'Expense removed.';
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Unable to remove expense right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _deletingExpenseId = '';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> addVotingPlace({
+    required String name,
+    required String category,
+    required String description,
+    required int estimatedCost,
+  }) async {
+    final current = _trip;
+    if (current == null || _isMutating) return false;
+
+    _isMutating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.addVotingPlace(
+        tripId: current.id,
+        name: name,
+        category: category,
+        description: description,
+        estimatedCost: estimatedCost,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      _actionSuccess = 'Added "${name.trim()}" to group voting!';
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Unable to add this suggestion right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> voteOnPlace({
+    required String placeId,
+    required String? vote,
+  }) async {
+    final current = _trip;
+    if (current == null || _workingVotePlaceId.isNotEmpty) return false;
+
+    _workingVotePlaceId = placeId;
+    _actionError = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.voteOnPlace(
+        tripId: current.id,
+        placeId: placeId,
+        vote: vote,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Unable to save your vote right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _workingVotePlaceId = '';
         notifyListeners();
       }
     }
