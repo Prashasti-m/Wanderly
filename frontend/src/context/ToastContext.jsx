@@ -15,10 +15,10 @@ export function ToastProvider({ children }) {
   }, []);
 
   const showToast = useCallback(
-    (message, type = 'success') => {
+    (message, type = 'success', duration = 3500) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setToasts((prev) => [...prev, { id, message, type }]);
-      setTimeout(() => removeToast(id), 3500);
+      setTimeout(() => removeToast(id), duration);
     },
     [removeToast]
   );

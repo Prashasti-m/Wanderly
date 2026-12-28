@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
@@ -38,6 +38,7 @@ export default function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setSubmitError('');
     clearToasts('error');
     const validationErrors = validateLogin(form);
@@ -171,6 +172,14 @@ export default function LoginPage() {
             </button>
           </div>
           {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
+          <div className="mt-1.5 flex justify-end">
+            <Link
+              to="/forgot-password"
+              className="text-xs font-semibold text-[#1E72C9] hover:text-[#174E9C] hover:underline underline-offset-2"
+            >
+              Forgot Password?
+            </Link>
+          </div>
         </div>
 
         <Button

@@ -46,13 +46,99 @@ export const authService = {
     return data.user;
   },
 
-  async signUp({ name, email, password }) {
+  async signUp({ name, email, password, confirmPassword }) {
     const data = await request('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, confirmPassword }),
     });
-    persistSession(data.token, data.user);
-    return data.user;
+    if (data.token && data.user) {
+      persistSession(data.token, data.user);
+    }
+    return data;
+  },
+
+  async verifyEmail(token) {
+    const data = await request('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    if (data.token && data.user) {
+      persistSession(data.token, data.user);
+    }
+    return data;
+  },
+
+  async resendVerification(email) {
+    return request('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async forgotPassword(email) {
+    return request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async resetPassword({ token, password, confirmPassword }) {
+    return request('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password, confirmPassword }),
+    });
+  },
+
+  async changePassword({ currentPassword, newPassword, confirmNewPassword }) {
+    const data = await request('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword, confirmNewPassword }),
+    });
+    if (data.token && data.user) {
+      persistSession(data.token, data.user);
+    }
+    return data;
+  },
+
+  async updateProfile(profile) {
+    const data = await request('/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(profile),
+    });
+    if (data?.user) {
+      persistSession(this.getToken(), data.user);
+    }
+    return data;
+  },
+
+  async requestEmailChange(email) {
+    const data = await request('/auth/email-change', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    if (data?.user) {
+      persistSession(this.getToken(), data.user);
+    }
+    return data;
+  },
+
+  async verifyEmailChange(token) {
+    const data = await request('/auth/verify-email-change', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    if (data?.stage === 'updated' && this.getToken()) {
+      const currentUser = this.getCurrentUser();
+      if (currentUser?.pendingEmail) {
+        persistSession(this.getToken(), {
+          ...currentUser,
+          email: currentUser.pendingEmail,
+          pendingEmail: '',
+          emailChangeStage: '',
+        });
+      }
+    }
+    return data;
   },
 
   async loginWithGoogle(credential) {

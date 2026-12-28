@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Wallet,
   Calendar,
@@ -661,6 +662,20 @@ export default function TripOverviewTab({
           className="space-y-4"
           noValidate
         >
+          {user?.isEmailVerified === false && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              Please verify your email in{' '}
+              <Link
+                to="/settings"
+                onClick={() => setInviteOpen(false)}
+                className="font-bold underline underline-offset-2"
+              >
+                Account Settings
+              </Link>{' '}
+              before sending trip invitations.
+            </div>
+          )}
+
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-[#172B45]">
               Friend’s Email Address
