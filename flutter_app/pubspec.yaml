@@ -43,6 +43,9 @@ dependencies:
   flutter_svg: ^2.6.0
   google_fonts: ^9.0.0
   intl: ^0.20.3
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

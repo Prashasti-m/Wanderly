@@ -27,6 +27,12 @@ class TripDetailsProvider extends ChangeNotifier {
   final Set<int> _collapsedDays = <int>{};
   String _workingVotePlaceId = '';
   String _deletingExpenseId = '';
+  String _busyPackingItemId = '';
+  bool _isRefreshingPacking = false;
+  bool _isSearchingTransport = false;
+  bool _isSavingTransportSelection = false;
+  bool _isSavingVehicleSettings = false;
+  String _transportError = '';
   Timer? _pollTimer;
   bool _disposed = false;
 
@@ -57,6 +63,12 @@ class TripDetailsProvider extends ChangeNotifier {
 
   bool isVotingOnPlace(String placeId) => _workingVotePlaceId == placeId;
   bool isDeletingExpense(String expenseId) => _deletingExpenseId == expenseId;
+  bool isPackingItemBusy(String itemId) => _busyPackingItemId == itemId;
+  bool get isRefreshingPacking => _isRefreshingPacking;
+  bool get isSearchingTransport => _isSearchingTransport;
+  bool get isSavingTransportSelection => _isSavingTransportSelection;
+  bool get isSavingVehicleSettings => _isSavingVehicleSettings;
+  String get transportError => _transportError;
 
   bool isDayExpanded(int dayNumber) => !_collapsedDays.contains(dayNumber);
 
@@ -676,6 +688,282 @@ class TripDetailsProvider extends ChangeNotifier {
     } finally {
       if (!_disposed) {
         _workingVotePlaceId = '';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> addPackingItem({
+    required String name,
+    required String category,
+  }) async {
+    final current = _trip;
+    if (current == null || _isMutating) return false;
+
+    _isMutating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.addPackingItem(
+        tripId: current.id,
+        name: name,
+        category: category,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      _actionSuccess = 'Added "${name.trim()}" to $category.';
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Could not add packing item.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> togglePackingItem({
+    required String itemId,
+    required bool packed,
+  }) async {
+    final current = _trip;
+    if (current == null || _busyPackingItemId.isNotEmpty) return false;
+
+    _busyPackingItemId = itemId;
+    _actionError = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.togglePackingItem(
+        tripId: current.id,
+        itemId: itemId,
+        packed: packed,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Could not update packing item.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _busyPackingItemId = '';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> removePackingItem(String itemId, {String itemName = ''}) async {
+    final current = _trip;
+    if (current == null || _busyPackingItemId.isNotEmpty) return false;
+
+    _busyPackingItemId = itemId;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.removePackingItem(
+        tripId: current.id,
+        itemId: itemId,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      if (itemName.isNotEmpty) {
+        _actionSuccess = 'Removed "$itemName".';
+      }
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Could not remove packing item.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _busyPackingItemId = '';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> refreshPackingList({bool enrich = true}) async {
+    final current = _trip;
+    if (current == null || _isRefreshingPacking) return false;
+
+    _isRefreshingPacking = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.refreshPackingList(
+        tripId: current.id,
+        enrich: enrich,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      final label = updated.weatherMeta.label.isNotEmpty
+          ? updated.weatherMeta.label
+          : 'weather estimate';
+      _actionSuccess =
+          'Packing list updated using $label. Packed & custom items kept.';
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _actionError = 'Could not refresh weather & packing list.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isRefreshingPacking = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> searchTransportation({bool refresh = false}) async {
+    final current = _trip;
+    if (current == null || _isSearchingTransport || current.isCompleted) {
+      return false;
+    }
+    if (current.startingLocation.trim().isEmpty || current.itinerary.isEmpty) {
+      return false;
+    }
+
+    _isSearchingTransport = true;
+    _transportError = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.searchTransportation(
+        tripId: current.id,
+        refresh: refresh,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _transportError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _transportError = 'Unable to load transportation options.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isSearchingTransport = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> selectTransportationOption({
+    required String direction,
+    required String optionId,
+  }) async {
+    final current = _trip;
+    if (current == null || _isSavingTransportSelection || current.isCompleted) {
+      return false;
+    }
+
+    _isSavingTransportSelection = true;
+    _transportError = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.selectTransportationOption(
+        tripId: current.id,
+        direction: direction,
+        optionId: optionId,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _transportError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _transportError = 'Unable to save selected transportation option.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isSavingTransportSelection = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> updateVehicleSettings({
+    required String fuelType,
+    required double mileage,
+    required double fuelPriceINR,
+    required double? tollChargesINR,
+    required double otherCostsINR,
+    required int passengers,
+  }) async {
+    final current = _trip;
+    if (current == null || _isSavingVehicleSettings || current.isCompleted) {
+      return false;
+    }
+
+    _isSavingVehicleSettings = true;
+    _transportError = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.updateVehicleSettings(
+        tripId: current.id,
+        fuelType: fuelType,
+        mileage: mileage,
+        fuelPriceINR: fuelPriceINR,
+        tollChargesINR: tollChargesINR,
+        otherCostsINR: otherCostsINR,
+        passengers: passengers,
+      );
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      return true;
+    } on ApiException catch (e) {
+      if (_disposed) return false;
+      _transportError = e.message;
+      return false;
+    } catch (_) {
+      if (_disposed) return false;
+      _transportError = 'Unable to recalculate private vehicle cost.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isSavingVehicleSettings = false;
         notifyListeners();
       }
     }

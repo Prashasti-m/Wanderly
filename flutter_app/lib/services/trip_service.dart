@@ -258,4 +258,152 @@ class TripService {
     }
     return TripModel.fromJson(raw);
   }
+
+  Future<TripModel> addPackingItem({
+    required String tripId,
+    required String name,
+    required String category,
+  }) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/packing',
+      body: {
+        'name': name.trim(),
+        'category': category.trim(),
+      },
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected add-packing-item response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<TripModel> togglePackingItem({
+    required String tripId,
+    required String itemId,
+    required bool packed,
+  }) async {
+    final data = await _client.patch(
+      '${ApiConfig.trips}/$tripId/packing/${Uri.encodeComponent(itemId)}',
+      body: {'packed': packed},
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected toggle-packing-item response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<TripModel> removePackingItem({
+    required String tripId,
+    required String itemId,
+  }) async {
+    final data = await _client.delete(
+      '${ApiConfig.trips}/$tripId/packing/${Uri.encodeComponent(itemId)}',
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected remove-packing-item response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<TripModel> refreshPackingList({
+    required String tripId,
+    bool enrich = true,
+  }) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/packing/refresh',
+      timeout: ApiConfig.aiGenerationTimeout,
+      body: {'enrich': enrich},
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected refresh-packing response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<TripModel> searchTransportation({
+    required String tripId,
+    bool refresh = false,
+  }) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/transportation/search',
+      timeout: ApiConfig.aiGenerationTimeout,
+      body: {'refresh': refresh},
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected transportation search response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<TripModel> selectTransportationOption({
+    required String tripId,
+    required String direction,
+    required String optionId,
+  }) async {
+    final data = await _client.put(
+      '${ApiConfig.trips}/$tripId/transportation/selection',
+      body: {
+        'direction': direction,
+        'optionId': optionId,
+      },
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected transportation selection response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<TripModel> updateVehicleSettings({
+    required String tripId,
+    required String fuelType,
+    required double mileage,
+    required double fuelPriceINR,
+    required double? tollChargesINR,
+    required double otherCostsINR,
+    required int passengers,
+  }) async {
+    final data = await _client.put(
+      '${ApiConfig.trips}/$tripId/transportation/vehicle-settings',
+      body: {
+        'fuelType': fuelType,
+        'mileage': mileage,
+        'fuelPriceINR': fuelPriceINR,
+        'tollChargesINR': tollChargesINR,
+        'otherCostsINR': otherCostsINR,
+        'passengers': passengers,
+      },
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected vehicle-settings response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
 }

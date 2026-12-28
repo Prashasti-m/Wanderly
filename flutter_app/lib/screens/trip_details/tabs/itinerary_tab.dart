@@ -7,6 +7,7 @@ import '../../../models/trip_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/trip_details_provider.dart';
 import '../../../widgets/activity_card.dart';
+import '../../../widgets/daily_route_map.dart';
 import '../../../widgets/empty_state_view.dart';
 import '../../../widgets/status_banner.dart';
 import '../../../widgets/wanderly_button.dart';
@@ -1012,6 +1013,8 @@ class _ItineraryDaySection extends StatelessWidget {
                       style: TextStyle(fontSize: 13, color: AppColors.muted),
                     )
                   else ...[
+                    DailyRouteMap(day: day),
+                    const SizedBox(height: 12),
                     for (final slotName in orderedSlots) ...[
                       if (day.activitiesForSlot(slotName).isNotEmpty) ...[
                         Padding(

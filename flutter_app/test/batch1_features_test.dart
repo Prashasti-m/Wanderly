@@ -613,7 +613,13 @@ void main() {
       expect(find.text('Mattupetty Dam'), findsAtLeastNWidgets(1));
 
       // 3. Expenses Tab
-      await tester.tap(find.text('Expenses'));
+      final expensesTab = find.descendant(
+        of: find.byType(TabBar),
+        matching: find.text('Expenses'),
+      );
+      await tester.ensureVisible(expensesTab);
+      await tester.pumpAndSettle();
+      await tester.tap(expensesTab);
       await tester.pumpAndSettle();
       expect(find.byType(TripExpensesTab), findsOneWidget);
       final expensesScroll = find.descendant(
@@ -743,7 +749,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Suggest a Place'), findsNothing);
 
-      await tester.tap(find.text('Expenses'));
+      final expensesTab = find.descendant(
+        of: find.byType(TabBar),
+        matching: find.text('Expenses'),
+      );
+      await tester.ensureVisible(expensesTab);
+      await tester.pumpAndSettle();
+      await tester.tap(expensesTab);
       await tester.pumpAndSettle();
       expect(find.text('Add Expense'), findsNothing);
       expect(find.text('Read-only'), findsOneWidget);

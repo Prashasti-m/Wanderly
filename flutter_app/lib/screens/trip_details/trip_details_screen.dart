@@ -10,9 +10,11 @@ import '../../widgets/status_banner.dart';
 import '../../widgets/wanderly_button.dart';
 import 'tabs/expenses_tab.dart';
 import 'tabs/itinerary_tab.dart';
-import 'tabs/module_placeholders_tab.dart';
+import 'tabs/map_tab.dart';
 import 'tabs/overview_tab.dart';
+import 'tabs/packing_tab.dart';
 import 'tabs/preferences_tab.dart';
+import 'tabs/transportation_tab.dart';
 import 'tabs/voting_tab.dart';
 
 class TripDetailsScreen extends StatefulWidget {
@@ -31,7 +33,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(length: 8, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<TripDetailsProvider>().loadTrip(widget.tripId);
@@ -178,8 +180,10 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
                   Tab(text: 'Itinerary'),
                   Tab(text: 'Preferences'),
                   Tab(text: 'Voting'),
-                  Tab(text: 'Expenses'),
+                  Tab(text: 'Map'),
                   Tab(text: 'Transport'),
+                  Tab(text: 'Expenses'),
+                  Tab(text: 'Packing'),
                 ],
               ),
             ),
@@ -199,16 +203,13 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
               onSwitchToItinerary: () => _tabController.animateTo(1),
             ),
             TripVotingTab(trip: trip),
-            TripExpensesTab(trip: trip),
-            WorkspaceModulePlaceholderTab(
-              icon: Icons.train_rounded,
-              title: 'Transportation Planning',
-              summaryLine: trip.startingLocation.trim().isNotEmpty
-                  ? '${trip.startingLocation} → ${trip.destination}'
-                  : trip.destination,
-              description:
-                  'Real-time train, bus, and private road cost comparison plus outbound/return route selection will unlock in the next mobile phase.',
+            TripMapTab(trip: trip),
+            TripTransportationTab(
+              trip: trip,
+              onOpenItinerary: () => _tabController.animateTo(1),
             ),
+            TripExpensesTab(trip: trip),
+            TripPackingTab(trip: trip),
           ],
         ),
       ),

@@ -1,5 +1,7 @@
 import 'expense_model.dart';
 import 'itinerary_model.dart';
+import 'packing_model.dart';
+import 'transportation_model.dart';
 import 'voting_place_model.dart';
 
 class TripMember {
@@ -184,6 +186,9 @@ class TripModel {
   final String weatherSummary;
   final String weatherLabel;
   final String weatherAttribution;
+  final WeatherMetaModel weatherMeta;
+  final List<double> centerCoords;
+  final String centerDestination;
   final List<TripMember> members;
   final int submittedPreferencesCount;
   final int totalGroupBudget;
@@ -192,6 +197,8 @@ class TripModel {
   final double totalExpenses;
   final List<ExpenseModel> expenses;
   final List<VotingPlaceModel> votingPlaces;
+  final List<PackingItemModel> packingList;
+  final TransportationPlanModel transportationPlan;
   final int packingTotalCount;
   final int packingPackedCount;
   final String generationStatus;
@@ -222,6 +229,9 @@ class TripModel {
     this.weatherSummary = '',
     this.weatherLabel = '',
     this.weatherAttribution = 'Open-Meteo',
+    this.weatherMeta = const WeatherMetaModel(),
+    this.centerCoords = const [],
+    this.centerDestination = '',
     this.members = const [],
     this.submittedPreferencesCount = 0,
     this.totalGroupBudget = 0,
@@ -230,6 +240,8 @@ class TripModel {
     this.totalExpenses = 0,
     this.expenses = const [],
     this.votingPlaces = const [],
+    this.packingList = const [],
+    this.transportationPlan = const TransportationPlanModel(),
     this.packingTotalCount = 0,
     this.packingPackedCount = 0,
     this.generationStatus = '',
@@ -334,15 +346,33 @@ class TripModel {
           : null,
     );
 
-    final weatherMeta = json['weatherMeta'] is Map<String, dynamic>
+    final weatherMetaMap = json['weatherMeta'] is Map<String, dynamic>
         ? json['weatherMeta'] as Map<String, dynamic>
-        : const <String, dynamic>{};
+        : null;
+    final parsedWeatherMeta = WeatherMetaModel.fromJson(weatherMetaMap);
 
-    final packingList = (json['packingList'] as List?) ?? const [];
-    final packedCount = packingList
-        .whereType<Map<String, dynamic>>()
-        .where((item) => item['packed'] == true)
-        .length;
+    final rawCenterCoords = (json['centerCoords'] as List?) ?? const [];
+    final centerCoords = rawCenterCoords.length == 2 &&
+            rawCenterCoords[0] is num &&
+            rawCenterCoords[1] is num
+        ? [
+            (rawCenterCoords[0] as num).toDouble(),
+            (rawCenterCoords[1] as num).toDouble(),
+          ]
+        : const <double>[];
+
+    final packingModels = (json['packingList'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(PackingItemModel.fromJson)
+            .toList() ??
+        const <PackingItemModel>[];
+    final packedCount = packingModels.where((item) => item.packed).length;
+
+    final transportPlan = TransportationPlanModel.fromJson(
+      json['transportationPlan'] is Map<String, dynamic>
+          ? json['transportationPlan'] as Map<String, dynamic>
+          : null,
+    );
 
     final rawBudgetRec = generation['budgetRecommendation'];
 
@@ -378,8 +408,11 @@ class TripModel {
       coverImage: (json['coverImage'] ?? '').toString(),
       status: (json['status'] ?? 'Planning').toString(),
       weatherSummary: (json['weatherSummary'] ?? '').toString(),
-      weatherLabel: (weatherMeta['label'] ?? '').toString(),
-      weatherAttribution: (weatherMeta['attribution'] ?? 'Open-Meteo').toString(),
+      weatherLabel: (weatherMetaMap?['label'] ?? '').toString(),
+      weatherAttribution: (weatherMetaMap?['attribution'] ?? 'Open-Meteo').toString(),
+      weatherMeta: parsedWeatherMeta,
+      centerCoords: centerCoords,
+      centerDestination: (json['centerDestination'] ?? '').toString(),
       members: membersList,
       submittedPreferencesCount: submittedCount,
       totalGroupBudget: groupBudget,
@@ -388,7 +421,9 @@ class TripModel {
       totalExpenses: expSum,
       expenses: expensesList,
       votingPlaces: votingPlacesList,
-      packingTotalCount: packingList.length,
+      packingList: packingModels,
+      transportationPlan: transportPlan,
+      packingTotalCount: packingModels.length,
       packingPackedCount: packedCount,
       generationStatus: (generation['status'] ?? '').toString(),
       generationError: (generation['error'] ?? '').toString(),
