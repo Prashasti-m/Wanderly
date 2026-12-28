@@ -9,17 +9,77 @@ import '../../../providers/trip_details_provider.dart';
 import '../../../widgets/activity_card.dart';
 import '../../../widgets/daily_route_map.dart';
 import '../../../widgets/empty_state_view.dart';
+import '../../../widgets/itinerary_replan_sheet.dart';
 import '../../../widgets/status_banner.dart';
 import '../../../widgets/wanderly_button.dart';
 import '../../../widgets/wanderly_card.dart';
+import '../../../widgets/weather_impact_sheet.dart';
 
-class TripItineraryTab extends StatelessWidget {
+class TripItineraryTab extends StatefulWidget {
   final TripModel trip;
+  final int replanTrigger;
 
-  const TripItineraryTab({super.key, required this.trip});
+  const TripItineraryTab({
+    super.key,
+    required this.trip,
+    this.replanTrigger = 0,
+  });
+
+  @override
+  State<TripItineraryTab> createState() => _TripItineraryTabState();
+}
+
+class _TripItineraryTabState extends State<TripItineraryTab> {
+  @override
+  void didUpdateWidget(covariant TripItineraryTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.replanTrigger > oldWidget.replanTrigger &&
+        widget.trip.itinerary.isNotEmpty &&
+        !widget.trip.isCompleted &&
+        !widget.trip.itineraryMeta.isFinalized) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openReplanSheet(context, context.read<TripDetailsProvider>());
+        }
+      });
+    }
+  }
+
+  void _openWeatherImpactSheet(
+    BuildContext context,
+    TripDetailsProvider details,
+  ) {
+    details.setSelectedVersionKey('current');
+    WeatherImpactSheet.show(
+      context,
+      trip: widget.trip,
+      isFinalized: widget.trip.itineraryMeta.isFinalized,
+      onAnalyze: details.analyzeWeatherImpact,
+      onProceedToReplan: widget.trip.itineraryMeta.isFinalized
+          ? null
+          : () => _openReplanSheet(context, details),
+    );
+  }
+
+  void _openReplanSheet(
+    BuildContext context,
+    TripDetailsProvider details,
+  ) {
+    if (widget.trip.itinerary.isEmpty || widget.trip.itineraryMeta.isFinalized) {
+      return;
+    }
+    details.setSelectedVersionKey('current');
+    ItineraryReplanSheet.show(
+      context,
+      trip: widget.trip,
+      onFetchSuggestions: details.replanItinerary,
+      onApply: details.applyItineraryReplan,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final trip = widget.trip;
     final details = context.watch<TripDetailsProvider>();
     final userId = context.select<AuthProvider, String?>((auth) => auth.user?.id);
     final isCreator = trip.isCreator(userId);
@@ -51,6 +111,15 @@ class TripItineraryTab extends StatelessWidget {
 
     final canRegenerate =
         !trip.isCompleted && !details.isViewingArchivedVersion && !meta.isFinalized && isCreator;
+
+    final canCheckWeather = !trip.isCompleted &&
+        !details.isViewingArchivedVersion &&
+        trip.itinerary.isNotEmpty;
+
+    final canReplan = !trip.isCompleted &&
+        !details.isViewingArchivedVersion &&
+        !meta.isFinalized &&
+        trip.itinerary.isNotEmpty;
 
     return RefreshIndicator(
       color: AppColors.primaryBlue,
@@ -269,7 +338,12 @@ class TripItineraryTab extends StatelessWidget {
                 ],
 
                 if (trip.itinerary.isNotEmpty &&
-                    (canAddActivity || canRegenerate || canApprove || canReopen)) ...[
+                    (canAddActivity ||
+                        canCheckWeather ||
+                        canReplan ||
+                        canRegenerate ||
+                        canApprove ||
+                        canReopen)) ...[
                   const SizedBox(height: 14),
                   Wrap(
                     spacing: 10,
@@ -292,6 +366,30 @@ class TripItineraryTab extends StatelessWidget {
                                         ? trip.itinerary.length
                                         : durationDays,
                                   ),
+                        ),
+                      if (canCheckWeather)
+                        WanderlyButton(
+                          label: 'Check Weather Impact',
+                          iconLeft: Icons.wb_sunny_outlined,
+                          variant: WanderlyButtonVariant.outline,
+                          fullWidth: false,
+                          height: 40,
+                          borderRadius: 11,
+                          onPressed: details.isMutating || details.isGenerating
+                              ? null
+                              : () => _openWeatherImpactSheet(context, details),
+                        ),
+                      if (canReplan)
+                        WanderlyButton(
+                          label: 'Replan Itinerary',
+                          iconLeft: Icons.autorenew_rounded,
+                          variant: WanderlyButtonVariant.secondary,
+                          fullWidth: false,
+                          height: 40,
+                          borderRadius: 11,
+                          onPressed: details.isMutating || details.isGenerating
+                              ? null
+                              : () => _openReplanSheet(context, details),
                         ),
                       if (canRegenerate)
                         WanderlyButton(

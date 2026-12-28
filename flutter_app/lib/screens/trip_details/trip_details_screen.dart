@@ -4,7 +4,12 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/trip_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/trip_details_provider.dart';
+import '../../widgets/completed_trip_summary_view.dart';
+import '../../widgets/confirm_dialog.dart';
+import '../../widgets/duplicate_trip_sheet.dart';
+import '../../widgets/edit_trip_sheet.dart';
 import '../../widgets/loading_indicator.dart';
 import '../../widgets/status_banner.dart';
 import '../../widgets/wanderly_button.dart';
@@ -29,6 +34,7 @@ class TripDetailsScreen extends StatefulWidget {
 class _TripDetailsScreenState extends State<TripDetailsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  int _replanTrigger = 0;
 
   @override
   void initState() {
@@ -67,9 +73,90 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
     }
   }
 
+  void _showSnack(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? AppColors.error : AppColors.navy,
+        ),
+      );
+  }
+
+  Future<void> _openEditTrip(TripDetailsProvider details, TripModel trip) async {
+    await EditTripSheet.show(
+      context,
+      trip: trip,
+      onSave: details.updateTripDetails,
+      onAfterRegenerate: () => _tabController.animateTo(1),
+    );
+  }
+
+  Future<void> _openDuplicateTrip(
+    TripDetailsProvider details,
+    TripModel trip,
+  ) async {
+    final duplicated = await DuplicateTripSheet.show(
+      context,
+      trip: trip,
+      onConfirm: details.duplicateTrip,
+    );
+    if (duplicated != null && mounted) {
+      _showSnack('Created Draft trip "${duplicated.name}"!');
+      context.push('/trips/${duplicated.id}');
+    }
+  }
+
+  Future<void> _confirmArchive(
+    TripDetailsProvider details,
+    TripModel trip,
+  ) async {
+    final confirmed = await WanderlyConfirmDialog.show(
+      context,
+      title: 'Mark Trip as Completed?',
+      message:
+          'This moves "${trip.name}" to Previous Trips and makes it read-only for all members. You can still view everything or duplicate it later.',
+      confirmLabel: 'Mark Completed',
+    );
+    if (!confirmed || !mounted) return;
+    final ok = await details.archiveTrip();
+    if (!mounted) return;
+    if (ok) {
+      _showSnack('"${trip.name}" marked as completed.');
+    } else if (details.actionError.isNotEmpty) {
+      _showSnack(details.actionError, isError: true);
+    }
+  }
+
+  Future<void> _confirmDelete(
+    TripDetailsProvider details,
+    TripModel trip,
+  ) async {
+    final confirmed = await WanderlyConfirmDialog.show(
+      context,
+      title: 'Delete Trip Permanently?',
+      message:
+          'This permanently deletes "${trip.name}", its itinerary, votes, packing list, and invitations for all members. This action cannot be undone.',
+      confirmLabel: 'Delete Permanently',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    final ok = await details.deleteTrip();
+    if (!mounted) return;
+    if (ok) {
+      _showSnack('Permanently deleted "${trip.name}".');
+      context.go('/dashboard');
+    } else if (details.actionError.isNotEmpty) {
+      _showSnack(details.actionError, isError: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final details = context.watch<TripDetailsProvider>();
+    final userId = context.select<AuthProvider, String?>((a) => a.user?.id);
     final trip = details.trip;
 
     if (details.isLoading && trip == null) {
@@ -134,7 +221,20 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
       );
     }
 
+    final isOrganizer = trip.isCreator(userId);
+    if (trip.isCompleted) {
+      return CompletedTripSummaryView(
+        trip: trip,
+        isOrganizer: isOrganizer,
+        onBack: _navigateBack,
+        onDuplicate: () => _openDuplicateTrip(details, trip),
+        onDelete: isOrganizer ? () => _confirmDelete(details, trip) : null,
+      );
+    }
+
     final durationDays = AppFormatters.getTripDurationDays(trip.startDate, trip.endDate);
+    final canReplanFromHeader =
+        trip.itinerary.isNotEmpty && !trip.itineraryMeta.isFinalized;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -145,10 +245,31 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
               trip: trip,
               durationDays: durationDays,
               isRefreshing: details.isRefreshing,
+              isOrganizer: isOrganizer,
+              canReplan: canReplanFromHeader,
               onBack: _navigateBack,
               onRefresh: () => details.loadTrip(trip.id, refresh: true),
+              onReplan: () {
+                _tabController.animateTo(1);
+                setState(() => _replanTrigger += 1);
+              },
+              onEdit: () => _openEditTrip(details, trip),
+              onArchive: () => _confirmArchive(details, trip),
+              onDelete: () => _confirmDelete(details, trip),
+              onDuplicate: () => _openDuplicateTrip(details, trip),
             ),
           ),
+          if (trip.isDuplicatedDraft && isOrganizer)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: StatusBanner(
+                  message:
+                      'Draft trip copied from a previous journey. Update details, invite new travelers, and generate when ready.',
+                  tone: BannerTone.warning,
+                ),
+              ),
+            ),
           if (details.errorMessage.isNotEmpty)
             SliverToBoxAdapter(
               child: Padding(
@@ -196,8 +317,12 @@ class _TripDetailsScreenState extends State<TripDetailsScreen>
               trip: trip,
               invitations: details.invitations,
               onOpenItinerary: () => _tabController.animateTo(1),
+              onEditTrip: isOrganizer ? () => _openEditTrip(details, trip) : null,
             ),
-            TripItineraryTab(trip: trip),
+            TripItineraryTab(
+              trip: trip,
+              replanTrigger: _replanTrigger,
+            ),
             TripPreferencesTab(
               trip: trip,
               onSwitchToItinerary: () => _tabController.animateTo(1),
@@ -221,15 +346,29 @@ class _TripHeaderBanner extends StatelessWidget {
   final TripModel trip;
   final int durationDays;
   final bool isRefreshing;
+  final bool isOrganizer;
+  final bool canReplan;
   final VoidCallback onBack;
   final VoidCallback onRefresh;
+  final VoidCallback onReplan;
+  final VoidCallback onEdit;
+  final VoidCallback onArchive;
+  final VoidCallback onDelete;
+  final VoidCallback onDuplicate;
 
   const _TripHeaderBanner({
     required this.trip,
     required this.durationDays,
     required this.isRefreshing,
+    required this.isOrganizer,
+    required this.canReplan,
     required this.onBack,
     required this.onRefresh,
+    required this.onReplan,
+    required this.onEdit,
+    required this.onArchive,
+    required this.onDelete,
+    required this.onDuplicate,
   });
 
   @override
@@ -312,6 +451,84 @@ class _TripHeaderBanner extends StatelessWidget {
                                 ),
                               )
                             : const Icon(Icons.refresh_rounded, color: AppColors.white),
+                      ),
+                      const SizedBox(width: 4),
+                      PopupMenuButton<String>(
+                        tooltip: 'Trip actions',
+                        icon: const Icon(Icons.more_vert_rounded, color: AppColors.white),
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.white.withValues(alpha: 0.16),
+                        ),
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'replan':
+                              onReplan();
+                            case 'edit':
+                              onEdit();
+                            case 'duplicate':
+                              onDuplicate();
+                            case 'archive':
+                              onArchive();
+                            case 'delete':
+                              onDelete();
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (canReplan)
+                            const PopupMenuItem(
+                              value: 'replan',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.autorenew_rounded, size: 18, color: AppColors.teal),
+                                  SizedBox(width: 10),
+                                  Text('Replan Itinerary'),
+                                ],
+                              ),
+                            ),
+                          if (isOrganizer)
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.edit_outlined, size: 18, color: AppColors.ink),
+                                  SizedBox(width: 10),
+                                  Text('Edit Trip'),
+                                ],
+                              ),
+                            ),
+                          const PopupMenuItem(
+                            value: 'duplicate',
+                            child: Row(
+                              children: [
+                                Icon(Icons.copy_rounded, size: 18, color: AppColors.ink),
+                                SizedBox(width: 10),
+                                Text('Duplicate Trip'),
+                              ],
+                            ),
+                          ),
+                          if (isOrganizer && !trip.isDraft)
+                            const PopupMenuItem(
+                              value: 'archive',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.archive_outlined, size: 18, color: AppColors.amberText),
+                                  SizedBox(width: 10),
+                                  Text('Mark Completed'),
+                                ],
+                              ),
+                            ),
+                          if (isOrganizer)
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.error),
+                                  SizedBox(width: 10),
+                                  Text('Delete Trip', style: TextStyle(color: AppColors.error)),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),

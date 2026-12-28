@@ -740,25 +740,12 @@ void main() {
       await tester.tap(find.text('Munnar Retreat').first);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Preferences'));
-      await tester.pumpAndSettle();
+      // Matches TripDetailsPage.jsx: completed trips open the read-only dossier briefing
+      expect(find.text('Completed Trip Briefing'), findsOneWidget);
+      expect(find.text('Duplicate / Plan Again'), findsOneWidget);
       expect(find.text('Edit My Preferences'), findsNothing);
-      expect(find.textContaining('locked in read-only mode'), findsOneWidget);
-
-      await tester.tap(find.text('Voting'));
-      await tester.pumpAndSettle();
       expect(find.text('Suggest a Place'), findsNothing);
-
-      final expensesTab = find.descendant(
-        of: find.byType(TabBar),
-        matching: find.text('Expenses'),
-      );
-      await tester.ensureVisible(expensesTab);
-      await tester.pumpAndSettle();
-      await tester.tap(expensesTab);
-      await tester.pumpAndSettle();
       expect(find.text('Add Expense'), findsNothing);
-      expect(find.text('Read-only'), findsOneWidget);
     });
   });
 }

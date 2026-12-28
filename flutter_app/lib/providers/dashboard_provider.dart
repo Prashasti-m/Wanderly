@@ -212,6 +212,14 @@ class DashboardProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void removeTrip(String tripId) {
+    final next = _trips.where((t) => t.id != tripId).toList();
+    if (next.length != _trips.length) {
+      _trips = next;
+      notifyListeners();
+    }
+  }
+
   void reset() {
     _trips = const [];
     _invitations = const [];

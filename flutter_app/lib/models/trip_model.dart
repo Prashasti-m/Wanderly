@@ -183,6 +183,9 @@ class TripModel {
   final List<String> interests;
   final String coverImage;
   final String status;
+  final String completedAt;
+  final bool archivedManually;
+  final String duplicatedFrom;
   final String weatherSummary;
   final String weatherLabel;
   final String weatherAttribution;
@@ -226,6 +229,9 @@ class TripModel {
     this.interests = const [],
     this.coverImage = '',
     this.status = 'Planning',
+    this.completedAt = '',
+    this.archivedManually = false,
+    this.duplicatedFrom = '',
     this.weatherSummary = '',
     this.weatherLabel = '',
     this.weatherAttribution = 'Open-Meteo',
@@ -256,6 +262,8 @@ class TripModel {
 
   int get memberCount => members.isNotEmpty ? members.length : (expectedMembers > 0 ? expectedMembers : 1);
   bool get isCompleted => status == 'Completed';
+  bool get isDraft => status == 'Draft';
+  bool get isDuplicatedDraft => isDraft && duplicatedFrom.trim().isNotEmpty;
   bool get isGenerating => generationStatus == 'pending' || generationStatus == 'running';
   bool get generationFailed => generationStatus == 'failed' && itinerary.isEmpty;
 
@@ -407,6 +415,9 @@ class TripModel {
       interests: (json['interests'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       coverImage: (json['coverImage'] ?? '').toString(),
       status: (json['status'] ?? 'Planning').toString(),
+      completedAt: (json['completedAt'] ?? '').toString(),
+      archivedManually: json['archivedManually'] == true,
+      duplicatedFrom: (json['duplicatedFrom'] ?? '').toString(),
       weatherSummary: (json['weatherSummary'] ?? '').toString(),
       weatherLabel: (weatherMetaMap?['label'] ?? '').toString(),
       weatherAttribution: (weatherMetaMap?['attribution'] ?? 'Open-Meteo').toString(),

@@ -1,6 +1,17 @@
 import '../core/constants/api_config.dart';
 import '../models/trip_model.dart';
+import '../models/weather_replan_model.dart';
 import 'api_client.dart';
+
+class ApplyReplanResult {
+  final TripModel trip;
+  final int updatedCount;
+
+  const ApplyReplanResult({
+    required this.trip,
+    this.updatedCount = 0,
+  });
+}
 
 class GenerateItineraryResult {
   final TripModel trip;
@@ -148,5 +159,48 @@ class ItineraryService {
       );
     }
     return TripModel.fromJson(rawTrip);
+  }
+
+  Future<WeatherImpactResultModel> analyzeWeatherImpact(String tripId) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/itinerary/weather-impact',
+      timeout: ApiConfig.aiGenerationTimeout,
+      body: {},
+    );
+    return WeatherImpactResultModel.fromJson(data);
+  }
+
+  Future<ItineraryReplanResultModel> replanItinerary(String tripId) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/itinerary/replan',
+      timeout: ApiConfig.aiGenerationTimeout,
+      body: {},
+    );
+    return ItineraryReplanResultModel.fromJson(data);
+  }
+
+  Future<ApplyReplanResult> applyItineraryReplan({
+    required String tripId,
+    required List<ReplanSuggestionModel> acceptedChanges,
+  }) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/itinerary/replan/apply',
+      timeout: ApiConfig.requestTimeout,
+      body: {
+        'acceptedChanges': acceptedChanges.map((e) => e.toApplyPayload()).toList(),
+      },
+    );
+    final rawTrip = data['trip'];
+    if (rawTrip is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected replan-apply response from server.',
+      );
+    }
+    final rawCount = data['updatedCount'];
+    return ApplyReplanResult(
+      trip: TripModel.fromJson(rawTrip),
+      updatedCount: rawCount is num ? rawCount.toInt() : acceptedChanges.length,
+    );
   }
 }

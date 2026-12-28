@@ -7,8 +7,19 @@ class Validators {
   static final RegExp _tldRegex = RegExp(r'^(?:[a-z]{2,24}|xn--[a-z0-9]{2,59})$', caseSensitive: false);
   static final RegExp _domainLabelRegex = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$', caseSensitive: false);
   static final RegExp _localPartRegex = RegExp(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$", caseSensitive: false);
+  static final RegExp _gmailRegex = RegExp(
+    r'^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@gmail\.com$',
+    caseSensitive: false,
+  );
 
   static String normalizeEmail(String email) => email.trim().toLowerCase();
+
+  /// Matches `GMAIL_REGEX` in `backend/controllers/invitationController.js`.
+  static bool isValidGmailAddress(String rawEmail) {
+    final email = normalizeEmail(rawEmail);
+    if (email.isEmpty || email.contains('..')) return false;
+    return _gmailRegex.hasMatch(email);
+  }
 
   static bool isValidEmail(String rawEmail) {
     final email = normalizeEmail(rawEmail);

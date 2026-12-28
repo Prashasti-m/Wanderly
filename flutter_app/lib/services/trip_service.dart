@@ -14,6 +14,22 @@ class TripDetailsResponse {
   });
 }
 
+class UpdateTripDetailsResult {
+  final TripModel trip;
+  final List<TripInvitationItemModel> invitations;
+  final bool itineraryAffectingChanged;
+  final bool regenerated;
+  final String itineraryWarning;
+
+  const UpdateTripDetailsResult({
+    required this.trip,
+    this.invitations = const [],
+    this.itineraryAffectingChanged = false,
+    this.regenerated = false,
+    this.itineraryWarning = '',
+  });
+}
+
 class TripService {
   final ApiClient _client;
 
@@ -405,5 +421,167 @@ class TripService {
       );
     }
     return TripModel.fromJson(raw);
+  }
+
+  Future<UpdateTripDetailsResult> updateTripDetails({
+    required String tripId,
+    required String name,
+    required String destination,
+    required String startingLocation,
+    required String startDate,
+    required String endDate,
+    required int expectedMembers,
+    required int budgetPerPerson,
+    required String description,
+    bool reopenFinalized = false,
+    bool regenerate = false,
+    String? expectedUpdatedAt,
+  }) async {
+    final data = await _client.patch(
+      '${ApiConfig.trips}/$tripId',
+      timeout: regenerate ? ApiConfig.aiGenerationTimeout : ApiConfig.requestTimeout,
+      body: {
+        'name': name.trim(),
+        'destination': destination.trim(),
+        'startingLocation': startingLocation.trim(),
+        'startDate': startDate.trim(),
+        'endDate': endDate.trim(),
+        'expectedMembers': expectedMembers,
+        'budgetPerPerson': budgetPerPerson,
+        'description': description.trim(),
+        'reopenFinalized': reopenFinalized,
+        'regenerate': regenerate,
+        if (expectedUpdatedAt != null && expectedUpdatedAt.trim().isNotEmpty)
+          'expectedUpdatedAt': expectedUpdatedAt.trim(),
+      },
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected update-trip response from server.',
+      );
+    }
+    final invitations = (data['invitations'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(TripInvitationItemModel.fromJson)
+            .toList() ??
+        const <TripInvitationItemModel>[];
+    return UpdateTripDetailsResult(
+      trip: TripModel.fromJson(raw),
+      invitations: invitations,
+      itineraryAffectingChanged: data['itineraryAffectingChanged'] == true,
+      regenerated: data['regenerated'] == true,
+      itineraryWarning: (data['itineraryWarning'] ?? '').toString(),
+    );
+  }
+
+  Future<TripModel> archiveTrip(String tripId) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/archive',
+      body: {},
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected archive-trip response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<TripModel> duplicateTrip({
+    required String tripId,
+    required String name,
+    required String startDate,
+    required String endDate,
+  }) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/duplicate',
+      body: {
+        'name': name.trim(),
+        'startDate': startDate.trim(),
+        'endDate': endDate.trim(),
+      },
+    );
+    final raw = data['trip'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected duplicate-trip response from server.',
+      );
+    }
+    return TripModel.fromJson(raw);
+  }
+
+  Future<void> deleteTrip(String tripId) async {
+    await _client.delete('${ApiConfig.trips}/$tripId');
+  }
+
+  Future<List<TripInvitationItemModel>> listTripInvitations(String tripId) async {
+    final data = await _client.get('${ApiConfig.trips}/$tripId/invitations');
+    final raw = data['invitations'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(TripInvitationItemModel.fromJson)
+        .toList();
+  }
+
+  Future<TripInvitationItemModel> inviteMemberToTrip({
+    required String tripId,
+    required String email,
+  }) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/invitations',
+      body: {'email': email.trim().toLowerCase()},
+    );
+    final raw = data['invitation'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected invitation response from server.',
+      );
+    }
+    return TripInvitationItemModel.fromJson(raw);
+  }
+
+  Future<TripInvitationItemModel> resendTripInvitation({
+    required String tripId,
+    required String invitationId,
+  }) async {
+    final data = await _client.post(
+      '${ApiConfig.trips}/$tripId/invitations/${Uri.encodeComponent(invitationId)}/resend',
+      body: {},
+    );
+    final raw = data['invitation'];
+    if (raw is! Map<String, dynamic>) {
+      throw const ApiException(
+        statusCode: 500,
+        message: 'Unexpected resend-invitation response from server.',
+      );
+    }
+    return TripInvitationItemModel.fromJson(raw);
+  }
+
+  Future<void> removeTripInvitation({
+    required String tripId,
+    required String invitationId,
+  }) async {
+    await _client.delete(
+      '${ApiConfig.trips}/$tripId/invitations/${Uri.encodeComponent(invitationId)}',
+    );
+  }
+
+  Future<Map<String, dynamic>> getInvitationByToken(String token) async {
+    return _client.get('${ApiConfig.invitations}/${Uri.encodeComponent(token)}');
+  }
+
+  Future<Map<String, dynamic>> acceptInvitationByToken(String token) async {
+    return _client.post(
+      '${ApiConfig.invitations}/${Uri.encodeComponent(token)}/accept',
+      body: {},
+    );
   }
 }

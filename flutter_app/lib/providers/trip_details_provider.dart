@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/itinerary_model.dart';
 import '../models/trip_model.dart';
+import '../models/weather_replan_model.dart';
 import '../services/api_client.dart';
 import '../services/itinerary_service.dart';
 import '../services/trip_service.dart';
@@ -33,6 +34,11 @@ class TripDetailsProvider extends ChangeNotifier {
   bool _isSavingTransportSelection = false;
   bool _isSavingVehicleSettings = false;
   String _transportError = '';
+  bool _isInviting = false;
+  String _workingInvitationId = '';
+  bool _isArchiving = false;
+  bool _isDeletingTrip = false;
+  bool _isDuplicating = false;
   Timer? _pollTimer;
   bool _disposed = false;
 
@@ -69,6 +75,12 @@ class TripDetailsProvider extends ChangeNotifier {
   bool get isSavingTransportSelection => _isSavingTransportSelection;
   bool get isSavingVehicleSettings => _isSavingVehicleSettings;
   String get transportError => _transportError;
+  bool get isInviting => _isInviting;
+  String get workingInvitationId => _workingInvitationId;
+  bool isInvitationBusy(String invitationId) => _workingInvitationId == invitationId;
+  bool get isArchiving => _isArchiving;
+  bool get isDeletingTrip => _isDeletingTrip;
+  bool get isDuplicating => _isDuplicating;
 
   bool isDayExpanded(int dayNumber) => !_collapsedDays.contains(dayNumber);
 
@@ -964,6 +976,357 @@ class TripDetailsProvider extends ChangeNotifier {
     } finally {
       if (!_disposed) {
         _isSavingVehicleSettings = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  // ── Batch 3: Weather Impact & AI Replanning ──────────────────────────────
+
+  Future<WeatherImpactResultModel> analyzeWeatherImpact() async {
+    final current = _trip;
+    if (current == null) {
+      throw const ApiException(statusCode: 404, message: 'Trip not loaded.');
+    }
+    return _itineraryService.analyzeWeatherImpact(current.id);
+  }
+
+  Future<ItineraryReplanResultModel> replanItinerary() async {
+    final current = _trip;
+    if (current == null) {
+      throw const ApiException(statusCode: 404, message: 'Trip not loaded.');
+    }
+    return _itineraryService.replanItinerary(current.id);
+  }
+
+  Future<int> applyItineraryReplan(
+    List<ReplanSuggestionModel> acceptedChanges,
+  ) async {
+    final current = _trip;
+    if (current == null || acceptedChanges.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'Select at least one suggested change to apply.',
+      );
+    }
+
+    _isMutating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final result = await _itineraryService.applyItineraryReplan(
+        tripId: current.id,
+        acceptedChanges: acceptedChanges,
+      );
+      if (_disposed) return result.updatedCount;
+      _trip = result.trip;
+      _selectedVersionKey = 'current';
+      _dashboardProvider?.upsertTrip(result.trip);
+      final count = result.updatedCount;
+      _actionSuccess =
+          'Updated $count weather-affected activit${count == 1 ? 'y' : 'ies'} in your itinerary.';
+      return count;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      rethrow;
+    } catch (_) {
+      const msg = 'Unable to apply itinerary changes right now.';
+      if (!_disposed) _actionError = msg;
+      throw const ApiException(statusCode: 500, message: msg);
+    } finally {
+      if (!_disposed) {
+        _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  // ── Batch 3: Trip Lifecycle & Organizer Controls ─────────────────────────
+
+  Future<UpdateTripDetailsResult> updateTripDetails({
+    required String name,
+    required String destination,
+    required String startingLocation,
+    required String startDate,
+    required String endDate,
+    required int expectedMembers,
+    required int budgetPerPerson,
+    required String description,
+    bool reopenFinalized = false,
+    bool regenerate = false,
+  }) async {
+    final current = _trip;
+    if (current == null) {
+      throw const ApiException(statusCode: 404, message: 'Trip not loaded.');
+    }
+
+    _isMutating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final result = await _tripService.updateTripDetails(
+        tripId: current.id,
+        name: name,
+        destination: destination,
+        startingLocation: startingLocation,
+        startDate: startDate,
+        endDate: endDate,
+        expectedMembers: expectedMembers,
+        budgetPerPerson: budgetPerPerson,
+        description: description,
+        reopenFinalized: reopenFinalized,
+        regenerate: regenerate,
+        expectedUpdatedAt: current.updatedAtRaw,
+      );
+      if (_disposed) return result;
+      _trip = result.trip;
+      _invitations = result.invitations;
+      _dashboardProvider?.upsertTrip(result.trip);
+      if (result.itineraryWarning.isNotEmpty) {
+        _actionSuccess = 'Trip details saved.';
+        _actionError = result.itineraryWarning;
+      } else if (result.regenerated) {
+        _selectedVersionKey = 'current';
+        _actionSuccess = 'Trip updated and AI itinerary regenerated!';
+      } else {
+        _actionSuccess = 'Trip details updated and saved!';
+      }
+      return result;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      rethrow;
+    } catch (_) {
+      const msg = 'Unable to save trip updates right now.';
+      if (!_disposed) _actionError = msg;
+      throw const ApiException(statusCode: 500, message: msg);
+    } finally {
+      if (!_disposed) {
+        _isMutating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> archiveTrip() async {
+    final current = _trip;
+    if (current == null || _isArchiving) return false;
+
+    _isArchiving = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.archiveTrip(current.id);
+      if (_disposed) return false;
+      _trip = updated;
+      _dashboardProvider?.upsertTrip(updated);
+      _actionSuccess =
+          '"${updated.name}" marked as completed and moved to Previous Trips.';
+      return true;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) _actionError = 'Unable to archive this trip right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isArchiving = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<TripModel> duplicateTrip({
+    required String name,
+    required String startDate,
+    required String endDate,
+  }) async {
+    final current = _trip;
+    if (current == null) {
+      throw const ApiException(statusCode: 404, message: 'Trip not loaded.');
+    }
+
+    _isDuplicating = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final duplicated = await _tripService.duplicateTrip(
+        tripId: current.id,
+        name: name,
+        startDate: startDate,
+        endDate: endDate,
+      );
+      if (_disposed) return duplicated;
+      _dashboardProvider?.upsertTrip(duplicated);
+      _actionSuccess = 'Created Draft trip "${duplicated.name}"!';
+      return duplicated;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      rethrow;
+    } catch (_) {
+      const msg = 'Unable to duplicate this trip right now.';
+      if (!_disposed) _actionError = msg;
+      throw const ApiException(statusCode: 500, message: msg);
+    } finally {
+      if (!_disposed) {
+        _isDuplicating = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> deleteTrip() async {
+    final current = _trip;
+    if (current == null || _isDeletingTrip) return false;
+
+    _isDeletingTrip = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      await _tripService.deleteTrip(current.id);
+      if (_disposed) return true;
+      _dashboardProvider?.removeTrip(current.id);
+      _trip = null;
+      _invitations = const [];
+      return true;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) _actionError = 'Unable to delete this trip right now.';
+      return false;
+    } finally {
+      if (!_disposed) {
+        _isDeletingTrip = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  // ── Batch 3: Organizer Invitation Management ─────────────────────────────
+
+  Future<TripInvitationItemModel> inviteMember(String email) async {
+    final current = _trip;
+    if (current == null) {
+      throw const ApiException(statusCode: 404, message: 'Trip not loaded.');
+    }
+
+    _isInviting = true;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final invitation = await _tripService.inviteMemberToTrip(
+        tripId: current.id,
+        email: email,
+      );
+      if (_disposed) return invitation;
+      _invitations = [..._invitations, invitation];
+      if (invitation.deliveryStatus == 'sent') {
+        _actionSuccess = 'Invitation sent to ${invitation.email}.';
+      } else {
+        _actionError =
+            'Invitation saved for ${invitation.email}, but the email could not be delivered.';
+      }
+      return invitation;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      rethrow;
+    } catch (_) {
+      const msg = 'Unable to send this invitation right now.';
+      if (!_disposed) _actionError = msg;
+      throw const ApiException(statusCode: 500, message: msg);
+    } finally {
+      if (!_disposed) {
+        _isInviting = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<TripInvitationItemModel?> resendInvitation(String invitationId) async {
+    final current = _trip;
+    if (current == null || _workingInvitationId.isNotEmpty) return null;
+
+    _workingInvitationId = invitationId;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      final updated = await _tripService.resendTripInvitation(
+        tripId: current.id,
+        invitationId: invitationId,
+      );
+      if (_disposed) return updated;
+      _invitations = _invitations
+          .map((item) => item.id == invitationId ? updated : item)
+          .toList();
+      if (updated.deliveryStatus == 'sent') {
+        _actionSuccess = 'Invitation resent to ${updated.email}.';
+      } else {
+        _actionError = 'The email to ${updated.email} could not be delivered.';
+      }
+      return updated;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      return null;
+    } catch (_) {
+      if (!_disposed) {
+        _actionError = 'Unable to resend this invitation right now.';
+      }
+      return null;
+    } finally {
+      if (!_disposed) {
+        _workingInvitationId = '';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> removeInvitation(String invitationId, {String email = ''}) async {
+    final current = _trip;
+    if (current == null || _workingInvitationId.isNotEmpty) return false;
+
+    _workingInvitationId = invitationId;
+    _actionError = '';
+    _actionSuccess = '';
+    notifyListeners();
+
+    try {
+      await _tripService.removeTripInvitation(
+        tripId: current.id,
+        invitationId: invitationId,
+      );
+      if (_disposed) return true;
+      _invitations =
+          _invitations.where((item) => item.id != invitationId).toList();
+      _actionSuccess = email.isNotEmpty
+          ? 'Pending invitation to $email removed.'
+          : 'Pending invitation removed.';
+      return true;
+    } on ApiException catch (e) {
+      if (!_disposed) _actionError = e.message;
+      return false;
+    } catch (_) {
+      if (!_disposed) {
+        _actionError = 'Unable to remove this invitation right now.';
+      }
+      return false;
+    } finally {
+      if (!_disposed) {
+        _workingInvitationId = '';
         notifyListeners();
       }
     }

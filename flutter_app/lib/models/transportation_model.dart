@@ -521,6 +521,22 @@ class TransportationPlanModel {
 
   bool get hasGenerated => generatedAt.trim().isNotEmpty;
 
+  TransportationOptionModel? get selectedOutbound {
+    if (selectedOutboundOptionId.isEmpty) return null;
+    for (final opt in outboundOptions) {
+      if (opt.id == selectedOutboundOptionId) return opt;
+    }
+    return null;
+  }
+
+  TransportationOptionModel? get selectedReturn {
+    if (selectedReturnOptionId.isEmpty) return null;
+    for (final opt in returnOptions) {
+      if (opt.id == selectedReturnOptionId) return opt;
+    }
+    return null;
+  }
+
   factory TransportationPlanModel.fromJson(Map<String, dynamic>? json) {
     if (json == null) return const TransportationPlanModel();
 

@@ -14,11 +14,34 @@ class AppFormatters {
 
   static String formatDate(String? dateStr) {
     final parsed = _parseIsoDateOnly(dateStr);
-    if (parsed == null) {
-      final raw = (dateStr ?? '').trim();
-      return raw.isEmpty ? 'Date TBD' : raw;
+    if (parsed != null) {
+      return DateFormat('MMM d, yyyy').format(parsed);
     }
-    return DateFormat('MMM d, yyyy').format(parsed);
+    final raw = (dateStr ?? '').trim();
+    if (raw.isEmpty) return 'Date TBD';
+    final parsedDateTime = DateTime.tryParse(raw);
+    if (parsedDateTime != null) {
+      return DateFormat('MMM d, yyyy').format(parsedDateTime.toUtc());
+    }
+    return raw;
+  }
+
+  static String getUtcTodayIsoDate([DateTime? now]) {
+    final utc = (now ?? DateTime.now()).toUtc();
+    return '${utc.year.toString().padLeft(4, '0')}-${utc.month.toString().padLeft(2, '0')}-${utc.day.toString().padLeft(2, '0')}';
+  }
+
+  static String addDaysToIsoDate(String isoDate, int days) {
+    final parsed = _parseIsoDateOnly(isoDate);
+    if (parsed == null) return isoDate;
+    final next = parsed.add(Duration(days: days));
+    return '${next.year.toString().padLeft(4, '0')}-${next.month.toString().padLeft(2, '0')}-${next.day.toString().padLeft(2, '0')}';
+  }
+
+  static String getWeekdayLabel(String? isoDate) {
+    final parsed = _parseIsoDateOnly(isoDate);
+    if (parsed == null) return '';
+    return DateFormat('EEEE').format(parsed);
   }
 
   static DateTime? _parseIsoDateOnly(String? dateStr) {
