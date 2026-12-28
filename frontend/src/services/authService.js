@@ -100,6 +100,47 @@ export const authService = {
     return data;
   },
 
+  async updateProfile(profile) {
+    const data = await request('/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(profile),
+    });
+    if (data?.user) {
+      persistSession(this.getToken(), data.user);
+    }
+    return data;
+  },
+
+  async requestEmailChange(email) {
+    const data = await request('/auth/email-change', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    if (data?.user) {
+      persistSession(this.getToken(), data.user);
+    }
+    return data;
+  },
+
+  async verifyEmailChange(token) {
+    const data = await request('/auth/verify-email-change', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    if (data?.stage === 'updated' && this.getToken()) {
+      const currentUser = this.getCurrentUser();
+      if (currentUser?.pendingEmail) {
+        persistSession(this.getToken(), {
+          ...currentUser,
+          email: currentUser.pendingEmail,
+          pendingEmail: '',
+          emailChangeStage: '',
+        });
+      }
+    }
+    return data;
+  },
+
   async loginWithGoogle(credential) {
     const data = await request('/auth/google', {
       method: 'POST',

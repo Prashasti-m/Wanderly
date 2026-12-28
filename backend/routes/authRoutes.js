@@ -9,6 +9,9 @@ const {
   forgotPassword,
   resetPassword,
   changePassword,
+  updateProfile,
+  requestEmailChange,
+  verifyEmailChange,
   getMe,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
@@ -34,6 +37,9 @@ router.post('/google/link', googleAuthLimiter, protect, linkGoogleAccount);
 router.post('/forgot-password', forgotPasswordLimiter, forgotPassword);
 router.post('/reset-password', resetPasswordLimiter, resetPassword);
 router.post('/change-password', changePasswordLimiter, protect, changePassword);
+router.patch('/profile', authMeLimiter, protect, updateProfile);
+router.post('/email-change', verifyEmailLimiter, protect, requestEmailChange);
+router.post('/verify-email-change', verifyEmailLimiter, verifyEmailChange);
 router.get('/me', authMeLimiter, protect, getMe);
 
 module.exports = router;

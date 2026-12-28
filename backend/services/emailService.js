@@ -246,6 +246,62 @@ async function sendVerificationEmail({ to, name, verifyUrl, expiresHours = 24 })
   });
 }
 
+async function sendEmailChangeAuthorizationEmail({
+  to,
+  name,
+  pendingEmail,
+  verifyUrl,
+  expiresHours = 24,
+}) {
+  const safeName = escapeHtml(name || 'Traveler');
+  const safePendingEmail = escapeHtml(pendingEmail);
+  const safeUrl = escapeHtml(verifyUrl);
+
+  await sendBrevoEmail({
+    to,
+    subject: 'Confirm your Wanderly email change',
+    text: `Hi ${name || 'there'},\n\nA request was made to change your Wanderly email address to ${pendingEmail}. Confirm that you made this request:\n${verifyUrl}\n\nThis link expires in ${expiresHours} hours. If you did not request this change, ignore this email; your current address will remain unchanged.`,
+    html: `
+      <div style="margin:0;background:#f8fafc;padding:36px 16px;font-family:Arial,Helvetica,sans-serif;color:#172b4d">
+        <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden">
+          <div style="padding:24px 28px;background:#087e83;color:#fff;font-size:24px;font-weight:700">Wander<span style="color:#ffaa5c">ly</span></div>
+          <div style="padding:28px">
+            <p style="margin:0 0 12px;font-size:16px">Hi ${safeName},</p>
+            <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3">Confirm your email change</h1>
+            <p style="margin:0 0 12px;color:#475569;line-height:1.6">A request was made to change your Wanderly email address to:</p>
+            <p style="margin:0 0 22px;font-weight:700">${safePendingEmail}</p>
+            <p style="margin:0 0 24px;text-align:center"><a href="${safeUrl}" style="display:inline-block;padding:14px 26px;border-radius:12px;background:#087e83;color:#fff;text-decoration:none;font-weight:700">Confirm This Request</a></p>
+            <p style="margin:0;color:#64748b;font-size:12px;line-height:1.5">This link expires in ${expiresHours} hours. If you did not request this change, ignore this email; your current address will remain unchanged.</p>
+          </div>
+        </div>
+      </div>`,
+  });
+}
+
+async function sendEmailChangeVerificationEmail({ to, name, verifyUrl, expiresHours = 24 }) {
+  const safeName = escapeHtml(name || 'Traveler');
+  const safeUrl = escapeHtml(verifyUrl);
+
+  await sendBrevoEmail({
+    to,
+    subject: 'Verify your new Wanderly email address',
+    text: `Hi ${name || 'there'},\n\nConfirm that you own this email address to finish changing the email on your Wanderly account:\n${verifyUrl}\n\nThis link expires in ${expiresHours} hours. If you did not request this change, ignore this email.`,
+    html: `
+      <div style="margin:0;background:#f8fafc;padding:36px 16px;font-family:Arial,Helvetica,sans-serif;color:#172b4d">
+        <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden">
+          <div style="padding:24px 28px;background:#087e83;color:#fff;font-size:24px;font-weight:700">Wander<span style="color:#ffaa5c">ly</span></div>
+          <div style="padding:28px">
+            <p style="margin:0 0 12px;font-size:16px">Hi ${safeName},</p>
+            <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3">Verify your new email address</h1>
+            <p style="margin:0 0 22px;color:#475569;line-height:1.6">Confirm that you own this address to finish changing the email on your Wanderly account.</p>
+            <p style="margin:0 0 24px;text-align:center"><a href="${safeUrl}" style="display:inline-block;padding:14px 26px;border-radius:12px;background:#087e83;color:#fff;text-decoration:none;font-weight:700">Verify New Address</a></p>
+            <p style="margin:0;color:#64748b;font-size:12px;line-height:1.5">This link expires in ${expiresHours} hours. If you did not request this change, ignore this email.</p>
+          </div>
+        </div>
+      </div>`,
+  });
+}
+
 async function sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes = 20 }) {
   const safeName = escapeHtml(name || 'Traveler');
   const safeUrl = escapeHtml(resetUrl);
@@ -274,6 +330,8 @@ module.exports = {
   sendTripInvitation,
   sendItineraryReviewNotification,
   sendVerificationEmail,
+  sendEmailChangeAuthorizationEmail,
+  sendEmailChangeVerificationEmail,
   sendPasswordResetEmail,
   isEmailConfigured,
 };

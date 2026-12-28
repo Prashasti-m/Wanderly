@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
+const Trip = require('../models/Trip');
 const {
   normalizeEmail,
   isValidEmailFormat,
@@ -73,8 +74,18 @@ function formatUserResponse(user, options = {}) {
     id: user._id.toString(),
     name: user.name,
     email: user.email,
+    pendingEmail: user.pendingEmail || '',
+    emailChangeStage: user.emailChangeTokenStage || '',
     avatarColor: user.avatarColor,
     homeCity: user.homeCity,
+    phoneNumber: user.phoneNumber || '',
+    bio: user.bio || '',
+    pronouns: user.pronouns || '',
+    dateOfBirth: user.dateOfBirth || '',
+    travelInterests: user.travelInterests || [],
+    foodPreferences: user.foodPreferences || [],
+    emergencyContactName: user.emergencyContactName || '',
+    emergencyContactPhone: user.emergencyContactPhone || '',
     authProvider: user.authProvider || 'local',
     hasGoogleLinked: Boolean(user.googleId),
     hasPassword,
@@ -82,6 +93,116 @@ function formatUserResponse(user, options = {}) {
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
+}
+
+function clearEmailChange(user) {
+  user.pendingEmail = undefined;
+  user.emailChangeTokenHash = undefined;
+  user.emailChangeTokenStage = undefined;
+  user.emailChangeExpiresAt = undefined;
+}
+
+function parseProfileUpdates(body) {
+  const updates = {};
+  const errors = [];
+  const textFields = [
+    ['name', 'Full name', 80],
+    ['avatarColor', 'Profile color', 7],
+    ['homeCity', 'Home city', 80],
+    ['phoneNumber', 'Phone number', 30],
+    ['bio', 'Short bio', 500],
+    ['pronouns', 'Pronouns', 50],
+    ['dateOfBirth', 'Date of birth', 10],
+    ['emergencyContactName', 'Emergency contact name', 80],
+    ['emergencyContactPhone', 'Emergency contact phone', 30],
+  ];
+
+  for (const [field, label, maxLength] of textFields) {
+    if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
+    if (typeof body[field] !== 'string') {
+      errors.push(`${label} must be text.`);
+      continue;
+    }
+
+    const value = body[field].trim();
+    if (value.length > maxLength) {
+      errors.push(`${label} must be ${maxLength} characters or fewer.`);
+      continue;
+    }
+    if (field === 'name' && value.length < 2) {
+      errors.push('Full name must be at least 2 characters.');
+      continue;
+    }
+    if (field === 'avatarColor' && !/^#[0-9a-f]{6}$/i.test(value)) {
+      errors.push('Choose a valid profile color.');
+      continue;
+    }
+    if (['phoneNumber', 'emergencyContactPhone'].includes(field) && value) {
+      const digits = value.replace(/\D/g, '');
+      if (!/^[+()\d\s.-]+$/.test(value) || digits.length < 7 || digits.length > 15) {
+        errors.push(`${label} must contain 7 to 15 digits.`);
+        continue;
+      }
+    }
+    if (field === 'dateOfBirth' && value) {
+      const parsedDate = new Date(`${value}T00:00:00Z`);
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+        !Number.isNaN(parsedDate.getTime()) &&
+        parsedDate.toISOString().slice(0, 10) === value &&
+        value <= new Date().toISOString().slice(0, 10);
+      if (!validDate) {
+        errors.push('Date of birth must be a valid date that is not in the future.');
+        continue;
+      }
+    }
+    updates[field] = value;
+  }
+
+  for (const [field, label] of [
+    ['travelInterests', 'Travel interests'],
+    ['foodPreferences', 'Food preferences'],
+  ]) {
+    if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
+    const values = body[field];
+    if (!Array.isArray(values) || values.length > 20) {
+      errors.push(`${label} must contain no more than 20 items.`);
+      continue;
+    }
+
+    const normalizedValues = [];
+    const seenValues = new Set();
+    let valid = true;
+    for (const entry of values) {
+      if (typeof entry !== 'string' || entry.trim().length > 50) {
+        errors.push(`Each ${label.toLowerCase()} item must be 50 characters or fewer.`);
+        valid = false;
+        break;
+      }
+      const value = entry.trim();
+      const normalized = value.toLowerCase();
+      if (value && !seenValues.has(normalized)) {
+        normalizedValues.push(value);
+        seenValues.add(normalized);
+      }
+    }
+    if (valid) updates[field] = normalizedValues;
+  }
+
+  return { updates, errors };
+}
+
+async function isEmailInUseByAnotherAccount(email, userId) {
+  const existingUser = await User.findOne({ email });
+  if (existingUser && existingUser._id.toString() !== userId.toString()) return true;
+
+  const existingRequest = await User.findOne({ pendingEmail: email });
+  return Boolean(existingRequest && existingRequest._id.toString() !== userId.toString());
+}
+
+function handleUniqueEmailError(error, res) {
+  if (error?.code !== 11000) return false;
+  res.status(409).json({ message: 'That email address is already in use or awaiting verification.' });
+  return true;
 }
 
 function ensureDbConnected(res) {
@@ -689,6 +810,189 @@ async function changePassword(req, res, next) {
 }
 
 /**
+ * PATCH /api/v1/auth/profile
+ */
+async function updateProfile(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+
+    const { updates, errors } = parseProfileUpdates(req.body || {});
+    if (errors.length > 0) {
+      return res.status(400).json({ message: errors[0], errors });
+    }
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ message: 'Enter at least one profile detail to save.' });
+    }
+
+    Object.assign(req.user, updates);
+    await req.user.save();
+    return res.status(200).json({
+      message: 'Profile details saved.',
+      user: formatUserResponse(req.user),
+    });
+  } catch (error) {
+    if (handleUniqueEmailError(error, res)) return undefined;
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/v1/auth/email-change
+ */
+async function requestEmailChange(req, res, next) {
+  try {
+    const newEmail = normalizeEmail(req.body?.email);
+    if (!newEmail || !isValidEmailFormat(newEmail)) {
+      return res.status(400).json({ message: 'Enter a valid email address.' });
+    }
+    if (newEmail === req.user.email) {
+      return res.status(400).json({ message: 'That is already your current email address.' });
+    }
+    if (!emailService.isEmailConfigured()) {
+      return res.status(503).json({
+        message: 'Email delivery is not configured, so your address cannot be changed right now.',
+      });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    if (await isEmailInUseByAnotherAccount(newEmail, req.user._id)) {
+      return res.status(409).json({ message: 'That email address is already in use or awaiting verification.' });
+    }
+
+    const verification = createExpiringToken(EMAIL_VERIFICATION_TTL_MS);
+    req.user.pendingEmail = newEmail;
+    req.user.emailChangeTokenHash = verification.tokenHash;
+    req.user.emailChangeTokenStage = 'current';
+    req.user.emailChangeExpiresAt = verification.expiresAt;
+    await req.user.save();
+
+    try {
+      await emailService.sendEmailChangeAuthorizationEmail({
+        to: req.user.email,
+        name: req.user.name,
+        pendingEmail: newEmail,
+        verifyUrl: `${getClientBaseUrl(req)}/verify-email-change/${verification.token}`,
+        expiresHours: 24,
+      });
+    } catch {
+      clearEmailChange(req.user);
+      await req.user.save();
+      return res.status(502).json({
+        message: 'Could not send the confirmation email. Your current email address has not changed.',
+      });
+    }
+
+    return res.status(200).json({
+      message: `Confirm the request from ${req.user.email}. We will then send a verification link to ${newEmail}.`,
+      user: formatUserResponse(req.user),
+    });
+  } catch (error) {
+    if (handleUniqueEmailError(error, res)) return undefined;
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/v1/auth/verify-email-change
+ */
+async function verifyEmailChange(req, res, next) {
+  try {
+    const tokenHash = hashToken(req.body?.token || req.params?.token);
+    if (!tokenHash) {
+      return res.status(400).json({ message: 'Email change link is invalid or malformed.' });
+    }
+    if (!ensureDbConnected(res)) return undefined;
+
+    const user = await User.findOne({
+      emailChangeTokenHash: tokenHash,
+      emailChangeExpiresAt: { $gt: new Date() },
+    }).select('+emailChangeTokenHash +emailChangeTokenStage +emailChangeExpiresAt');
+    if (!user || !user.pendingEmail) {
+      return res.status(400).json({ message: 'Email change link is invalid or has expired. Please request a new one.' });
+    }
+
+    if (await isEmailInUseByAnotherAccount(user.pendingEmail, user._id)) {
+      clearEmailChange(user);
+      await user.save();
+      return res.status(409).json({ message: 'That email address is no longer available. Request a change to another address.' });
+    }
+
+    if (user.emailChangeTokenStage === 'current') {
+      const previousTokenHash = user.emailChangeTokenHash;
+      const previousExpiresAt = user.emailChangeExpiresAt;
+      const verification = createExpiringToken(EMAIL_VERIFICATION_TTL_MS);
+      user.emailChangeTokenHash = verification.tokenHash;
+      user.emailChangeTokenStage = 'new';
+      user.emailChangeExpiresAt = verification.expiresAt;
+      await user.save();
+
+      try {
+        await emailService.sendEmailChangeVerificationEmail({
+          to: user.pendingEmail,
+          name: user.name,
+          verifyUrl: `${getClientBaseUrl(req)}/verify-email-change/${verification.token}`,
+          expiresHours: 24,
+        });
+      } catch {
+        user.emailChangeTokenHash = previousTokenHash;
+        user.emailChangeTokenStage = 'current';
+        user.emailChangeExpiresAt = previousExpiresAt;
+        await user.save();
+        return res.status(502).json({
+          message: 'Your current email was confirmed, but we could not send the link to the new address. Open the Settings page and request the change again.',
+        });
+      }
+
+      return res.status(200).json({
+        stage: 'current-confirmed',
+        message: `Your current email is confirmed. A verification link has been sent to ${user.pendingEmail}.`,
+      });
+    }
+
+    if (user.emailChangeTokenStage !== 'new') {
+      return res.status(400).json({ message: 'Email change link is invalid or has expired. Please request a new one.' });
+    }
+
+    const newEmail = user.pendingEmail;
+    user.email = newEmail;
+    user.isEmailVerified = true;
+    user.emailVerificationTokenHash = undefined;
+    user.emailVerificationExpiresAt = undefined;
+    clearEmailChange(user);
+    await user.save();
+
+    const userId = user._id.toString();
+    await Trip.updateMany(
+      {
+        $or: [
+          { 'members.userId': user._id },
+          { 'members.id': userId },
+        ],
+      },
+      {
+        $set: { 'members.$[member].email': newEmail },
+      },
+      {
+        arrayFilters: [{
+          $or: [
+            { 'member.userId': user._id },
+            { 'member.id': userId },
+          ],
+        }],
+      }
+    );
+
+    return res.status(200).json({
+      stage: 'updated',
+      message: `Your email address has been changed to ${newEmail}.`,
+    });
+  } catch (error) {
+    if (handleUniqueEmailError(error, res)) return undefined;
+    return next(error);
+  }
+}
+
+/**
  * GET /api/v1/auth/me
  */
 async function getMe(req, res, next) {
@@ -714,5 +1018,8 @@ module.exports = {
   forgotPassword,
   resetPassword,
   changePassword,
+  updateProfile,
+  requestEmailChange,
+  verifyEmailChange,
   getMe,
 };

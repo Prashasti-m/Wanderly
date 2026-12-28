@@ -85,6 +85,30 @@ export function AuthProvider({ children }) {
     return result;
   };
 
+  const updateProfile = async (payload) => {
+    const result = await authService.updateProfile(payload);
+    if (result?.user) {
+      setUser(result.user);
+    }
+    return result;
+  };
+
+  const requestEmailChange = async (email) => {
+    const result = await authService.requestEmailChange(email);
+    if (result?.user) {
+      setUser(result.user);
+    }
+    return result;
+  };
+
+  const verifyEmailChange = async (token) => {
+    const result = await authService.verifyEmailChange(token);
+    if (result?.stage === 'updated' && authService.getToken()) {
+      setUser(authService.getCurrentUser());
+    }
+    return result;
+  };
+
   const loginWithGoogle = async (credential) => {
     setPendingRedirect(null);
     const googleUser = await authService.loginWithGoogle(credential);
@@ -120,6 +144,9 @@ export function AuthProvider({ children }) {
         signUp,
         verifyEmail,
         changePassword,
+        updateProfile,
+        requestEmailChange,
+        verifyEmailChange,
         refreshUser,
         loginWithGoogle,
         logout,

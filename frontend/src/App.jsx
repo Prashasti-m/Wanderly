@@ -12,6 +12,8 @@ import ResetPasswordPage from './pages/ResetPasswordPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import AccountSettingsPage from './pages/AccountSettingsPage';
 import DashboardPage from './pages/DashboardPage';
+import ExpensesPage from './pages/ExpensesPage';
+import GroupPage from './pages/GroupPage';
 import CreateTripPage from './pages/CreateTripPage';
 import TripDetailsPage from './pages/TripDetailsPage';
 import InvitationAcceptPage from './pages/InvitationAcceptPage';
@@ -34,6 +36,7 @@ export default function App() {
               <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
               <Route path="/verify-email" element={<VerifyEmailPage />} />
               <Route path="/verify-email/:token" element={<VerifyEmailPage />} />
+              <Route path="/verify-email-change/:token" element={<VerifyEmailPage />} />
               <Route path="/invitations/:token" element={<InvitationAcceptPage />} />
               <Route
                 path="/settings"
@@ -48,6 +51,30 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <DashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/trips"
+                element={
+                  <ProtectedRoute>
+                    <DashboardPage tripsOnly />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/expenses"
+                element={
+                  <ProtectedRoute>
+                    <ExpensesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/group"
+                element={
+                  <ProtectedRoute>
+                    <GroupPage />
                   </ProtectedRoute>
                 }
               />

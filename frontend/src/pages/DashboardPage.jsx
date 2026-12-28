@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Plus,
   CalendarDays,
@@ -12,7 +12,7 @@ import {
   History,
   Search,
 } from 'lucide-react';
-import AppLayout from '../layouts/AppLayout';
+import DashboardLayout from '../layouts/DashboardLayout';
 import TripCard from '../components/TripCard';
 import ActivityCard from '../components/ActivityCard';
 import BudgetCard from '../components/BudgetCard';
@@ -25,7 +25,9 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDateRange } from '../utils/formatters';
 import { getGroupPreferences } from '../utils/preferences';
 
-export default function DashboardPage() {
+export default function DashboardPage({ tripsOnly = false }) {
+  const location = useLocation();
+  const requestedTripTab = new URLSearchParams(location.search).get('tab');
   const {
     trips,
     tripsLoading,
@@ -44,7 +46,9 @@ export default function DashboardPage() {
   const navigate = useNavigate();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTripTab, setActiveTripTab] = useState('active');
+  const [activeTripTab, setActiveTripTab] = useState(() =>
+    ['active', 'invitations', 'previous'].includes(requestedTripTab) ? requestedTripTab : 'active'
+  );
   const [workingInviteId, setWorkingInviteId] = useState('');
   const [duplicateTarget, setDuplicateTarget] = useState(null);
 
@@ -61,6 +65,12 @@ export default function DashboardPage() {
   useEffect(() => {
     refreshInvitations();
   }, [refreshInvitations]);
+
+  useEffect(() => {
+    setActiveTripTab(
+      ['active', 'invitations', 'previous'].includes(requestedTripTab) ? requestedTripTab : 'active'
+    );
+  }, [requestedTripTab]);
 
   const filteredTrips = useMemo(() => {
     if (!searchQuery.trim()) return trips;
@@ -146,6 +156,11 @@ export default function DashboardPage() {
     } finally {
       setWorkingInviteId('');
     }
+  };
+
+  const handleShowInvitations = () => {
+    setActiveTripTab('invitations');
+    document.getElementById('trips')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const invitationsSection = (
@@ -263,14 +278,14 @@ export default function DashboardPage() {
   );
 
   return (
-    <AppLayout
-      title="Trip Dashboard"
-      subtitle="Plan. Explore. Travel Together."
+    <DashboardLayout
+      invitationCount={invitations.length}
+      onShowInvitations={handleShowInvitations}
     >
       <div className="space-y-5 sm:space-y-6">
 
         {/* Welcome Hero Banner */}
-        <section
+        {!tripsOnly && <section
           className="relative flex min-h-[250px] flex-col justify-center overflow-hidden rounded-[22px] bg-[#9FD4FA] bg-cover bg-no-repeat px-6 py-7 text-[#092453] shadow-[0_14px_34px_-18px_rgba(21,84,199,0.34)] sm:min-h-[280px] sm:px-9 sm:py-8 lg:min-h-[300px]"
           style={{
             backgroundImage: `url(${dashboardHeroBanner})`,
@@ -285,29 +300,31 @@ export default function DashboardPage() {
           />
           <div className="relative z-10 flex max-w-[490px] flex-col gap-3.5 pb-6 sm:pb-10 lg:pb-14">
             <div>
-              <h2 className="font-display text-[26px] font-extrabold leading-[1.1] tracking-tight text-[#0A2552] sm:text-[34px]">
-                Ready to plan your<br className="hidden sm:block" /> next group journey?
+              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.24em] text-[#315B94] sm:text-[11px]">
+                Trip Dashboard <span aria-hidden="true">✦</span>
+              </p>
+              <h2 className="font-display text-[28px] font-extrabold leading-[1.08] tracking-tight text-[#102A50] sm:text-[36px] lg:text-[40px]">
+                Ready to plan your<br className="hidden sm:block" /> next{' '}
+                <span className="text-[#0866E9]">group journey?</span>
               </h2>
 
               <p className="mt-2.5 max-w-[420px] text-[13px] font-medium leading-[1.5] text-[#173663] sm:text-[13.5px]">
-                Coordinate friends, align budgets, vote on activities, and split expenses seamlessly in one workspace.
+                Coordinate friends, align budgets, vote on activities, and split expenses seamlessly.
               </p>
             </div>
 
-            <Link to="/trips/new" className="w-fit">
-              <button
-                type="button"
-                className="inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,#2573EC_0%,#1559CE_100%)] px-5.5 py-2.5 text-[13px] font-bold text-white shadow-[0_10px_22px_-6px_rgba(21,89,206,0.55)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_26px_-6px_rgba(21,89,206,0.65)] sm:px-6 sm:py-3 sm:text-[13.5px]"
-              >
+            <Link
+              to="/trips/new"
+              className="inline-flex w-fit items-center gap-2 rounded-full bg-[#0866E9] px-5 py-2.5 text-[13px] font-bold text-white shadow-[0_8px_18px_-7px_rgba(8,102,233,0.7)] transition-all hover:-translate-y-0.5 hover:bg-[#075BD8] hover:shadow-[0_12px_24px_-7px_rgba(8,102,233,0.72)] sm:px-6 sm:py-3 sm:text-[13.5px]"
+            >
                 <Plus className="h-4 w-4" strokeWidth={2.6} />
                 Create New Trip
-              </button>
             </Link>
           </div>
-        </section>
+        </section>}
 
         {/* Quick Stats */}
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {!tripsOnly && <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <BudgetCard
             label="Active & Upcoming Trips"
             value={upcomingTrips.length}
@@ -339,11 +356,11 @@ export default function DashboardPage() {
             icon={CheckCircle2}
             tone="navy"
           />
-        </section>
+        </section>}
 
         {/* Trips and activity */}
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_352px]">
-          <section className="min-w-0">
+        <div className={`grid gap-5 ${tripsOnly ? '' : 'xl:grid-cols-[minmax(0,1fr)_352px]'}`}>
+          <section id="trips" className="min-w-0 scroll-mt-24">
             <div className="mb-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="font-display text-[22px] font-extrabold tracking-tight text-[#0F274D]">Your Trips</h3>
@@ -393,7 +410,7 @@ export default function DashboardPage() {
                   <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#1D63DC] border-t-transparent" />
                 </div>
               ) : upcomingTrips.length === 0 ? (
-                <div className="grid min-h-[196px] items-center gap-4 overflow-hidden rounded-[22px] border border-[#E4ECF6] bg-white px-6 py-6 shadow-[0_12px_30px_-20px_rgba(21,84,199,0.28)] sm:grid-cols-[minmax(190px,0.75fr)_1fr] sm:gap-8 sm:px-9">
+                <div className="grid min-h-[196px] items-center gap-4 overflow-hidden rounded-[22px] border border-[#E4ECF6] bg-white px-6 py-6 shadow-[0_12px_30px_-20px_rgba(21,84,199,0.28)] sm:grid-cols-[minmax(190px,0.75fr)_1px_minmax(0,1fr)] sm:gap-8 sm:px-9">
                   <svg
                     className="mx-auto h-[138px] w-full max-w-[232px] object-contain"
                     viewBox="0 0 240 140"
@@ -412,19 +429,19 @@ export default function DashboardPage() {
                     <path d="M26 118L20 96M26 118L34 101M26 118L17 107" stroke="#0FA89A" strokeWidth="4" strokeLinecap="round" />
                     <path d="M214 118L209 98M214 118L222 102M214 118L204 109" stroke="#0FA89A" strokeWidth="4" strokeLinecap="round" />
                   </svg>
+                  <div aria-hidden="true" className="hidden h-[108px] bg-[#E2E8F0] sm:block" />
                   <div className="min-w-0 text-center sm:text-left">
                     <h4 className="font-display text-[19px] font-extrabold text-[#0F274D]">No upcoming trips yet</h4>
                     <p className="mt-1.5 max-w-[350px] text-[13px] leading-[1.55] text-[#64758F]">
                       Start a brand new group trip to invite friends, align budgets, and build your itinerary.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/trips/new')}
-                      className="mt-4 inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,#2573EC_0%,#1559CE_100%)] px-5 py-2.5 text-[13px] font-bold text-white shadow-[0_10px_20px_-6px_rgba(21,89,206,0.48)] transition-all hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-6px_rgba(21,89,206,0.58)]"
+                    <Link
+                      to="/trips/new"
+                      className="mt-4 inline-flex items-center gap-2 rounded-full border border-[#0866E9] bg-white px-5 py-2.5 text-[13px] font-bold text-[#0866E9] transition-colors hover:bg-[#EAF2FF]"
                     >
                       <Plus className="h-4 w-4" strokeWidth={2.6} />
                       Create New Trip
-                    </button>
+                    </Link>
                   </div>
                 </div>
               ) : (
@@ -454,7 +471,7 @@ export default function DashboardPage() {
             )}
           </section>
 
-          <aside className="min-w-0">
+          {!tripsOnly && <aside className="min-w-0">
             <div className="rounded-[22px] border border-[#E4ECF6] bg-white p-5 shadow-[0_12px_30px_-20px_rgba(21,84,199,0.28)]">
               <div className="flex items-center justify-between">
                 <h4 className="font-display text-[17px] font-extrabold text-[#0F274D]">Recent Activity</h4>
@@ -462,8 +479,19 @@ export default function DashboardPage() {
               </div>
               <div className="mt-4 space-y-0">
                 {activities.length === 0 ? (
-                  <div className="py-10 text-center text-xs font-medium text-[#73849F]">
-                    No activity recorded yet.
+                  <div className="flex flex-col items-center py-7 text-center text-xs font-medium text-[#73849F]">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 92 72"
+                      className="mb-3 h-[66px] w-[84px]"
+                      fill="none"
+                    >
+                      <path d="M13 22.5C12.2 18.9 14.3 16.2 17.8 15.6L68.7 7.2C72.4 6.6 75.2 8.7 75.8 12.3L83 49.1C83.7 52.7 81.5 55.4 78 56L27.1 64.4C23.4 65 20.7 62.9 20 59.3L13 22.5Z" fill="#DCEBFF" />
+                      <path d="M17 18L48.4 38.9L74.4 9.8" stroke="#AFCDF7" strokeWidth="2" />
+                      <path d="M17 18L47 42L79 11" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M7 38L17 35M75 3L78 0M83 15L90 12" stroke="#AFCDF7" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                    <span>No activity recorded yet.</span>
                   </div>
                 ) : (
                   activities.slice(0, 6).map((activity, index) => (
@@ -477,7 +505,7 @@ export default function DashboardPage() {
                 )}
               </div>
             </div>
-          </aside>
+          </aside>}
         </div>
       </div>
 
@@ -488,6 +516,6 @@ export default function DashboardPage() {
         trip={duplicateTarget}
         onConfirm={handleDuplicateConfirm}
       />
-    </AppLayout>
+    </DashboardLayout>
   );
 }
