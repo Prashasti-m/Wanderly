@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bell,
@@ -20,8 +20,9 @@ import {
   Archive,
   Copy,
   Lock,
+  Share2,
 } from 'lucide-react';
-import AppLayout from '../layouts/AppLayout';
+import DashboardLayout from '../layouts/DashboardLayout';
 import SmartImage from '../components/SmartImage';
 import { MemberAvatarGroup } from '../components/MemberAvatar';
 import EmptyState from '../components/EmptyState';
@@ -41,7 +42,7 @@ import TripPackingTab from '../features/packing/TripPackingTab';
 import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, formatDateRange } from '../utils/formatters';
+import { formatCurrency, formatDateRange, getTripDurationDays } from '../utils/formatters';
 import { getGroupPreferences } from '../utils/preferences';
 
 const TABS = [
@@ -58,12 +59,14 @@ const TABS = [
 export default function TripDetailsPage() {
   const { tripId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const {
     getTripById,
     fetchTripById,
     tripsLoading,
     tripsInitialized,
+    invitations = [],
     deleteTrip,
     archiveTrip,
     duplicateTrip,
@@ -72,7 +75,10 @@ export default function TripDetailsPage() {
     retryTripGeneration,
   } = useTrips();
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState('overview');
+  const requestedTab = new URLSearchParams(location.search).get('tab');
+  const [activeTab, setActiveTab] = useState(() =>
+    TABS.some((tab) => tab.id === requestedTab) ? requestedTab : 'overview'
+  );
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingTrip, setDeletingTrip] = useState(false);
   const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
@@ -85,6 +91,12 @@ export default function TripDetailsPage() {
   const [fetchingTrip, setFetchingTrip] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [invitationLoad, setInvitationLoad] = useState({ tripId: '', status: 'loading' });
+
+  useEffect(() => {
+    if (TABS.some((tab) => tab.id === requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   const trip = getTripById(tripId);
   const groupPreferences = trip ? getGroupPreferences(trip) : null;
@@ -139,27 +151,33 @@ export default function TripDetailsPage() {
 
   if (!trip && (!tripsInitialized || tripsLoading || fetchingTrip || invitationsLoading)) {
     return (
-      <AppLayout title="Loading Trip...">
+      <DashboardLayout
+        invitationCount={invitations.length}
+        onShowInvitations={() => navigate('/trips?tab=invitations')}
+      >
         <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-20 shadow-soft">
           <div className="flex flex-col items-center gap-3">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
             <p className="text-sm font-medium text-slate-500">Loading trip workspace...</p>
           </div>
         </div>
-      </AppLayout>
+      </DashboardLayout>
     );
   }
 
   if (!trip) {
     return (
-      <AppLayout title="Trip Not Found">
+      <DashboardLayout
+        invitationCount={invitations.length}
+        onShowInvitations={() => navigate('/trips?tab=invitations')}
+      >
         <EmptyState
           title="We couldn't find that trip"
           description={fetchError || 'It may have been removed or the link might be outdated.'}
-          actionLabel="Back to Dashboard"
-          onAction={() => navigate('/dashboard')}
+          actionLabel="Back to Trips"
+          onAction={() => navigate('/trips')}
         />
-      </AppLayout>
+      </DashboardLayout>
     );
   }
 
@@ -248,18 +266,9 @@ export default function TripDetailsPage() {
 
   if (isCompleted) {
     return (
-      <AppLayout
-        title={trip.name}
-        subtitle={`Completed trip · ${trip.destination}`}
-        headerActions={
-          <Link
-            to="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Dashboard
-          </Link>
-        }
+      <DashboardLayout
+        invitationCount={invitations.length}
+        onShowInvitations={() => navigate('/trips?tab=invitations')}
       >
         <CompletedTripSummaryView
           trip={trip}
@@ -291,26 +300,63 @@ export default function TripDetailsPage() {
             </Button>
           </div>
         </Modal>
-      </AppLayout>
+      </DashboardLayout>
     );
   }
 
-  return (
-    <AppLayout
-      title={trip.name}
-      subtitle={trip.destination}
-      headerActions={
-        <Link
-          to="/dashboard"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B45] hover:bg-slate-50"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Dashboard
-        </Link>
+  const handleShareTrip = async () => {
+    const shareUrl = window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('Trip link copied to clipboard!');
+      } else {
+        showToast('Copy the URL from your browser address bar to share.', 'info');
       }
+    } catch {
+      showToast('Copy the URL from your browser address bar to share.', 'info');
+    }
+  };
+
+  const tripDurationDays = getTripDurationDays(trip.startDate, trip.endDate);
+
+  return (
+    <DashboardLayout
+      invitationCount={invitations.length}
+      onShowInvitations={() => navigate('/trips?tab=invitations')}
     >
-      <div className="space-y-6">
+      <div className="space-y-5 sm:space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              to="/trips"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#DCE7F2] bg-white px-3.5 text-xs font-semibold text-[#172B4D] transition-colors hover:border-[#0866E9]/40 hover:text-[#0866E9]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Trips</span>
+            </Link>
+            {activeTab === 'itinerary' && (
+              <div className="min-w-0">
+                <h1 className="truncate font-display text-base font-extrabold text-[#102A50] sm:text-lg">
+                  {trip.name}
+                </h1>
+                <p className="truncate text-[11px] font-medium text-[#64748B]">
+                  {trip.destination} · {tripDurationDays} day{tripDurationDays === 1 ? '' : 's'}
+                </p>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleShareTrip}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#DCE7F2] bg-white px-3.5 text-xs font-semibold text-[#172B4D] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span>Share</span>
+          </button>
+        </div>
         {/* Trip Banner */}
+        {activeTab !== 'itinerary' && (
         <div className="relative overflow-hidden rounded-3xl bg-[#172B45] text-white shadow-card">
           <div className="absolute inset-0">
             <SmartImage
@@ -427,10 +473,11 @@ export default function TripDetailsPage() {
             </div>
           </div>
         </div>
+        )}
 
         {/* Tab Navigation */}
-        <div className="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 bg-[#F5F9FE]/95 backdrop-blur-sm py-1">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-soft">
+        <div className="sticky top-[73px] z-20 -mx-4 bg-[#F2F6FC]/95 px-4 py-1.5 backdrop-blur-sm sm:mx-0 sm:px-0">
+          <div className="mx-auto flex w-full max-w-fit items-center justify-start gap-1 overflow-x-auto rounded-full border border-[#E5E7EB] bg-white px-2 py-1.5 shadow-sm no-scrollbar">
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -439,13 +486,13 @@ export default function TripDetailsPage() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition-all ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
                     isActive
-                      ? 'bg-[#397FC5] text-white shadow-sm'
-                      : 'text-[#64748B] hover:bg-[#F5F9FE] hover:text-[#397FC5]'
+                      ? 'bg-[#147D78] text-white shadow-sm'
+                      : 'text-[#6B7280] hover:bg-[#F6F8FA] hover:text-[#147D78]'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -665,6 +712,6 @@ export default function TripDetailsPage() {
           </Button>
         </div>
       </Modal>
-    </AppLayout>
+    </DashboardLayout>
   );
 }

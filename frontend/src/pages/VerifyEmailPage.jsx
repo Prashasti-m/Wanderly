@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Mail, ArrowRight } from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
@@ -14,13 +14,16 @@ const verifyAttemptCache = new Map();
 export default function VerifyEmailPage() {
   const { token: paramToken } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const isEmailChangeFlow = location.pathname.startsWith('/verify-email-change/');
   const token = (paramToken || searchParams.get('token') || '').trim();
   const navigate = useNavigate();
-  const { verifyEmail } = useAuth();
+  const { user, verifyEmail, verifyEmailChange } = useAuth();
   const { showToast } = useToast();
 
   const [status, setStatus] = useState(token ? 'verifying' : 'missing');
   const [message, setMessage] = useState('');
+  const [verificationStage, setVerificationStage] = useState('');
   const [resendEmail, setResendEmail] = useState('');
   const [resendError, setResendError] = useState('');
   const [resendFeedback, setResendFeedback] = useState('');
@@ -34,12 +37,13 @@ export default function VerifyEmailPage() {
       return undefined;
     }
 
-    let attempt = verifyAttemptCache.get(token);
+    const attemptKey = `${isEmailChangeFlow ? 'email-change' : 'email-verification'}:${token}`;
+    let attempt = verifyAttemptCache.get(attemptKey);
     if (!attempt) {
-      attempt = verifyEmail(token)
+      attempt = (isEmailChangeFlow ? verifyEmailChange(token) : verifyEmail(token))
         .then((res) => ({ ok: true, res }))
         .catch((err) => ({ ok: false, err }));
-      verifyAttemptCache.set(token, attempt);
+      verifyAttemptCache.set(attemptKey, attempt);
     }
 
     attempt.then((outcome) => {
@@ -47,8 +51,9 @@ export default function VerifyEmailPage() {
       if (outcome.ok) {
         setStatus('verified');
         setMessage(outcome.res?.message || 'Your email address has been verified!');
+        setVerificationStage(outcome.res?.stage || '');
       } else {
-        verifyAttemptCache.delete(token);
+        verifyAttemptCache.delete(attemptKey);
         setStatus('error');
         setMessage(
           outcome.err?.message ||
@@ -60,7 +65,7 @@ export default function VerifyEmailPage() {
     return () => {
       mounted = false;
     };
-  }, [token, verifyEmail]);
+  }, [isEmailChangeFlow, token, verifyEmail, verifyEmailChange]);
 
   const handleResend = async (e) => {
     e.preventDefault();
@@ -93,8 +98,10 @@ export default function VerifyEmailPage() {
   return (
     <AuthFormShell
       centeredTravel
-      title="Email verification"
-      subtitle="Confirming your email address keeps your Wanderly group trips secure."
+      title={isEmailChangeFlow ? 'Email change confirmation' : 'Email verification'}
+      subtitle={isEmailChangeFlow
+        ? 'Confirm both email addresses to safely update your Wanderly account.'
+        : 'Confirming your email address keeps your Wanderly group trips secure.'}
       footerText="Ready to sign in?"
       footerLinkLabel="Go to Log In"
       footerLinkTo="/login"
@@ -115,7 +122,13 @@ export default function VerifyEmailPage() {
             <div className="flex items-start gap-3">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
               <div>
-                <p className="font-bold">Email verified!</p>
+                <p className="font-bold">
+                  {isEmailChangeFlow
+                    ? verificationStage === 'current-confirmed'
+                      ? 'Request confirmed'
+                      : 'Email address updated!'
+                    : 'Email verified!'}
+                </p>
                 <p className="mt-1 text-xs leading-relaxed">{message}</p>
               </div>
             </div>
@@ -126,10 +139,15 @@ export default function VerifyEmailPage() {
             variant="blue"
             className="h-[50px] w-full"
             size="lg"
-            onClick={() => navigate('/dashboard', { replace: true })}
+            onClick={() => navigate(
+              isEmailChangeFlow ? (user ? '/settings' : '/login') : '/dashboard',
+              { replace: true }
+            )}
             iconRight={<ArrowRight className="h-4 w-4" />}
           >
-            Continue to Dashboard
+            {isEmailChangeFlow
+              ? user ? 'Back to Settings' : 'Sign in'
+              : 'Continue to Dashboard'}
           </Button>
         </div>
       )}

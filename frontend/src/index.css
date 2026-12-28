@@ -162,7 +162,7 @@
 
 .destination-carousel-stage {
   position: relative;
-  height: clamp(390px, 39vw, 510px);
+  height: clamp(400px, 36vw, 480px);
   perspective: 1400px;
   perspective-origin: center;
   transform-style: preserve-3d;
@@ -174,7 +174,7 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: clamp(270px, 30vw, 390px);
+  width: clamp(240px, 26vw, 340px);
   aspect-ratio: 0.78;
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 22%);
@@ -238,11 +238,11 @@
 
 @media (max-width: 1023px) {
   .destination-carousel-stage {
-    height: 450px;
+    height: clamp(370px, 42vw, 440px);
   }
 
   .destination-carousel-card {
-    width: clamp(270px, 36vw, 360px);
+    width: clamp(240px, 34vw, 320px);
   }
 
   .destination-carousel-card[data-offset='-2'],
@@ -262,11 +262,11 @@
 
 @media (max-width: 640px) {
   .destination-carousel-stage {
-    height: 410px;
+    height: clamp(320px, 86vw, 360px);
   }
 
   .destination-carousel-card {
-    width: min(76vw, 310px);
+    width: min(64vw, 260px);
     border-radius: 1.25rem;
   }
 

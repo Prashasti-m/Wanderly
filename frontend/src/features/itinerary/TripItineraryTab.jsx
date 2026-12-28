@@ -1178,10 +1178,16 @@ import {
   Info,
   RefreshCw,
   Download,
+  MapPin,
+  Route,
+  Wallet,
+  Receipt,
+  Calendar,
 } from 'lucide-react';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
 import EmptyState from '../../components/EmptyState';
+import SmartImage from '../../components/SmartImage';
 import { useTrips } from '../../context/TripContext';
 import { useToast } from '../../context/ToastContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
@@ -1215,6 +1221,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
   const currentUserId = String(user?.id || '');
   const hasApproved = (itineraryMeta.approvedBy || []).includes(currentUserId);
   const [selectedDay, setSelectedDay] = useState(trip.itinerary?.[0]?.day || 1);
+  const [selectedActivityId, setSelectedActivityId] = useState('');
   const [generating, setGenerating] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -1528,6 +1535,21 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
 
   const dayEstimatedTotal = Number(activeDay?.budgetBreakdown?.total) ||
     (activeDay?.activities || []).reduce((sum, activity) => sum + (Number(activity.cost) || 0), 0);
+  const activeDayStopsCount = (activeDay?.activities || []).length;
+  const activeDayDistanceKm = (activeDay?.activities || []).reduce(
+    (sum, activity) => sum + (Number(activity.travelDistanceKm) || 0),
+    0
+  );
+  const activeDayBannerImage =
+    activeDay?.activities?.find((activity) => activity.image)?.image || trip.coverImage;
+  const activeDayBreakdown = activeDay?.budgetBreakdown || null;
+  const actualRecordedTotal = (trip.expenses || []).reduce(
+    (sum, exp) => sum + (Number(exp.amount) || 0),
+    0
+  );
+  const actualPerPerson = displayedGroupSize > 0
+    ? actualRecordedTotal / displayedGroupSize
+    : actualRecordedTotal;
   const approvalCount = (itineraryMeta.approvedBy || []).length;
   const acceptedCount = trip.members?.length || 1;
   const previewPreferences = getGroupPreferences(reviewTrip);
@@ -1811,166 +1833,190 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
           onAction={!isReadOnly && isCreator ? handleGenerateAI : undefined}
         />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Day Selector Sidebar */}
-          <div className="lg:col-span-3 flex lg:flex-col gap-2 overflow-x-auto no-scrollbar pb-1">
+        <div className="space-y-4">
+          {/* Compact Pill Day-Wise Selector */}
+          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
             {displayedItinerary.map((day) => {
               const isSelected = day.day === activeDay?.day;
-              const dayCost = Number(day.budgetBreakdown?.total) || day.activities.reduce((s, a) => s + (Number(a.cost) || 0), 0);
+              const dayCost =
+                Number(day.budgetBreakdown?.total) ||
+                (day.activities || []).reduce((s, a) => s + (Number(a.cost) || 0), 0);
+              const shortDate = formatDate(day.date).replace(/,\s*\d{4}$/, '');
+              const shortTitle = (day.title || `Day ${day.day}`).replace(/^Day \d+:\s*/, '');
               return (
                 <button
                   key={day.day}
                   type="button"
-                  onClick={() => setSelectedDay(day.day)}
-                  className={`shrink-0 text-left rounded-2xl border p-4 transition-all min-w-[170px] lg:min-w-0 ${
+                  onClick={() => {
+                    setSelectedDay(day.day);
+                    setSelectedActivityId('');
+                  }}
+                  className={`shrink-0 rounded-xl border px-4 py-2 text-left transition-all ${
                     isSelected
-                      ? 'border-[#087E83] bg-[#087E83] text-white shadow-sm'
-                      : 'border-slate-100 bg-white text-[#172B4D] hover:border-[#087E83]/40'
+                      ? 'border-[#147D78] bg-[#147D78] text-white shadow-[0_6px_16px_-6px_rgba(20,125,120,0.55)]'
+                      : 'border-[#E5E7EB] bg-white text-[#1F2937] hover:border-[#147D78]/45'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-xs font-bold uppercase tracking-wider ${
-                        isSelected ? 'text-[#FFAA5C]' : 'text-[#087E83]'
-                      }`}
-                    >
-                      Day {day.day}
-                    </span>
-                    <span
-                      className={`text-[11px] font-medium ${
-                        isSelected ? 'text-white/80' : 'text-slate-400'
-                      }`}
-                    >
-                      ~{formatCurrency(dayCost)}
-                    </span>
-                  </div>
-                  <p className="mt-1 font-display text-sm font-bold line-clamp-1">
-                    {day.title.replace(/^Day \d+:\s*/, '')}
-                  </p>
-                  <p
-                    className={`mt-0.5 text-[11px] ${
-                      isSelected ? 'text-white/75' : 'text-slate-500'
+                  <span
+                    className={`block whitespace-nowrap text-[10.5px] font-bold uppercase tracking-wide ${
+                      isSelected ? 'text-white' : 'text-[#1F2937]'
                     }`}
                   >
-                    {formatDate(day.date)}
-                  </p>
+                    Day {day.day}{shortDate ? ` · ${shortDate}` : ''}
+                  </span>
+                  <span
+                    className={`block max-w-[175px] truncate text-[10.5px] ${
+                      isSelected ? 'text-white/90' : 'text-[#6B7280]'
+                    }`}
+                  >
+                    {shortTitle}
+                    {dayCost > 0 && isSelected ? ` · ${formatCurrency(dayCost)}` : ''}
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          {/* Active Day Full Timeline */}
-          <div className="lg:col-span-9 space-y-5 min-w-0">
-            {activeDay && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-gradient-to-r from-[#087E83]/10 via-[#65B9D2]/10 to-white border border-[#087E83]/15 px-5 py-4">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-display text-lg font-bold text-[#172B4D]">
-                        {activeDay.title}
+          {activeDay && (
+            /* Main 67% / 33% Two-Column Layout starting AT THE TOP (banner + timeline left, expenses + tall map right) */
+            <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
+              {/* LEFT COLUMN (~67%): Scenic Banner + Vertical Timestamp Timeline */}
+              <div className="min-w-0 space-y-4 lg:col-span-8">
+                {/* Compact Wide Scenic Destination Banner */}
+                <section className="relative overflow-hidden rounded-2xl bg-[#0F5F5B] text-white shadow-sm">
+                  <div className="absolute inset-0">
+                    <SmartImage
+                      src={activeDayBannerImage}
+                      alt={activeDay.title || trip.destination}
+                      fallbackLabel={trip.destination}
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,23,42,0.18)_0%,rgba(15,23,42,0.72)_100%)]" />
+                  </div>
+
+                  <div className="relative z-10 flex min-h-[156px] flex-col justify-end p-5 sm:min-h-[172px]">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <h4 className="font-display text-lg font-extrabold leading-tight sm:text-xl">
+                        Day {activeDay.day}: {(activeDay.title || `Day ${activeDay.day}`).replace(/^Day \d+:\s*/, '')}
                       </h4>
-                      <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-[#087E83] border border-[#087E83]/20">
-                        {formatDate(activeDay.date)}
+                      <span className="text-xs font-medium text-white/85">
+                        · {formatDate(activeDay.date)}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#087E83] shrink-0" />
-                      <span>{activeDay.paceNote ? `${activeDay.paceNote} · ` : ''}{activeDay.aiNote}</span>
-                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/35 px-2.5 py-1 backdrop-blur-sm">
+                        <Wallet className="h-3 w-3 text-teal-200" />
+                        Est. Budget: {formatCurrency(dayEstimatedTotal)} / person
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/35 px-2.5 py-1 backdrop-blur-sm">
+                        <MapPin className="h-3 w-3 text-teal-200" />
+                        {activeDayStopsCount} Stop{activeDayStopsCount === 1 ? '' : 's'}
+                        {activeDayDistanceKm > 0 ? ` · ${activeDayDistanceKm.toFixed(1)} km total` : ''}
+                      </span>
+                      {activeDay.paceNote && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-black/35 px-2.5 py-1 backdrop-blur-sm">
+                          {activeDay.paceNote}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="rounded-2xl bg-white px-4 py-2.5 border border-slate-200/80 text-right shrink-0">
-                    <span className="block text-[10px] uppercase tracking-wider text-slate-400">
-                      Est. Daily Cost
-                    </span>
-                    <span className="font-display text-base font-extrabold text-[#087E83]">
-                      {formatCurrency(dayEstimatedTotal)} / person
-                    </span>
-                  </div>
-                </div>
+                </section>
 
-                {activeDay.budgetBreakdown && (
-                  <div className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-100 bg-white p-4 sm:grid-cols-5 shadow-soft">
-                    {[
-                      ['Accommodation', activeDay.budgetBreakdown.accommodation],
-                      ['Food', activeDay.budgetBreakdown.food],
-                      ['Transportation', activeDay.budgetBreakdown.transport],
-                      ['Activities', activeDay.budgetBreakdown.activities],
-                      ['Other', activeDay.budgetBreakdown.miscellaneous],
-                    ].map(([label, amount]) => (
-                      <div key={label}>
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-                        <p className="mt-1 text-sm font-bold text-[#172B4D]">{formatCurrency(amount || 0)}</p>
+                {/* Vertical Timeline with Left Timestamp + Hollow Teal Ring Rail */}
+                <div className="relative space-y-3.5">
+                  {(activeDay.activities || []).map((activity, idx) => {
+                    const isSelected = Boolean(selectedActivityId) && activity.id === selectedActivityId;
+                    const isLast = idx === (activeDay.activities || []).length - 1;
+                    const timeLabel = activity.startTime || activity.slot || `Stop ${idx + 1}`;
+                    return (
+                      <div key={activity.id} className="relative flex gap-3 sm:gap-4">
+                        {/* Left Timestamp Column */}
+                        <div className="hidden w-[62px] shrink-0 pt-3.5 text-right sm:block">
+                          <span className="text-[11px] font-bold text-[#1F2937]">{timeLabel}</span>
+                        </div>
+
+                        {/* Vertical Rail + Hollow Teal Circle Marker */}
+                        <div className="relative hidden w-4 shrink-0 flex-col items-center sm:flex">
+                          {!isLast && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute bottom-[-18px] top-6 w-px bg-[#E5E7EB]"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedActivityId(isSelected ? '' : activity.id)}
+                            aria-label={`Focus stop ${idx + 1}: ${activity.title}`}
+                            className={`relative z-10 mt-4 h-3 w-3 rounded-full border-2 transition-transform ${
+                              isSelected
+                                ? 'scale-125 border-[#0F5F5B] bg-[#147D78]'
+                                : 'border-[#147D78] bg-white hover:scale-110'
+                            }`}
+                          />
+                        </div>
+
+                        {/* Activity Card */}
+                        <div className="min-w-0 flex-1">
+                          <ItineraryActivityCard
+                            activity={activity}
+                            stopNumber={idx + 1}
+                            isSelected={isSelected}
+                            onSelect={(id) => setSelectedActivityId(id === selectedActivityId ? '' : id)}
+                          />
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
 
                 {activeDay.mealBreaks?.length > 0 && (
                   <div className="grid gap-2.5 sm:grid-cols-3">
                     {activeDay.mealBreaks.map((brk) => (
                       <div
                         key={brk.meal}
-                        className="flex items-start gap-2.5 rounded-2xl border border-[#FFAA5C]/25 bg-[#FFF9F2] px-3.5 py-2.5"
+                        className="flex items-start gap-2.5 rounded-2xl border border-amber-200/70 bg-amber-50/70 px-3.5 py-2.5"
                       >
-                        <Utensils className="mt-0.5 h-4 w-4 shrink-0 text-[#C96B16]" />
+                        <Utensils className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#172B4D]">
-                            {brk.meal} · <span className="font-semibold text-[#C96B16]">{brk.timeWindow}</span>
+                          <p className="text-xs font-bold text-[#1F2937]">
+                            {brk.meal} · <span className="font-semibold text-amber-700">{brk.timeWindow}</span>
                           </p>
-                          <p className="mt-0.5 text-[11px] text-slate-600 line-clamp-2">{brk.note}</p>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-[#6B7280]">{brk.note}</p>
                         </div>
                       </div>
                     ))}
                   </div>
                 )}
 
-                {/* Daily Route Map showing attractions in visiting order */}
-                <DailyRouteMap day={activeDay} />
-
-                {/* Redesigned Attraction Cards */}
-                <div className="space-y-4">
-                  {activeDay.activities.map((activity, idx) => (
-                    <ItineraryActivityCard
-                      key={activity.id}
-                      activity={activity}
-                      stopNumber={idx + 1}
-                    />
-                  ))}
-                </div>
-
                 {activeDay.foodRecommendations?.length > 0 && (
-                  <section className="rounded-3xl border border-[#FFAA5C]/30 bg-[#FFF9F2] p-4 sm:p-5">
-                    <h5 className="font-display text-sm font-bold text-[#172B4D]">
+                  <section className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 shadow-sm">
+                    <h5 className="font-display text-sm font-bold text-[#1F2937]">
                       Verified Food &amp; Dining Picks
                     </h5>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       {activeDay.foodRecommendations.map((food) => (
-                        <div key={food.sourceId || food.name} className="rounded-2xl border border-white bg-white p-4 shadow-soft">
+                        <div key={food.sourceId || food.name} className="rounded-xl border border-[#E5E7EB] bg-[#F6F8FA] p-3.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="text-sm font-bold text-[#172B4D]">{food.name}</p>
+                            <p className="text-sm font-bold text-[#1F2937]">{food.name}</p>
                             {food.cuisine && (
-                              <span className="rounded-full bg-[#FFAA5C]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#C96B16]">
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                 {food.cuisine}
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 text-xs text-slate-500">{food.location}</p>
+                          <p className="mt-1 text-xs text-[#6B7280]">{food.location}</p>
                           {food.openingHours && (
-                            <p className="mt-1 text-[11px] text-slate-400">
-                              Hours: {food.openingHours}
-                            </p>
+                            <p className="mt-1 text-[11px] text-[#6B7280]">Hours: {food.openingHours}</p>
                           )}
                           {food.recommendation && (
-                            <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                              {food.recommendation}
-                            </p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-[#6B7280]">{food.recommendation}</p>
                           )}
                           {food.sourceUrl && (
                             <a
                               href={food.sourceUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="mt-2 inline-block text-xs font-semibold text-[#087E83] hover:underline"
+                              className="mt-2 inline-block text-xs font-semibold text-[#147D78] hover:underline"
                             >
                               OpenStreetMap source
                             </a>
@@ -1981,12 +2027,73 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   </section>
                 )}
 
-                <p className="text-[11px] leading-relaxed text-slate-400">
+                <p className="text-[11px] leading-relaxed text-[#6B7280]">
                   Costs are estimates, not live prices. Place names, opening hours, and locations: OpenStreetMap contributors. Attraction photographs: Wikimedia Commons / Wikipedia with verified attribution. Travel times and distances are routing or geographic estimates and do not reflect live traffic conditions.
                 </p>
-              </>
-            )}
-          </div>
+              </div>
+
+              {/* RIGHT COLUMN (~33%): Compact Pill-Chip Expense Breakdown + Tall Interactive Map */}
+              <aside className="min-w-0 space-y-4 lg:sticky lg:top-[132px] lg:col-span-4">
+                <section className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h5 className="font-display text-sm font-bold text-[#1F2937]">
+                      Day {activeDay.day} Expenses &amp; Breakdown
+                    </h5>
+                    <span className="rounded-full bg-[#147D78]/10 px-2 py-0.5 text-[10px] font-semibold text-[#147D78]">
+                      Estimated
+                    </span>
+                  </div>
+
+                  {/* Pill-chip breakdown matching reference */}
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {[
+                      ['Accommodation', activeDayBreakdown?.accommodation || 0],
+                      ['Food', activeDayBreakdown?.food || 0],
+                      ['Transport', activeDayBreakdown?.transport || 0],
+                      [
+                        'Activities',
+                        activeDayBreakdown
+                          ? activeDayBreakdown.activities || 0
+                          : (activeDay.activities || []).reduce((sum, a) => sum + (Number(a.cost) || 0), 0),
+                      ],
+                      ['Other', activeDayBreakdown?.miscellaneous || 0],
+                    ].map(([label, amount]) => (
+                      <span
+                        key={label}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F6F8FA] px-2.5 py-1.5 text-[11px] text-[#4B5563]"
+                      >
+                        <span>{label}:</span>
+                        <strong className="font-bold text-[#1F2937]">{formatCurrency(amount)}</strong>
+                      </span>
+                    ))}
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-[#147D78]/25 bg-[#147D78]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#0F5F5B]">
+                      <Wallet className="h-3 w-3" />
+                      <span>Total: {formatCurrency(dayEstimatedTotal)} / person</span>
+                    </span>
+                  </div>
+
+                  <p className="mt-2.5 flex items-center justify-between border-t border-[#E5E7EB]/80 pt-2 text-[10.5px] text-[#6B7280]">
+                    <span className="inline-flex items-center gap-1">
+                      <Receipt className="h-3 w-3 text-[#147D78]" />
+                      Actual recorded (trip)
+                    </span>
+                    <strong className="text-[#1F2937]">
+                      {actualRecordedTotal > 0
+                        ? `${formatCurrency(actualRecordedTotal)} (~${formatCurrency(actualPerPerson)}/person)`
+                        : '₹0 logged'}
+                    </strong>
+                  </p>
+                </section>
+
+                {/* Tall Interactive Daily Route Map */}
+                <DailyRouteMap
+                  day={activeDay}
+                  selectedActivityId={selectedActivityId}
+                  onSelectActivity={setSelectedActivityId}
+                />
+              </aside>
+            </div>
+          )}
         </div>
       )}
 

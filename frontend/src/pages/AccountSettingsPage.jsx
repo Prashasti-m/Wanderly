@@ -10,24 +10,83 @@ import {
   Mail,
   KeyRound,
   RefreshCw,
+  Save,
+  MapPin,
+  Phone,
+  CalendarDays,
+  Heart,
+  User,
 } from 'lucide-react';
-import AppLayout from '../layouts/AppLayout';
+import DashboardLayout from '../layouts/DashboardLayout';
 import Button from '../components/Button';
 import MemberAvatar from '../components/MemberAvatar';
 import PasswordRequirementsChecklist from '../components/PasswordRequirementsChecklist';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { authService } from '../services/authService';
-import { validateChangePassword } from '../utils/validators';
+import { isValidEmail, validateChangePassword } from '../utils/validators';
+
+const PROFILE_INPUT_CLASS = 'w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#102A50] placeholder:text-[#8393A8] focus:border-[#0866E9] focus:outline-none focus:ring-4 focus:ring-[#0866E9]/10';
+
+function createProfileForm(user) {
+  return {
+    name: user?.name || '',
+    homeCity: user?.homeCity || '',
+    phoneNumber: user?.phoneNumber || '',
+    bio: user?.bio || '',
+    pronouns: user?.pronouns || '',
+    dateOfBirth: user?.dateOfBirth || '',
+    travelInterests: (user?.travelInterests || []).join(', '),
+    foodPreferences: (user?.foodPreferences || []).join(', '),
+    emergencyContactName: user?.emergencyContactName || '',
+    emergencyContactPhone: user?.emergencyContactPhone || '',
+    avatarColor: user?.avatarColor || '#087E83',
+  };
+}
+
+function splitProfileItems(value) {
+  return value
+    .split(/[,\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
 
 export default function AccountSettingsPage() {
-  const { user, changePassword, refreshUser } = useAuth();
+  const {
+    user,
+    changePassword,
+    refreshUser,
+    updateProfile,
+    requestEmailChange,
+  } = useAuth();
   const { showToast, clearToasts } = useToast();
 
+  const [profileForm, setProfileForm] = useState(() => createProfileForm(user));
+  const [profileError, setProfileError] = useState('');
+  const [profileSuccess, setProfileSuccess] = useState('');
+  const [profileLoadError, setProfileLoadError] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailChangeError, setEmailChangeError] = useState('');
+  const [emailChangeFeedback, setEmailChangeFeedback] = useState('');
+  const [emailChangeSubmitting, setEmailChangeSubmitting] = useState(false);
+
   useEffect(() => {
-    refreshUser?.().catch(() => {});
+    let mounted = true;
+    refreshUser?.().catch((error) => {
+      if (mounted) {
+        setProfileLoadError(error.message || 'Unable to refresh your account details.');
+      }
+    });
+    return () => {
+      mounted = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    setProfileForm(createProfileForm(user));
+  }, [user]);
 
   const [form, setForm] = useState({
     currentPassword: '',
@@ -47,6 +106,86 @@ export default function AccountSettingsPage() {
   const [verifyFeedback, setVerifyFeedback] = useState('');
 
   const hasLocalPassword = user?.hasPassword !== false && !(user?.authProvider === 'google' && user?.hasPassword === false);
+
+  const updateProfileField = (field, value) => {
+    setProfileForm((current) => ({ ...current, [field]: value }));
+    setProfileError('');
+    setProfileSuccess('');
+  };
+
+  const handleProfileSubmit = async (e) => {
+    e.preventDefault();
+    if (profileSaving) return;
+    setProfileError('');
+    setProfileSuccess('');
+
+    if (profileForm.name.trim().length < 2) {
+      setProfileError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(profileForm.avatarColor)) {
+      setProfileError('Choose a valid profile color.');
+      return;
+    }
+    if (splitProfileItems(profileForm.travelInterests).length > 20 ||
+        splitProfileItems(profileForm.foodPreferences).length > 20) {
+      setProfileError('Enter no more than 20 items in each preference list.');
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      const response = await updateProfile({
+        name: profileForm.name.trim(),
+        homeCity: profileForm.homeCity.trim(),
+        phoneNumber: profileForm.phoneNumber.trim(),
+        bio: profileForm.bio.trim(),
+        pronouns: profileForm.pronouns.trim(),
+        dateOfBirth: profileForm.dateOfBirth,
+        travelInterests: splitProfileItems(profileForm.travelInterests),
+        foodPreferences: splitProfileItems(profileForm.foodPreferences),
+        emergencyContactName: profileForm.emergencyContactName.trim(),
+        emergencyContactPhone: profileForm.emergencyContactPhone.trim(),
+        avatarColor: profileForm.avatarColor,
+      });
+      const message = response?.message || 'Profile details saved.';
+      setProfileSuccess(message);
+      showToast(message);
+    } catch (error) {
+      const message = error.message || 'Unable to save your profile details.';
+      setProfileError(message);
+      showToast(message, 'error');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleEmailChange = async (e) => {
+    e.preventDefault();
+    if (emailChangeSubmitting) return;
+    setEmailChangeError('');
+    setEmailChangeFeedback('');
+
+    if (!isValidEmail(newEmail)) {
+      setEmailChangeError('Enter a valid email address.');
+      return;
+    }
+
+    setEmailChangeSubmitting(true);
+    try {
+      const response = await requestEmailChange(newEmail.trim());
+      const message = response?.message || 'Check your current email to confirm this change.';
+      setEmailChangeFeedback(message);
+      setNewEmail('');
+      showToast('Email change confirmation sent.');
+    } catch (error) {
+      const message = error.message || 'Unable to request an email change.';
+      setEmailChangeError(message);
+      showToast(message, 'error');
+    } finally {
+      setEmailChangeSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -99,16 +238,31 @@ export default function AccountSettingsPage() {
   };
 
   return (
-    <AppLayout
-      title="Account Settings"
-      subtitle="Manage your Wanderly profile, email verification, and password security."
-    >
-      <div className="mx-auto max-w-4xl space-y-6">
+    <DashboardLayout>
+      <div className="mx-auto max-w-5xl space-y-6 sm:space-y-7">
+        <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:p-6">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#397FC5]">
+            Your account
+          </p>
+          <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#102A50] sm:text-[28px]">
+            Settings &amp; profile
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Update your personal details, travel preferences, and account security.
+          </p>
+        </section>
+
+        {profileLoadError && (
+          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {profileLoadError}
+          </div>
+        )}
+
         {/* Profile Overview */}
         <section className="rounded-3xl border border-[#DCE7F2] bg-white p-6 shadow-sm sm:p-7">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4 min-w-0">
-              <MemberAvatar name={user?.name} color={user?.avatarColor} size="lg" />
+              <MemberAvatar name={profileForm.name || user?.name} color={profileForm.avatarColor} size="lg" />
               <div className="min-w-0">
                 <h2 className="truncate font-display text-xl font-bold text-[#172B45]">
                   {user?.name}
@@ -165,6 +319,283 @@ export default function AccountSettingsPage() {
               )}
             </div>
           )}
+        </section>
+
+        <section className="rounded-3xl border border-[#DCE7F2] bg-white p-6 shadow-sm sm:p-8">
+          <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0866E9]/10 text-[#0866E9]">
+              <User className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#102A50]">Personal profile</h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Add the details you want saved to your Wanderly account.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleProfileSubmit} className="mt-6 space-y-5" noValidate>
+            {profileError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {profileError}
+              </div>
+            )}
+            {profileSuccess && (
+              <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+                {profileSuccess}
+              </div>
+            )}
+
+            <label className="block max-w-xs text-xs font-semibold text-[#172B45]" htmlFor="profile-avatar-color">
+              Profile avatar color
+              <div className="mt-1.5 flex items-center gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFD] px-3 py-2">
+                <input
+                  id="profile-avatar-color"
+                  type="color"
+                  value={profileForm.avatarColor}
+                  onChange={(event) => updateProfileField('avatarColor', event.target.value)}
+                  className="h-8 w-10 cursor-pointer rounded border-0 bg-transparent p-0"
+                />
+                <span className="font-mono text-xs font-medium uppercase">{profileForm.avatarColor}</span>
+              </div>
+            </label>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="profile-name" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Full name
+                </label>
+                <input
+                  id="profile-name"
+                  type="text"
+                  autoComplete="name"
+                  maxLength={80}
+                  required
+                  value={profileForm.name}
+                  onChange={(event) => updateProfileField('name', event.target.value)}
+                  className={PROFILE_INPUT_CLASS}
+                  placeholder="Your full name"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-home-city" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Home city
+                </label>
+                <div className="relative">
+                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8393A8]" />
+                  <input
+                    id="profile-home-city"
+                    type="text"
+                    autoComplete="address-level2"
+                    maxLength={80}
+                    value={profileForm.homeCity}
+                    onChange={(event) => updateProfileField('homeCity', event.target.value)}
+                    className={`${PROFILE_INPUT_CLASS} pl-10`}
+                    placeholder="City, country"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="profile-phone" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Phone number
+                </label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8393A8]" />
+                  <input
+                    id="profile-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    maxLength={30}
+                    value={profileForm.phoneNumber}
+                    onChange={(event) => updateProfileField('phoneNumber', event.target.value)}
+                    className={`${PROFILE_INPUT_CLASS} pl-10`}
+                    placeholder="+1 555 123 4567"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="profile-pronouns" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Pronouns
+                </label>
+                <input
+                  id="profile-pronouns"
+                  type="text"
+                  maxLength={50}
+                  value={profileForm.pronouns}
+                  onChange={(event) => updateProfileField('pronouns', event.target.value)}
+                  className={PROFILE_INPUT_CLASS}
+                  placeholder="e.g. they/them"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-birthday" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Date of birth
+                </label>
+                <div className="relative">
+                  <CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8393A8]" />
+                  <input
+                    id="profile-birthday"
+                    type="date"
+                    max={new Date().toISOString().slice(0, 10)}
+                    value={profileForm.dateOfBirth}
+                    onChange={(event) => updateProfileField('dateOfBirth', event.target.value)}
+                    className={`${PROFILE_INPUT_CLASS} pl-10`}
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="profile-bio" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Short bio
+                </label>
+                <textarea
+                  id="profile-bio"
+                  rows={2}
+                  maxLength={500}
+                  value={profileForm.bio}
+                  onChange={(event) => updateProfileField('bio', event.target.value)}
+                  className={`${PROFILE_INPUT_CLASS} resize-y`}
+                  placeholder="A little about you"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="profile-travel-interests" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Travel interests
+                </label>
+                <textarea
+                  id="profile-travel-interests"
+                  rows={3}
+                  value={profileForm.travelInterests}
+                  onChange={(event) => updateProfileField('travelInterests', event.target.value)}
+                  className={`${PROFILE_INPUT_CLASS} resize-y`}
+                  placeholder="Nature, hiking, museums"
+                />
+                <p className="mt-1 text-[11px] text-[#8393A8]">Separate items with commas or new lines.</p>
+              </div>
+              <div>
+                <label htmlFor="profile-food-preferences" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  Food preferences
+                </label>
+                <textarea
+                  id="profile-food-preferences"
+                  rows={3}
+                  value={profileForm.foodPreferences}
+                  onChange={(event) => updateProfileField('foodPreferences', event.target.value)}
+                  className={`${PROFILE_INPUT_CLASS} resize-y`}
+                  placeholder="Vegetarian, local cuisine"
+                />
+                <p className="mt-1 text-[11px] text-[#8393A8]">Separate items with commas or new lines.</p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFD] p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <Heart className="h-4 w-4 text-rose-500" />
+                <h3 className="text-sm font-bold text-[#102A50]">Emergency contact</h3>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="profile-emergency-name" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                    Contact name
+                  </label>
+                  <input
+                    id="profile-emergency-name"
+                    type="text"
+                    autoComplete="off"
+                    maxLength={80}
+                    value={profileForm.emergencyContactName}
+                    onChange={(event) => updateProfileField('emergencyContactName', event.target.value)}
+                    className={PROFILE_INPUT_CLASS}
+                    placeholder="Full name"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="profile-emergency-phone" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                    Contact phone
+                  </label>
+                  <input
+                    id="profile-emergency-phone"
+                    type="tel"
+                    autoComplete="off"
+                    maxLength={30}
+                    value={profileForm.emergencyContactPhone}
+                    onChange={(event) => updateProfileField('emergencyContactPhone', event.target.value)}
+                    className={PROFILE_INPUT_CLASS}
+                    placeholder="+1 555 123 4567"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-100 pt-4">
+              <Button type="submit" variant="blue" size="lg" disabled={profileSaving} iconLeft={<Save className="h-4 w-4" />}>
+                {profileSaving ? 'Saving profile...' : 'Save Profile'}
+              </Button>
+            </div>
+          </form>
+        </section>
+
+        <section className="rounded-3xl border border-[#DCE7F2] bg-white p-6 shadow-sm sm:p-8">
+          <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0866E9]/10 text-[#0866E9]">
+              <Mail className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#102A50]">Email address</h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                A change is applied only after confirming your current and new email addresses.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold text-[#102A50]">{user?.email}</span>
+            <span className="text-xs text-[#64748B]">Current email</span>
+          </div>
+
+          {user?.pendingEmail && (
+            <div role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <p className="font-bold">Change requested: {user.pendingEmail}</p>
+              <p className="mt-1">
+                {user.emailChangeStage === 'new'
+                  ? 'Your current email is confirmed. Check the new address to finish the change.'
+                  : 'Check your current email to approve the request. We will then send a verification link to the new address.'}
+              </p>
+            </div>
+          )}
+
+          <form onSubmit={handleEmailChange} className="mt-5 max-w-xl space-y-3" noValidate>
+            <div>
+              <label htmlFor="settings-new-email" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                New email address
+              </label>
+              <input
+                id="settings-new-email"
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                value={newEmail}
+                onChange={(event) => {
+                  setNewEmail(event.target.value);
+                  setEmailChangeError('');
+                  setEmailChangeFeedback('');
+                }}
+                className={PROFILE_INPUT_CLASS}
+                placeholder="you@example.com"
+              />
+            </div>
+            {emailChangeError && (
+              <p role="alert" className="text-xs font-medium text-rose-700">{emailChangeError}</p>
+            )}
+            {emailChangeFeedback && (
+              <p role="status" className="text-xs font-medium text-emerald-700">{emailChangeFeedback}</p>
+            )}
+            <Button type="submit" variant="secondary" size="md" disabled={emailChangeSubmitting}>
+              {emailChangeSubmitting ? 'Sending confirmation...' : 'Request Email Change'}
+            </Button>
+          </form>
         </section>
 
         {/* Password Security */}
@@ -335,6 +766,6 @@ export default function AccountSettingsPage() {
           )}
         </section>
       </div>
-    </AppLayout>
+    </DashboardLayout>
   );
 }
