@@ -28,10 +28,18 @@ class _InvitationAcceptScreenState extends State<InvitationAcceptScreen> {
   String _error = '';
   Map<String, dynamic>? _data;
 
+  bool _startedAuthenticatedLoad = false;
+
   @override
   void initState() {
     super.initState();
-    _loadInvitation();
+    final isAuthenticated = context.read<AuthProvider>().isAuthenticated;
+    if (isAuthenticated) {
+      _startedAuthenticatedLoad = true;
+      _loadInvitation();
+    } else {
+      _loading = false;
+    }
   }
 
   Future<void> _loadInvitation() async {
@@ -103,7 +111,103 @@ class _InvitationAcceptScreenState extends State<InvitationAcceptScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = context.select<AuthProvider, dynamic>((a) => a.user);
+    final auth = context.watch<AuthProvider>();
+    final user = auth.user;
+
+    if (!auth.isAuthenticated) {
+      return Scaffold(
+        backgroundColor: AppColors.surface,
+        appBar: AppBar(title: const Text('Trip Invitation')),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: WanderlyCard(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: AppColors.softBlue,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(
+                        Icons.mail_outline_rounded,
+                        color: AppColors.primaryBlue,
+                        size: 28,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      "You're invited to a trip",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Sign in or create a Wanderly account with the Gmail address this invitation was sent to. No separate email code is needed.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: AppColors.muted,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: WanderlyButton(
+                            label: 'Sign In',
+                            height: 46,
+                            onPressed: () {
+                              auth.setPendingDeepLink(
+                                '/invitations/${Uri.encodeComponent(widget.token)}',
+                              );
+                              context.go('/login');
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: WanderlyButton(
+                            label: 'Create Account',
+                            variant: WanderlyButtonVariant.outline,
+                            height: 46,
+                            onPressed: () {
+                              auth.setPendingDeepLink(
+                                '/invitations/${Uri.encodeComponent(widget.token)}',
+                              );
+                              context.go('/signup');
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (!_startedAuthenticatedLoad) {
+      _startedAuthenticatedLoad = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadInvitation();
+      });
+    }
+
     final invitation = _data?['invitation'] is Map<String, dynamic>
         ? _data!['invitation'] as Map<String, dynamic>
         : null;
@@ -196,7 +300,7 @@ class _InvitationAcceptScreenState extends State<InvitationAcceptScreen> {
                             if (user?.email != null) ...[
                               const SizedBox(height: 4),
                               Text(
-                                'Signed in as ${user.email}',
+                                'Signed in as ${user!.email}',
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   color: AppColors.muted,

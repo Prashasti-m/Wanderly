@@ -15,6 +15,7 @@ class AuthProvider extends ChangeNotifier {
   String? _rememberedEmail;
   String? _pendingBannerMessage;
   String? _sessionExpiredMessage;
+  String? _pendingDeepLink;
   bool _isBusy = false;
 
   AuthProvider({
@@ -33,6 +34,18 @@ class AuthProvider extends ChangeNotifier {
   String? get rememberedEmail => _rememberedEmail;
   String? get pendingBannerMessage => _pendingBannerMessage;
   String? get sessionExpiredMessage => _sessionExpiredMessage;
+  String? get pendingDeepLink => _pendingDeepLink;
+
+  void setPendingDeepLink(String? route) {
+    final clean = route?.trim() ?? '';
+    _pendingDeepLink = clean.isEmpty ? null : clean;
+  }
+
+  String? consumePendingDeepLink() {
+    final target = _pendingDeepLink;
+    _pendingDeepLink = null;
+    return target;
+  }
 
   Future<void> initializeSession() async {
     _sessionExpiredMessage = null;
@@ -139,6 +152,73 @@ class AuthProvider extends ChangeNotifier {
       _isBusy = false;
       notifyListeners();
     }
+  }
+
+  Future<void> loginWithGoogle(String idToken) async {
+    if (_isBusy) return;
+    _isBusy = true;
+    _sessionExpiredMessage = null;
+    notifyListeners();
+
+    try {
+      final result = await _authService.googleAuth(idToken);
+      final token = result.token;
+      if (token == null || token.isEmpty) {
+        throw const ApiException(
+          statusCode: 500,
+          message: 'Server did not return an authentication token.',
+        );
+      }
+
+      await _storage.writeToken(token);
+      await _storage.writeCachedUser(result.user);
+      _rememberedEmail = result.user.email;
+      await _storage.writeRememberedEmail(result.user.email);
+
+      _user = result.user;
+      _status = AuthStatus.authenticated;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String> linkGoogleAccount({
+    required String idToken,
+    String? currentPassword,
+  }) async {
+    final result = await _authService.linkGoogleAccount(
+      idToken: idToken,
+      currentPassword: currentPassword,
+    );
+    await _storage.writeCachedUser(result.user);
+    _user = result.user;
+    notifyListeners();
+    return result.message;
+  }
+
+  Future<AuthResult> verifyEmail(String token) async {
+    final result = await _authService.verifyEmail(token);
+    if (result.token != null && result.token!.isNotEmpty) {
+      await _storage.writeToken(result.token!);
+      await _storage.writeCachedUser(result.user);
+      _user = result.user;
+      _status = AuthStatus.authenticated;
+      notifyListeners();
+    }
+    return result;
+  }
+
+  Future<String> resetPassword({
+    required String token,
+    required String password,
+    required String confirmPassword,
+  }) {
+    return _authService.resetPassword(
+      token: token,
+      password: password,
+      confirmPassword: confirmPassword,
+    );
   }
 
   Future<String> forgotPassword(String email) {

@@ -9,6 +9,9 @@ class ApiConfig {
   ApiConfig._();
 
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String googleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+  );
 
   static String get baseUrl {
     final override = _envBaseUrl.trim();
@@ -29,9 +32,12 @@ class ApiConfig {
   static const String authRegister = '/auth/register';
   static const String authMe = '/auth/me';
   static const String authForgotPassword = '/auth/forgot-password';
+  static const String authResetPassword = '/auth/reset-password';
+  static const String authVerifyEmail = '/auth/verify-email';
   static const String authResendVerification = '/auth/resend-verification';
   static const String authChangePassword = '/auth/change-password';
   static const String authGoogle = '/auth/google';
+  static const String authGoogleLink = '/auth/google/link';
 
   static const String trips = '/trips';
   static const String invitations = '/invitations';

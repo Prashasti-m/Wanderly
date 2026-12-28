@@ -10,6 +10,7 @@ import '../../widgets/budget_stat_card.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/invitation_card.dart';
+import '../../widgets/link_google_sheet.dart';
 import '../../widgets/loading_indicator.dart';
 import '../../widgets/member_avatar.dart';
 import '../../widgets/status_banner.dart';
@@ -445,6 +446,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   height: 46,
                   onPressed: _openCreateTrip,
                 ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 42,
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.push('/explore'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.white,
+                      side: BorderSide(
+                        color: AppColors.white.withValues(alpha: 0.45),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.explore_outlined, size: 18),
+                    label: const Text(
+                      'Explore Destinations',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -873,6 +899,47 @@ class _DashboardScreenState extends State<DashboardScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: Column(
               children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.account_circle_outlined,
+                    color: (user?.hasGoogleLinked == true)
+                        ? AppColors.success
+                        : AppColors.primaryBlue,
+                  ),
+                  title: Text(
+                    (user?.hasGoogleLinked == true)
+                        ? 'Google Sign-In Linked'
+                        : 'Link Google Account',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    (user?.hasGoogleLinked == true)
+                        ? 'Your Wanderly account is connected to Google'
+                        : 'Verify with your password to enable Google Sign-In',
+                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                  trailing: (user?.hasGoogleLinked == true)
+                      ? const Icon(
+                          Icons.check_circle_rounded,
+                          color: AppColors.success,
+                          size: 20,
+                        )
+                      : const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.subtle,
+                        ),
+                  onTap: (user?.hasGoogleLinked == true)
+                      ? null
+                      : () async {
+                          final msg = await LinkGoogleSheet.show(context);
+                          if (msg != null && mounted) _showSnack(msg);
+                        },
+                ),
+                const Divider(),
                 if (user?.hasPassword != false) ...[
                   ListTile(
                     contentPadding: EdgeInsets.zero,

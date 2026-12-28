@@ -1,14 +1,20 @@
+import 'dart:async';
+import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/deep_link_parser.dart';
 import 'providers/auth_provider.dart';
 import 'providers/dashboard_provider.dart';
 import 'providers/trip_details_provider.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/auth/reset_password_screen.dart';
 import 'screens/auth/signup_screen.dart';
+import 'screens/auth/verify_email_screen.dart';
 import 'screens/dashboard/dashboard_screen.dart';
+import 'screens/explore/explore_screen.dart';
 import 'screens/invitations/invitation_accept_screen.dart';
 import 'screens/splash/splash_screen.dart';
 import 'screens/trip_details/preferences_screen.dart';
@@ -45,6 +51,8 @@ class _WanderlyAppState extends State<WanderlyApp> {
   late final DashboardProvider _dashboardProvider;
   late final TripDetailsProvider _tripDetailsProvider;
   late final GoRouter _router;
+  StreamSubscription<Uri>? _deepLinkSub;
+  String? _queuedDeepLink;
 
   @override
   void initState() {
@@ -91,19 +99,40 @@ class _WanderlyAppState extends State<WanderlyApp> {
         final loc = state.matchedLocation;
         final isAuthRoute =
             loc == '/login' || loc == '/signup' || loc == '/forgot-password';
+        final isPublicDeepLink = loc == '/reset-password' ||
+            loc.startsWith('/reset-password/') ||
+            loc == '/verify-email' ||
+            loc.startsWith('/verify-email/') ||
+            loc.startsWith('/invitations/');
 
         if (_authProvider.isInitializing) {
+          if (isPublicDeepLink) {
+            _queuedDeepLink = state.uri.toString();
+          }
           return loc == '/splash' ? null : '/splash';
         }
 
         if (_authProvider.isAuthenticated) {
-          if (loc == '/splash' || isAuthRoute) {
-            return '/dashboard';
+          if (loc == '/splash') {
+            final queued = _queuedDeepLink;
+            _queuedDeepLink = null;
+            if (queued != null && queued.isNotEmpty) return queued;
+            return _authProvider.consumePendingDeepLink() ?? '/dashboard';
+          }
+          if (isAuthRoute) {
+            return _authProvider.consumePendingDeepLink() ?? '/dashboard';
           }
           return null;
         }
 
+        if (isPublicDeepLink) {
+          return null;
+        }
+
         if (!isAuthRoute) {
+          final queued = _queuedDeepLink;
+          _queuedDeepLink = null;
+          if (queued != null && queued.isNotEmpty) return queued;
           return '/login';
         }
         return null;
@@ -124,6 +153,34 @@ class _WanderlyAppState extends State<WanderlyApp> {
         GoRoute(
           path: '/forgot-password',
           builder: (_, _) => const ForgotPasswordScreen(),
+        ),
+        GoRoute(
+          path: '/reset-password',
+          builder: (_, state) => ResetPasswordScreen(
+            token: state.uri.queryParameters['token'] ?? '',
+          ),
+        ),
+        GoRoute(
+          path: '/reset-password/:token',
+          builder: (_, state) => ResetPasswordScreen(
+            token: state.pathParameters['token'] ?? '',
+          ),
+        ),
+        GoRoute(
+          path: '/verify-email',
+          builder: (_, state) => VerifyEmailScreen(
+            token: state.uri.queryParameters['token'] ?? '',
+          ),
+        ),
+        GoRoute(
+          path: '/verify-email/:token',
+          builder: (_, state) => VerifyEmailScreen(
+            token: state.pathParameters['token'] ?? '',
+          ),
+        ),
+        GoRoute(
+          path: '/explore',
+          builder: (_, _) => const ExploreScreen(),
         ),
         GoRoute(
           path: '/dashboard',
@@ -149,10 +206,43 @@ class _WanderlyAppState extends State<WanderlyApp> {
         ),
       ],
     );
+
+    if (widget.authProviderOverride == null) {
+      _initDeepLinks();
+    }
+  }
+
+  Future<void> _initDeepLinks() async {
+    try {
+      final links = AppLinks();
+      final initial = await links.getInitialLink();
+      if (initial != null && mounted) {
+        _handleIncomingUri(initial);
+      }
+      _deepLinkSub = links.uriLinkStream.listen(
+        (uri) {
+          if (mounted) _handleIncomingUri(uri);
+        },
+        onError: (_) {},
+      );
+    } catch (_) {
+      // Ignore platform channel failures in unsupported environments (tests/desktop).
+    }
+  }
+
+  void _handleIncomingUri(Uri uri) {
+    final route = DeepLinkParser.parseToAppRoute(uri);
+    if (route == null || route.isEmpty) return;
+    if (_authProvider.isInitializing) {
+      _queuedDeepLink = route;
+      return;
+    }
+    _router.go(route);
   }
 
   @override
   void dispose() {
+    _deepLinkSub?.cancel();
     if (widget.tripDetailsProviderOverride == null) {
       _tripDetailsProvider.dispose();
     }

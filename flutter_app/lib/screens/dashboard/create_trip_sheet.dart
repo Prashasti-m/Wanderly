@@ -10,9 +10,14 @@ import '../../widgets/wanderly_button.dart';
 import '../../widgets/wanderly_text_field.dart';
 
 class CreateTripSheet extends StatefulWidget {
-  const CreateTripSheet({super.key});
+  final String? initialDestination;
 
-  static Future<TripModel?> show(BuildContext context) {
+  const CreateTripSheet({super.key, this.initialDestination});
+
+  static Future<TripModel?> show(
+    BuildContext context, {
+    String? initialDestination,
+  }) {
     return showModalBottomSheet<TripModel>(
       context: context,
       isScrollControlled: true,
@@ -20,7 +25,7 @@ class CreateTripSheet extends StatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
-      builder: (_) => const CreateTripSheet(),
+      builder: (_) => CreateTripSheet(initialDestination: initialDestination),
     );
   }
 
@@ -46,6 +51,10 @@ class _CreateTripSheetState extends State<CreateTripSheet> {
   @override
   void initState() {
     super.initState();
+    final initialDest = widget.initialDestination?.trim() ?? '';
+    if (initialDest.isNotEmpty) {
+      _destController.text = initialDest;
+    }
     final now = DateTime.now();
     _startDate = DateTime(now.year, now.month, now.day).add(const Duration(days: 14));
     _endDate = _startDate.add(const Duration(days: 4));
@@ -168,24 +177,29 @@ class _CreateTripSheetState extends State<CreateTripSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 14, 16, 8),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Create New Trip',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Create New Trip',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'Launch a shared group workspace',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-                      ),
-                    ],
+                        Text(
+                          'Launch a shared group workspace',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
                   ),
                   IconButton(
                     onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),

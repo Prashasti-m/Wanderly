@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../core/utils/validators.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_client.dart';
+import '../../services/google_auth_client.dart';
+import '../../widgets/google_sign_in_button.dart';
 import '../../widgets/password_requirements_checklist.dart';
 import '../../widgets/status_banner.dart';
 import '../../widgets/wanderly_button.dart';
@@ -11,7 +13,9 @@ import '../../widgets/wanderly_text_field.dart';
 import 'auth_shell.dart';
 
 class SignUpScreen extends StatefulWidget {
-  const SignUpScreen({super.key});
+  final Future<String> Function()? googleIdTokenProvider;
+
+  const SignUpScreen({super.key, this.googleIdTokenProvider});
 
   @override
   State<SignUpScreen> createState() => _SignUpScreenState();
@@ -22,6 +26,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
+  final _googleClient = GoogleAuthClient();
 
   String? _nameError;
   String? _emailError;
@@ -29,6 +34,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   String? _confirmError;
   String? _submitError;
   bool _isSubmitting = false;
+  bool _isGoogleBusy = false;
 
   @override
   void dispose() {
@@ -74,7 +80,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         confirmPassword: _confirmController.text,
       );
       if (!mounted) return;
-      context.go('/dashboard');
+      context.go(auth.consumePendingDeepLink() ?? '/dashboard');
     } on ApiException catch (e) {
       if (mounted) setState(() => _submitError = e.message);
     } catch (_) {
@@ -86,8 +92,42 @@ class _SignUpScreenState extends State<SignUpScreen> {
     }
   }
 
+  Future<void> _handleGoogleSignUp() async {
+    if (_isSubmitting || _isGoogleBusy) return;
+    setState(() {
+      _isGoogleBusy = true;
+      _submitError = null;
+    });
+
+    final auth = context.read<AuthProvider>();
+    try {
+      final idToken = widget.googleIdTokenProvider != null
+          ? await widget.googleIdTokenProvider!()
+          : await _googleClient.requestIdToken();
+      await auth.loginWithGoogle(idToken);
+      if (!mounted) return;
+      context.go(auth.consumePendingDeepLink() ?? '/dashboard');
+    } on GoogleAuthCancelledException {
+      // User cancelled Google picker.
+    } on GoogleAuthConfigException catch (e) {
+      if (mounted) setState(() => _submitError = e.message);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _submitError = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _submitError = 'Google Sign-In failed. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGoogleBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final busy = _isSubmitting || _isGoogleBusy;
+
     return AuthShell(
       title: 'Create your Wanderly account',
       subtitle: 'Start planning smarter group trips in under two minutes.',
@@ -97,6 +137,27 @@ class _SignUpScreenState extends State<SignUpScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          GoogleSignInButton(
+            label: 'Sign up with Google',
+            disabled: _isSubmitting,
+            isLoading: _isGoogleBusy,
+            onPressed: _handleGoogleSignUp,
+          ),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  'or register with email',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                ),
+              ),
+              Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+            ],
+          ),
+          const SizedBox(height: 14),
           if (_submitError != null) ...[
             StatusBanner(
               message: _submitError!,
@@ -113,7 +174,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.name],
             errorText: _nameError,
-            enabled: !_isSubmitting,
+            enabled: !busy,
             onChanged: (_) {
               if (_nameError != null || _submitError != null) {
                 setState(() {

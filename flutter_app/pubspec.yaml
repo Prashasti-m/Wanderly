@@ -46,6 +46,8 @@ dependencies:
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
   url_launcher: ^6.3.3
+  google_sign_in: ^7.2.0
+  app_links: ^7.2.2
 
 dev_dependencies:
   flutter_test:
