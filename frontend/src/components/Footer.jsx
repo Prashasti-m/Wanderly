@@ -1,11 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Globe, Instagram, Twitter, Github, Mail } from 'lucide-react';
+import { Mail, LayoutDashboard } from 'lucide-react';
 import WanderlyLogo from '../assets/WanderlyLogo';
+import { useAuth } from '../context/AuthContext';
 
 export default function Footer() {
+  const { isAuthenticated, isLoading } = useAuth();
   return (
-    <footer className="bg-[#172B4D] text-white">
+    <footer className="bg-[#123B63] text-white">
       <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
           <div className="lg:col-span-1">
@@ -14,31 +16,10 @@ export default function Footer() {
               Your group. Your budget. One unforgettable journey. Collaborative trip planning built
               for modern friend groups.
             </p>
-            <div className="mt-5 flex items-center gap-3">
-              {[
-                { icon: Twitter, label: 'Twitter', href: '#twitter' },
-                { icon: Instagram, label: 'Instagram', href: '#instagram' },
-                { icon: Github, label: 'GitHub', href: '#github' },
-                { icon: Globe, label: 'Community', href: '#community' },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <a
-                    key={item.label}
-                    href={item.href}
-                    onClick={(e) => e.preventDefault()}
-                    aria-label={item.label}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-slate-200 transition-colors hover:bg-[#087E83] hover:text-white"
-                  >
-                    <Icon className="h-4 w-4" />
-                  </a>
-                );
-              })}
-            </div>
           </div>
 
           <div>
-            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#65B9D2]">
+            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#78B8ED]">
               Platform
             </h4>
             <ul className="mt-4 space-y-2.5 text-sm text-slate-300">
@@ -66,7 +47,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#65B9D2]">
+            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#78B8ED]">
               Capabilities
             </h4>
             <ul className="mt-4 space-y-2.5 text-sm text-slate-300">
@@ -79,19 +60,33 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#65B9D2]">
-              Get Started
+            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#78B8ED]">
+              {isAuthenticated ? 'Your Workspace' : 'Get Started'}
             </h4>
             <p className="mt-4 text-sm text-slate-300">
-              Ready to replace messy spreadsheets and 200-message group chats?
+              {isAuthenticated
+                ? 'Jump back into your active trips, budgets, and shared itineraries.'
+                : 'Ready to replace messy spreadsheets and 200-message group chats?'}
             </p>
-            <Link
-              to="/signup"
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#FFAA5C] px-4 py-2.5 text-xs font-bold text-[#172B4D] transition-colors hover:bg-[#F08E35] hover:text-white"
-            >
-              <Mail className="h-3.5 w-3.5" />
-              Create Free Account
-            </Link>
+            {!isLoading && (
+              isAuthenticated ? (
+                <Link
+                  to="/dashboard"
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#78B8ED] px-4 py-2.5 text-xs font-bold text-[#172B45] transition-colors hover:bg-[#397FC5] hover:text-white"
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5" />
+                  Go to Dashboard
+                </Link>
+              ) : (
+                <Link
+                  to="/signup"
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#78B8ED] px-4 py-2.5 text-xs font-bold text-[#172B45] transition-colors hover:bg-[#397FC5] hover:text-white"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  Create Free Account
+                </Link>
+              )
+            )}
           </div>
         </div>
 

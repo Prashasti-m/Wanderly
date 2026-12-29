@@ -1,35 +1,43 @@
 import React from 'react';
-import { ThumbsUp, Receipt, Sliders, Mail, Sparkles, Compass } from 'lucide-react';
+import { ThumbsUp, Receipt, UserPlus, Mail, Sparkles, CheckCircle2 } from 'lucide-react';
 
 const ICON_MAP = {
-  vote: { icon: ThumbsUp, bg: 'bg-[#65B9D2]/15 text-[#49A2BD]' },
-  expense: { icon: Receipt, bg: 'bg-[#FFAA5C]/20 text-[#F08E35]' },
-  preference: { icon: Sliders, bg: 'bg-[#087E83]/10 text-[#087E83]' },
-  invite: { icon: Mail, bg: 'bg-indigo-50 text-indigo-600' },
-  itinerary: { icon: Sparkles, bg: 'bg-emerald-50 text-emerald-600' },
-  trip: { icon: Compass, bg: 'bg-[#087E83]/10 text-[#087E83]' },
+  vote: { icon: ThumbsUp, bg: 'bg-[#E1EEFF] text-[#256FE8]' },
+  expense: { icon: Receipt, bg: 'bg-[#FFEDD6] text-[#EE8828]' },
+  preference: { icon: UserPlus, bg: 'bg-[#D7F4EC] text-[#0CA789]' },
+  invite: { icon: Mail, bg: 'bg-[#E1EEFF] text-[#256FE8]' },
+  itinerary: { icon: Sparkles, bg: 'bg-[#D7F4EC] text-[#0CA789]' },
+  trip: { icon: CheckCircle2, bg: 'bg-[#EBE8FF] text-[#6E5BE0]' },
 };
 
-export default function ActivityCard({ activity }) {
+export default function ActivityCard({ activity, compact = false }) {
   const config = ICON_MAP[activity.type] || ICON_MAP.trip;
   const Icon = config.icon;
 
   return (
-    <div className="flex items-start gap-3.5 rounded-2xl border border-slate-100 bg-white p-3.5 transition-colors hover:bg-slate-50/70">
-      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${config.bg}`}>
-        <Icon className="h-4 w-4" />
+    <div
+      className={`relative z-10 flex w-full items-start gap-3 ${
+        compact ? '' : 'rounded-2xl border border-slate-100 bg-white p-3.5'
+      } transition-colors`}
+    >
+      <div
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-4 ring-white ${config.bg}`}
+      >
+        <Icon className="h-4 w-4" strokeWidth={2.2} />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-sm text-[#172B4D] leading-snug">
-          <span className="font-semibold">{activity.user}</span>{' '}
-          <span className="text-slate-600">{activity.action}</span>{' '}
-          <span className="font-semibold text-[#087E83]">{activity.target}</span>
-        </p>
-        <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
-          <span className="truncate">{activity.tripName}</span>
-          <span>•</span>
-          <span className="shrink-0">{activity.time}</span>
+        <div className="flex items-start justify-between gap-2">
+          <p className="truncate text-[13px] font-bold leading-snug text-[#14284D]">
+            {activity.user} {activity.action}
+          </p>
+          <span className="shrink-0 pt-0.5 text-[11px] font-medium text-[#8C9BB2]">
+            {activity.time}
+          </span>
         </div>
+        <p className="mt-0.5 truncate text-[12px] text-[#64758F]">
+          {activity.target ? `${activity.target} · ` : ''}
+          {activity.tripName}
+        </p>
       </div>
     </div>
   );

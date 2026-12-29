@@ -1,21 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
-import { MarkerClusterGroup } from 'leaflet.markercluster';
-import 'leaflet/dist/leaflet.css';
-import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
-import { MapPin, Navigation, Compass } from 'lucide-react';
+import { MapPin, Navigation, Compass, ExternalLink } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { getTripMapLocations } from './tripMapLocations';
+import { isGoogleMapsConfigured, loadGoogleMaps } from '../../services/googleMapsLoader';
 
 export default function TripMapTab({ trip }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const markerClusterRef = useRef(null);
-  const routeLineRef = useRef(null);
   const markersRef = useRef({});
+  const markerListRef = useRef([]);
+  const routeLineRef = useRef(null);
+  const infoWindowRef = useRef(null);
   const [selectedId, setSelectedId] = useState(null);
   const [filterType, setFilterType] = useState('all');
-  const [tileError, setTileError] = useState(false);
+  const [mapError, setMapError] = useState('');
+  const keyConfigured = isGoogleMapsConfigured();
+
   const mapData = useMemo(() => getTripMapLocations(trip), [trip]);
   const locations = mapData.locations;
 
@@ -25,109 +25,146 @@ export default function TripMapTab({ trip }) {
   }, [locations, filterType]);
 
   useEffect(() => {
-    if (!mapContainerRef.current) return undefined;
+    if (!keyConfigured || !mapContainerRef.current) return undefined;
+    let cancelled = false;
 
-    if (!mapInstanceRef.current) {
-      mapInstanceRef.current = L.map(mapContainerRef.current, {
-        center: mapData.center,
-        zoom: mapData.zoom,
-        scrollWheelZoom: true,
+    loadGoogleMaps()
+      .then((googleObj) => {
+        if (cancelled || !googleObj?.maps || !mapContainerRef.current) return;
+        const { maps } = googleObj;
+
+        if (!mapInstanceRef.current) {
+          mapInstanceRef.current = new maps.Map(mapContainerRef.current, {
+            center: { lat: mapData.center[0], lng: mapData.center[1] },
+            zoom: mapData.zoom,
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: true,
+          });
+          infoWindowRef.current = new maps.InfoWindow();
+        }
+
+        const map = mapInstanceRef.current;
+
+        markerListRef.current.forEach((m) => m.setMap(null));
+        markerListRef.current = [];
+        markersRef.current = {};
+        if (routeLineRef.current) {
+          routeLineRef.current.setMap(null);
+          routeLineRef.current = null;
+        }
+
+        const bounds = new maps.LatLngBounds();
+
+        filteredLocations.forEach((location, index) => {
+          const isItinerary = location.type === 'itinerary';
+          const pinColor = isItinerary ? '#397FC5' : '#78B8ED';
+          const textColor = isItinerary ? '#ffffff' : '#172B45';
+          const pos = { lat: location.coords[0], lng: location.coords[1] };
+          bounds.extend(pos);
+
+          const marker = new maps.Marker({
+            position: pos,
+            map,
+            title: location.name,
+            label: {
+              text: String(index + 1),
+              color: textColor,
+              fontSize: '12px',
+              fontWeight: '700',
+            },
+            icon: {
+              path: maps.SymbolPath.CIRCLE,
+              fillColor: pinColor,
+              fillOpacity: 1,
+              strokeColor: '#FFFFFF',
+              strokeWeight: 2.5,
+              scale: 14,
+            },
+          });
+
+          const buildPopupNode = () => {
+            const popup = document.createElement('div');
+            popup.style.cssText = 'font-family:Inter,sans-serif;min-width:160px;padding:2px;';
+            const subtitle = document.createElement('div');
+            subtitle.style.cssText = 'font-size:11px;font-weight:700;color:#397FC5;text-transform:uppercase;';
+            subtitle.textContent = location.subtitle;
+            const title = document.createElement('div');
+            title.style.cssText = 'font-size:13px;font-weight:700;color:#172B45;margin-top:2px;';
+            title.textContent = location.name;
+            const cost = document.createElement('div');
+            cost.style.cssText = 'font-size:12px;color:#64748B;margin-top:4px;';
+            cost.textContent = location.cost > 0 ? `Est. ${formatCurrency(location.cost)} / person` : 'Price unavailable';
+            popup.append(subtitle, title, cost);
+            return popup;
+          };
+
+          marker.addListener('click', () => {
+            setSelectedId(location.id);
+            infoWindowRef.current?.setContent(buildPopupNode());
+            infoWindowRef.current?.open({ anchor: marker, map });
+          });
+
+          markersRef.current[location.id] = { marker, buildPopupNode, pos };
+          markerListRef.current.push(marker);
+        });
+
+        const itineraryCoords = filteredLocations
+          .filter((location) => location.type === 'itinerary')
+          .map((location) => ({ lat: location.coords[0], lng: location.coords[1] }));
+
+        if (itineraryCoords.length >= 2) {
+          routeLineRef.current = new maps.Polyline({
+            path: itineraryCoords,
+            geodesic: true,
+            strokeColor: '#397FC5',
+            strokeOpacity: 0.78,
+            strokeWeight: 3,
+            map,
+          });
+        }
+
+        if (filteredLocations.length > 1) {
+          map.fitBounds(bounds, 45);
+        } else if (filteredLocations.length === 1) {
+          map.setCenter({ lat: filteredLocations[0].coords[0], lng: filteredLocations[0].coords[1] });
+          map.setZoom(13);
+        } else {
+          map.setCenter({ lat: mapData.center[0], lng: mapData.center[1] });
+          map.setZoom(mapData.zoom);
+        }
+
+        setMapError('');
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMapError('Google Maps failed to load cleanly.');
+        }
       });
-      const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 18,
-      });
-      tileLayer.on('tileerror', () => setTileError(true));
-      tileLayer.on('tileload', () => setTileError(false));
-      tileLayer.addTo(mapInstanceRef.current);
-    }
 
-    const map = mapInstanceRef.current;
-    if (markerClusterRef.current) map.removeLayer(markerClusterRef.current);
-    if (routeLineRef.current) {
-      map.removeLayer(routeLineRef.current);
-      routeLineRef.current = null;
-    }
-    const markerCluster = new MarkerClusterGroup({
-      showCoverageOnHover: false,
-      spiderfyOnMaxZoom: true,
-      maxClusterRadius: 48,
-    });
-    markersRef.current = {};
-
-    const bounds = [];
-    filteredLocations.forEach((location, index) => {
-      const isItinerary = location.type === 'itinerary';
-      const pinColor = isItinerary ? '#087E83' : '#FFAA5C';
-      const textColor = isItinerary ? '#ffffff' : '#172B4D';
-      const icon = L.divIcon({
-        className: 'wanderly-pin',
-        html: `<div style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;background:${pinColor};color:${textColor};font-weight:700;font-size:12px;border:2.5px solid #ffffff;box-shadow:0 4px 12px rgba(23,43,77,0.3);">${index + 1}</div>`,
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-        popupAnchor: [0, -14],
-      });
-
-      const marker = L.marker(location.coords, { icon });
-      const popup = document.createElement('div');
-      popup.style.cssText = 'font-family:Inter,sans-serif;min-width:160px;';
-      const subtitle = document.createElement('div');
-      subtitle.style.cssText = 'font-size:11px;font-weight:700;color:#087E83;text-transform:uppercase;';
-      subtitle.textContent = location.subtitle;
-      const title = document.createElement('div');
-      title.style.cssText = 'font-size:13px;font-weight:700;color:#172B4D;margin-top:2px;';
-      title.textContent = location.name;
-      const cost = document.createElement('div');
-      cost.style.cssText = 'font-size:12px;color:#42526E;margin-top:4px;';
-      cost.textContent = `Est. ${formatCurrency(location.cost)} / person`;
-      popup.append(subtitle, title, cost);
-      marker.bindPopup(popup);
-      marker.on('click', () => setSelectedId(location.id));
-      markersRef.current[location.id] = marker;
-      markerCluster.addLayer(marker);
-      bounds.push(location.coords);
-    });
-
-    markerCluster.addTo(map);
-    markerClusterRef.current = markerCluster;
-    const itineraryCoords = filteredLocations
-      .filter((location) => location.type === 'itinerary')
-      .map((location) => location.coords);
-    if (itineraryCoords.length >= 2) {
-      routeLineRef.current = L.polyline(itineraryCoords, {
-        color: '#087E83',
-        weight: 3,
-        opacity: 0.75,
-        dashArray: '6, 8',
-      }).addTo(map);
-    }
-    if (bounds.length > 1) {
-      map.fitBounds(bounds, { padding: [45, 45], maxZoom: 13 });
-    } else if (bounds.length === 1) {
-      map.setView(bounds[0], 13);
-    } else {
-      map.setView(mapData.center, mapData.zoom);
-    }
-
-    const resizeTimer = setTimeout(() => map.invalidateSize(), 150);
-    return () => clearTimeout(resizeTimer);
-  }, [filteredLocations, mapData]);
+    return () => {
+      cancelled = true;
+    };
+  }, [keyConfigured, filteredLocations, mapData]);
 
   useEffect(() => () => {
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-      markerClusterRef.current = null;
+    markerListRef.current.forEach((m) => m.setMap(null));
+    markerListRef.current = [];
+    if (routeLineRef.current) {
+      routeLineRef.current.setMap(null);
       routeLineRef.current = null;
     }
+    mapInstanceRef.current = null;
   }, []);
 
   const handleFocusLocation = (location) => {
     setSelectedId(location.id);
-    const marker = markersRef.current[location.id];
-    if (mapInstanceRef.current && marker) {
-      mapInstanceRef.current.flyTo(location.coords, 14, { duration: 0.6 });
-      markerClusterRef.current?.zoomToShowLayer(marker, () => marker.openPopup());
+    const entry = markersRef.current[location.id];
+    if (mapInstanceRef.current && entry) {
+      mapInstanceRef.current.panTo(entry.pos);
+      mapInstanceRef.current.setZoom(14);
+      infoWindowRef.current?.setContent(entry.buildPopupNode());
+      infoWindowRef.current?.open({ anchor: entry.marker, map: mapInstanceRef.current });
     }
   };
 
@@ -135,12 +172,12 @@ export default function TripMapTab({ trip }) {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-3xl border border-slate-100 bg-white p-5 shadow-soft sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#087E83]/10 text-[#087E83]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#397FC5]/10 text-[#397FC5]">
             <Compass className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-display text-lg font-bold text-[#172B4D]">Interactive Destination Map</h3>
-            <p className="text-xs text-slate-500">Powered by Leaflet &amp; OpenStreetMap · Click any stop to inspect it</p>
+            <h3 className="font-display text-lg font-bold text-[#172B45]">Interactive Destination Map</h3>
+            <p className="text-xs text-slate-500">Powered by Google Maps · Click any stop to inspect it</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -153,7 +190,7 @@ export default function TripMapTab({ trip }) {
               key={button.id}
               type="button"
               onClick={() => setFilterType(button.id)}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${filterType === button.id ? 'bg-[#087E83] text-white shadow-sm' : 'bg-[#F8FAFC] text-slate-600 hover:bg-slate-100'}`}
+              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${filterType === button.id ? 'bg-[#397FC5] text-white shadow-sm' : 'bg-[#F5F9FE] text-slate-600 hover:bg-slate-100'}`}
             >
               {button.label}
             </button>
@@ -179,15 +216,15 @@ export default function TripMapTab({ trip }) {
                 key={location.id}
                 type="button"
                 onClick={() => handleFocusLocation(location)}
-                className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${isActive ? 'border-[#087E83] bg-[#087E83]/5 shadow-soft' : 'border-slate-100 bg-white hover:border-[#087E83]/35'}`}
+                className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${isActive ? 'border-[#397FC5] bg-[#397FC5]/5 shadow-soft' : 'border-slate-100 bg-white hover:border-[#397FC5]/35'}`}
               >
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${isItinerary ? 'bg-[#087E83] text-white' : 'bg-[#FFAA5C] text-[#172B4D]'}`}>{index + 1}</span>
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${isItinerary ? 'bg-[#397FC5] text-white' : 'bg-[#78B8ED] text-[#172B45]'}`}>{index + 1}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#087E83]">{location.subtitle}</p>
-                  <p className="mt-0.5 truncate text-sm font-bold text-[#172B4D]">{location.name}</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#397FC5]">{location.subtitle}</p>
+                  <p className="mt-0.5 truncate text-sm font-bold text-[#172B45]">{location.name}</p>
                   <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
-                    <span>Est. {formatCurrency(location.cost)}</span>
-                    <span className="inline-flex items-center gap-1 font-medium text-[#087E83]"><Navigation className="h-3 w-3" /> Focus</span>
+                    <span>{location.cost > 0 ? `Est. ${formatCurrency(location.cost)}` : 'Price unavailable'}</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-[#397FC5]"><Navigation className="h-3 w-3" /> Focus</span>
                   </div>
                 </div>
               </button>
@@ -201,12 +238,27 @@ export default function TripMapTab({ trip }) {
           )}
         </div>
         <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-soft lg:col-span-8">
-          {tileError && (
-            <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-              Map background tiles could not be loaded cleanly. Verified stop pins and routes remain shown below.
+          {!keyConfigured || mapError ? (
+            <div className="flex h-[420px] flex-col items-center justify-center gap-3 bg-[#F5F9FE] px-6 text-center lg:h-[480px]">
+              <Compass className="h-8 w-8 text-[#397FC5]" />
+              <p className="text-sm font-bold text-[#172B45]">
+                {mapError || 'Google Maps JavaScript API key not configured.'}
+              </p>
+              <p className="max-w-md text-xs text-slate-500">
+                Set <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">VITE_GOOGLE_MAPS_API_KEY</code> in frontend environment settings to enable the embedded Google Map. Your {filteredLocations.length} stop{filteredLocations.length === 1 ? '' : 's'} remain listed on the left.
+              </p>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trip.destination || '')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#397FC5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2F6FB0]"
+              >
+                Open {trip.destination} in Google Maps <ExternalLink className="h-3.5 w-3.5" />
+              </a>
             </div>
+          ) : (
+            <div ref={mapContainerRef} className="h-[420px] w-full lg:h-[480px]" />
           )}
-          <div ref={mapContainerRef} className="h-[420px] w-full lg:h-[480px]" />
         </div>
       </div>
     </div>

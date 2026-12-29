@@ -65,7 +65,7 @@ function expandDaySet(daySpec) {
 }
 
 /**
- * Parses common OSM opening_hours strings into structured weekday schedules.
+ * Parses weekday opening-hours strings into structured schedules.
  * Returns { verified, raw, label, operatingDays, scheduleByDay }.
  */
 function parseOpeningHours(rawHours) {
@@ -213,8 +213,115 @@ function fitVisitInOpeningHours(parsedHours, isoDate, desiredStartMinutes, durat
   return null;
 }
 
+/**
+ * Parses Google Places API (New) `regularOpeningHours` object (`periods`, `weekdayDescriptions`)
+ * into Wanderly's normalized weekday schedule format.
+ */
+function parseGoogleOpeningHours(regularOpeningHours) {
+  if (!regularOpeningHours || typeof regularOpeningHours !== 'object') {
+    return {
+      verified: false,
+      raw: '',
+      label: 'Hours not verified',
+      operatingDays: '',
+      scheduleByDay: null,
+    };
+  }
+
+  const periods = Array.isArray(regularOpeningHours.periods) ? regularOpeningHours.periods : [];
+  const descriptions = Array.isArray(regularOpeningHours.weekdayDescriptions)
+    ? regularOpeningHours.weekdayDescriptions.map((line) => String(line || '').trim()).filter(Boolean)
+    : [];
+
+  // Google marks 24/7 places with a single open period { day: 0, hour: 0, minute: 0 } without `close`.
+  if (periods.length === 1 && periods[0]?.open && !periods[0]?.close && Number(periods[0].open.hour) === 0 && Number(periods[0].open.minute) === 0) {
+    const scheduleByDay = Object.fromEntries(
+      DAY_ORDER.map((d) => [d, [{ openMinutes: 0, closeMinutes: 1440 }]])
+    );
+    return {
+      verified: true,
+      raw: '24/7',
+      label: 'Open 24 hours (Daily)',
+      operatingDays: 'Daily (24/7)',
+      scheduleByDay,
+    };
+  }
+
+  const scheduleByDay = Object.fromEntries(DAY_ORDER.map((d) => [d, []]));
+  let parsedAny = false;
+
+  for (const period of periods) {
+    const openDayIdx = Number(period?.open?.day);
+    const openHour = Number(period?.open?.hour);
+    const openMin = Number(period?.open?.minute ?? 0);
+    if (!Number.isInteger(openDayIdx) || openDayIdx < 0 || openDayIdx > 6 || !Number.isFinite(openHour)) {
+      continue;
+    }
+    const dayCode = DAY_ORDER[openDayIdx];
+    const openMinutes = openHour * 60 + openMin;
+
+    let closeMinutes = 1440;
+    if (period?.close && Number.isFinite(Number(period.close.hour))) {
+      const closeDayIdx = Number(period.close.day ?? openDayIdx);
+      const closeHour = Number(period.close.hour);
+      const closeMin = Number(period.close.minute ?? 0);
+      const rawClose = closeHour * 60 + closeMin;
+      closeMinutes = closeDayIdx === openDayIdx && rawClose > openMinutes ? rawClose : 1440;
+    }
+
+    if (closeMinutes > openMinutes) {
+      scheduleByDay[dayCode].push({ openMinutes, closeMinutes });
+      parsedAny = true;
+    }
+  }
+
+  if (!parsedAny && !descriptions.length) {
+    return {
+      verified: false,
+      raw: '',
+      label: 'Hours not verified',
+      operatingDays: '',
+      scheduleByDay: null,
+    };
+  }
+
+  const openDays = parsedAny
+    ? DAY_ORDER.filter((d) => Array.isArray(scheduleByDay[d]) && scheduleByDay[d].length > 0)
+    : [];
+  const closedDays = parsedAny
+    ? DAY_ORDER.filter((d) => Array.isArray(scheduleByDay[d]) && scheduleByDay[d].length === 0)
+    : [];
+
+  let operatingDays = '';
+  if (openDays.length === 7) {
+    operatingDays = 'Daily';
+  } else if (openDays.length > 0 && closedDays.length > 0) {
+    operatingDays = `Closed ${closedDays.map((d) => DAY_FULL_NAMES[d]).join(', ')}`;
+  } else if (openDays.length > 0) {
+    operatingDays = openDays.join(', ');
+  }
+
+  const label = descriptions.length
+    ? descriptions.slice(0, 2).join(' · ')
+    : openDays.length
+    ? openDays.map((code) => {
+        const win = scheduleByDay[code][0];
+        return `${code} ${formatMinutes12h(win.openMinutes)}–${formatMinutes12h(win.closeMinutes)}`;
+      }).slice(0, 3).join('; ')
+    : 'Hours verified';
+
+  return {
+    verified: true,
+    raw: descriptions.join('; '),
+    label,
+    operatingDays,
+    scheduleByDay: parsedAny ? scheduleByDay : null,
+  };
+}
+
 module.exports = {
   parseOpeningHours,
+  parseGoogleOpeningHours,
   formatMinutes12h,
   getWeekdayCode,
   getWeekdayName,

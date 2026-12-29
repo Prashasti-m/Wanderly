@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { estimateDrivingRoute } = require('../itineraryResearchService');
+const { estimateDrivingRoute } = require('../googleRoutesService');
 const {
   resolveNearbyBusStops,
   parseLocationContext,
@@ -21,77 +21,6 @@ const STATE_INTERCITY_SYSTEMS = [
   { id: 'msrtc', name: 'MSRTC (Maharashtra State Road Transport Corporation)', state: 'Maharashtra', kind: 'state', live_buses: false },
   { id: 'goa', name: 'Goa (Kadamba Transport Corporation)', state: 'Goa', kind: 'state', live_buses: false },
 ];
-
-/**
- * Documented Indian State Road Transport Corporation (STA-notified) passenger fare slab models.
- * Applied ONLY to verified schedules with actual OSRM road distances when GTFS feeds lack fare files,
- * and always labelled clearly as `estimated` (never presented as live/actual ticket prices).
- */
-const RTC_TARIFF_MODELS = {
-  apsrtc: {
-    operator: 'APSRTC',
-    category: 'Express / Super Luxury',
-    minFareINR: 15,
-    baseRatePerKmINR: 0.85,
-    luxuryRatePerKmINR: 1.08,
-    tollCessINR: 35,
-    reference: 'AP State Transport Authority (APSRTC Express ~₹0.85/km – Super Luxury ~₹1.08/km + highway toll cess)',
-  },
-  tgsrtc: {
-    operator: 'TGSRTC',
-    category: 'Express / Super Luxury',
-    minFareINR: 15,
-    baseRatePerKmINR: 0.90,
-    luxuryRatePerKmINR: 1.15,
-    tollCessINR: 35,
-    reference: 'Telangana STA tariff slabs (TGSRTC Express ~₹0.90/km – Super Luxury ~₹1.15/km + toll cess)',
-  },
-  hyderabad: {
-    operator: 'TGSRTC City',
-    category: 'City Ordinary / Metro Express',
-    minFareINR: 10,
-    baseRatePerKmINR: 1.25,
-    luxuryRatePerKmINR: 1.80,
-    tollCessINR: 0,
-    reference: 'TGSRTC Hyderabad urban stage-carriage slabs',
-  },
-  ksrtc: {
-    operator: 'KSRTC Karnataka',
-    category: 'Karnataka Sarige / Rajahamsa',
-    minFareINR: 15,
-    baseRatePerKmINR: 0.96,
-    luxuryRatePerKmINR: 1.28,
-    tollCessINR: 35,
-    reference: 'Karnataka STA tariff slabs (KSRTC Sarige ~₹0.96/km – Rajahamsa Executive ~₹1.28/km + toll cess)',
-  },
-  kerala: {
-    operator: 'Kerala KSRTC',
-    category: 'Super Fast / Deluxe',
-    minFareINR: 15,
-    baseRatePerKmINR: 1.10,
-    luxuryRatePerKmINR: 1.50,
-    tollCessINR: 20,
-    reference: 'Kerala MVD regulated stage-carriage tariff (₹1.10/km Express – ₹1.50/km AC)',
-  },
-  goa: {
-    operator: 'Goa KTCL',
-    category: 'Shuttle / Express',
-    minFareINR: 15,
-    baseRatePerKmINR: 1.40,
-    luxuryRatePerKmINR: 2.00,
-    tollCessINR: 0,
-    reference: 'Goa Transport Dept notified ceiling (₹1.40/km Point-to-Point – ₹2.00/km AC)',
-  },
-  msrtc: {
-    operator: 'MSRTC',
-    category: 'Express / Hirkani / Shivshahi',
-    minFareINR: 15,
-    baseRatePerKmINR: 0.98,
-    luxuryRatePerKmINR: 1.42,
-    tollCessINR: 35,
-    reference: 'Maharashtra STA MSRTC tariff model (₹0.98/km Semi-Luxury – ₹1.42/km Shivshahi AC)',
-  },
-};
 
 function getCachedBus(key) {
   const hit = busCache.get(key);
@@ -150,24 +79,6 @@ function parseGtfsTimeToMinutes(timeStr) {
   const match = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})/);
   if (!match) return null;
   return Number(match[1]) * 60 + Number(match[2]);
-}
-
-function estimateBusFareFromTariff(systemId, roadDistanceKm, transfers = 0) {
-  const model = RTC_TARIFF_MODELS[String(systemId || '').toLowerCase()];
-  if (!model || !Number.isFinite(roadDistanceKm) || roadDistanceKm <= 0) {
-    return null;
-  }
-  const tollPerSegment = roadDistanceKm >= 80 ? model.tollCessINR * Math.max(1, transfers + 1) : 0;
-  const minINR = Math.max(model.minFareINR, Math.round(roadDistanceKm * model.baseRatePerKmINR + tollPerSegment * 0.5));
-  const maxINR = Math.max(minINR, Math.round(roadDistanceKm * model.luxuryRatePerKmINR + tollPerSegment));
-  const representativeINR = Math.round((minINR + maxINR) / 2);
-  return {
-    minINR,
-    maxINR,
-    representativeINR,
-    category: model.category,
-    explanation: `Estimated using ${model.reference} across ${roadDistanceKm} km OSRM road distance (${model.minFareINR} INR min base). Confirm live ticket price on ${model.operator} portal.`,
-  };
 }
 
 /**
@@ -349,7 +260,7 @@ async function queryReclaimPlan(systemId, fromCoord, toCoord, time = '08:00') {
     const response = await fetch(url.toString(), {
       signal: controller.signal,
       headers: {
-        'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (group trip planner)',
+        'User-Agent': process.env.WANDERLY_USER_AGENT || 'Wanderly/1.0 (group trip planner)',
         Accept: 'application/json',
       },
     });
@@ -383,7 +294,7 @@ async function resolveReclaimTerminalCoord(systemId, searchQuery, nearPoint = nu
     const response = await fetch(url.toString(), {
       signal: controller.signal,
       headers: {
-        'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (group trip planner)',
+        'User-Agent': process.env.WANDERLY_USER_AGENT || 'Wanderly/1.0 (group trip planner)',
         Accept: 'application/json',
       },
     });
@@ -460,9 +371,9 @@ function mapReclaimOption({
       fareCurrency: 'INR',
       farePerPersonINR: firstMileTransfer.perPersonCostINR,
       fareStatus: 'estimated',
-      fareSource: `Estimated transfer: ₹${firstMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${firstMileRoad.distanceKm} km OSRM) ÷ ${travelerCount}.`,
-      source: 'OSRM + OpenStreetMap',
-      sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
+      fareSource: `Estimated transfer: ₹${firstMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${firstMileRoad.distanceKm} km road) ÷ ${travelerCount}.`,
+      source: 'Google Routes API',
+      sourceUrl: 'https://developers.google.com/maps/documentation/routes/',
       departureAt: '',
       arrivalAt: '',
     });
@@ -539,9 +450,9 @@ function mapReclaimOption({
       fareCurrency: 'INR',
       farePerPersonINR: lastMileTransfer.perPersonCostINR,
       fareStatus: 'estimated',
-      fareSource: `Estimated transfer: ₹${lastMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${lastMileRoad.distanceKm} km OSRM) ÷ ${travelerCount}.`,
-      source: 'OSRM + OpenStreetMap',
-      sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
+      fareSource: `Estimated transfer: ₹${lastMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${lastMileRoad.distanceKm} km road) ÷ ${travelerCount}.`,
+      source: 'Google Routes API',
+      sourceUrl: 'https://developers.google.com/maps/documentation/routes/',
       departureAt: '',
       arrivalAt: '',
     });
@@ -550,11 +461,6 @@ function mapReclaimOption({
   const firstBus = busLegs[0];
   const lastBus = busLegs[busLegs.length - 1];
   const busTransfers = Number.isFinite(Number(option.changes)) ? Number(option.changes) : Math.max(0, busLegs.length - 1);
-  const tariff =
-    includeEstimatedTariffFallback && roadDistanceKm !== null
-      ? estimateBusFareFromTariff(system?.id, roadDistanceKm, busTransfers)
-      : null;
-
   const transferCostPerPersonINR =
     (firstMileTransfer?.perPersonCostINR || 0) + (lastMileTransfer?.perPersonCostINR || 0);
   const transferVehicleCostINR =
@@ -563,10 +469,9 @@ function mapReclaimOption({
     ((firstMileRoad?.distanceKm || 0) + (lastMileRoad?.distanceKm || 0)).toFixed(1)
   );
 
-  const busFarePerPersonINR = tariff ? tariff.representativeINR : null;
-  const totalPerPersonINR = busFarePerPersonINR !== null ? busFarePerPersonINR + transferCostPerPersonINR : null;
-  const groupFareINR =
-    busFarePerPersonINR !== null ? busFarePerPersonINR * travelerCount + transferVehicleCostINR : null;
+  const busFarePerPersonINR = null;
+  const totalPerPersonINR = null;
+  const groupFareINR = null;
 
   const baseDuration = Number.isFinite(Number(option.total_min)) ? Number(option.total_min) : null;
   const totalDuration =
@@ -583,7 +488,7 @@ function mapReclaimOption({
     mode: 'bus',
     modeLabel: routeNames.length ? `Bus (${routeNames.join(' → ')})` : 'Bus',
     operator: system?.name || 'Public Bus Transit',
-    serviceCategory: tariff?.category || (system?.kind === 'city' ? 'City Bus' : 'State Intercity GTFS'),
+    serviceCategory: system?.kind === 'city' ? 'City Bus' : 'State Intercity GTFS',
     departurePoint: firstBus?.board || originLabel,
     arrivalPoint: lastBus?.alight || destinationLabel,
     departureAt: String(option.leave || firstBus?.board_at || ''),
@@ -599,26 +504,16 @@ function mapReclaimOption({
     transferVehicleCostINR,
     transferDistanceKm,
     fareAmount: totalPerPersonINR,
-    fareCurrency: totalPerPersonINR !== null ? 'INR' : '',
-    fareRangeMinINR: tariff ? tariff.minINR + transferCostPerPersonINR : undefined,
-    fareRangeMaxINR: tariff ? tariff.maxINR + transferCostPerPersonINR : undefined,
+    fareCurrency: '',
     groupFareAmount: groupFareINR,
     farePerPersonINR: totalPerPersonINR,
     groupFareINR,
-    groupFareRangeMinINR: tariff ? tariff.minINR * travelerCount + transferVehicleCostINR : undefined,
-    groupFareRangeMaxINR: tariff ? tariff.maxINR * travelerCount + transferVehicleCostINR : undefined,
     flightFarePerPersonINR: null,
-    fareType: tariff ? 'estimated' : 'unavailable',
-    fareStatus: tariff ? 'estimated' : 'unavailable',
-    fareSource: tariff
-      ? `${tariff.explanation}${
-          transferCostPerPersonINR > 0
-            ? ` Plus est. last-mile road transfer ₹${transferCostPerPersonINR}/person (${transferDistanceKm} km OSRM).`
-            : ''
-        }`
-      : `${planMeta?.source || system?.name || 'GTFS timetable'} provides verified schedules and stops; ticket fares are not included in this GTFS feed.`,
-    fareIncludesTransfers: Boolean(tariff && transferCostPerPersonINR > 0),
-    budgetImpactIncluded: Boolean(tariff),
+    fareType: 'unavailable',
+    fareStatus: 'unavailable',
+    fareSource: 'Verified ticket fares are not published in this schedule feed.',
+    fareIncludesTransfers: false,
+    budgetImpactIncluded: false,
     source: 'Reclaim City / India GTFS',
     dataFreshness: freshnessLabel,
     lastUpdatedAt: new Date().toISOString(),
@@ -736,10 +631,6 @@ async function searchBusOptions({
         continue;
       }
 
-      // Distinguish whether this Reclaim endpoint had no fares vs estimated RTC fallback
-      // Keep estimate strictly conditional on real OSRM road distance; if OSRM failed, fare stays unavailable.
-      const hasStaticGtfsTariff = Boolean(corridorKm && RTC_TARIFF_MODELS[system.id]);
-
       rawOptions.slice(0, 2).forEach((opt) => {
         options.push(
           mapReclaimOption({
@@ -753,7 +644,6 @@ async function searchBusOptions({
             firstMileRoad,
             lastMileRoad,
             travelerCount,
-            includeEstimatedTariffFallback: hasStaticGtfsTariff,
           })
         );
       });
@@ -775,10 +665,7 @@ async function searchBusOptions({
   }
 
   if (!options.length) {
-    const testedNames = candidateSystems.slice(0, 3).map((s) => s.name).join(', ');
-    reasons.push(
-      `No direct or connecting scheduled bus route matched ${originCtx.city || originLabel} → ${destCtx.city || destinationLabel} in available India GTFS networks (${testedNames || 'none'}).`
-    );
+    reasons.push('No suitable bus options found for this route.');
   }
 
   return {
@@ -793,8 +680,6 @@ async function searchBusOptions({
 
 module.exports = {
   searchBusOptions,
-  estimateBusFareFromTariff,
-  RTC_TARIFF_MODELS,
   _testOnly: {
     searchLocalGtfsDirectory,
     resolveLocalGtfsFare,

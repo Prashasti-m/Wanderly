@@ -1,4 +1,4 @@
-const { geocodeLocation } = require('../itineraryResearchService');
+const { geocodeLocation, searchNearbyStations } = require('../googlePlacesService');
 
 const LOOKUP_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const lookupCache = new Map();
@@ -416,199 +416,31 @@ async function fetchRailCoreStationByCode(stationCode) {
 }
 
 /**
- * Finds multiple nearby verified railway stations around coordinates using OSM Overpass.
+ * Finds nearby railway stations around coordinates or city label using Google Places API (New).
  */
-async function findNearbyOsmRailwayStations(point, radiusMeters = 45000) {
-  if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return [];
-  const cacheKey = `osm:rail:${point.lat.toFixed(3)}:${point.lon.toFixed(3)}:${radiusMeters}`;
-  const hit = getCached(cacheKey);
-  if (hit) return hit;
-  if (lookupInFlight.has(cacheKey)) return lookupInFlight.get(cacheKey);
-
-  const task = (async () => {
-    try {
-      const configuredPrimary = process.env.OSM_OVERPASS_URL?.trim();
-      const endpoints = [
-        ...(configuredPrimary && configuredPrimary.toLowerCase() !== 'auto' ? [configuredPrimary] : []),
-        'https://overpass-api.de/api/interpreter',
-        'https://overpass.private.coffee/api/interpreter',
-      ];
-
-      const runOverpassRadius = async (radius) => {
-        const query = `[out:json][timeout:6];node(around:${radius},${point.lat},${point.lon})["railway"="station"]["name"]["subway"!="yes"];out tags 40;`;
-        for (const endpoint of [...new Set(endpoints)]) {
-          const payload = await fetchJsonSafe(
-            endpoint,
-            {
-              method: 'POST',
-              headers: {
-                'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (transport station lookup)',
-                'Content-Type': 'application/x-www-form-urlencoded',
-                Accept: 'application/json',
-              },
-              body: new URLSearchParams({ data: query }).toString(),
-            },
-            7500
-          );
-          if (Array.isArray(payload?.elements) && payload.elements.length) {
-            return payload.elements;
-          }
-        }
-        return [];
+async function findNearbyGoogleRailwayStations(locationLabel, point, radiusMeters = 45000) {
+  const stations = await searchNearbyStations(locationLabel, point, {
+    type: 'train_station',
+    radiusMeters,
+  });
+  return stations
+    .map((st) => {
+      const name = String(st.name || '').trim();
+      if (!name || /\b(metro|monorail|mrts|mmts)\b/i.test(name)) return null;
+      const code = inferCodeFromName(name);
+      const isMajor = /junction|central|terminus|terminal|jn\b/i.test(name);
+      return {
+        ...st,
+        code,
+        isMajor,
       };
-
-      let elements = await runOverpassRadius(radiusMeters);
-      if (!elements.length && radiusMeters < 100000) {
-        elements = await runOverpassRadius(110000);
-      }
-
-      const stations = elements
-        .map((el) => {
-          const tags = el.tags || {};
-          const name = String(tags['name:en'] || tags.name || '').trim();
-          const lat = Number(el.lat ?? el.center?.lat);
-          const lon = Number(el.lon ?? el.center?.lon);
-          if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-          const stationType = String(tags.station || '').toLowerCase();
-          if (
-            ['subway', 'light_rail', 'monorail', 'tram'].includes(stationType) ||
-            tags.subway === 'yes' ||
-            /\b(metro|monorail|mrts|mmts)\b/i.test(name)
-          ) {
-            return null;
-          }
-          const code =
-            normalizeStationCode(tags.ref || tags['railway:ref'] || tags.station_code || tags.uic_ref) ||
-            inferCodeFromName(name);
-          const dist = Number(haversineKm(point, { lat, lon }).toFixed(1));
-          const isMajor = /junction|central|terminus|terminal|jn\b/i.test(name);
-          return {
-            id: `${el.type}/${el.id}`,
-            name,
-            code,
-            lat,
-            lon,
-            distanceKm: dist,
-            isMajor,
-            source: 'OpenStreetMap',
-            sourceUrl: `https://www.openstreetmap.org/${el.type}/${el.id}`,
-          };
-        })
-        .filter(Boolean)
-        .sort((a, b) => {
-          const aScore = a.distanceKm - (a.code ? 14 : 0) - (a.isMajor ? 10 : 0);
-          const bScore = b.distanceKm - (b.code ? 14 : 0) - (b.isMajor ? 10 : 0);
-          return aScore - bScore;
-        });
-
-      const deduped = [];
-      const seenNames = new Set();
-      for (const station of stations) {
-        const key = station.code || station.name.toLowerCase();
-        if (!seenNames.has(key)) {
-          seenNames.add(key);
-          deduped.push(station);
-        }
-      }
-      return setCached(cacheKey, deduped.slice(0, 8));
-    } finally {
-      lookupInFlight.delete(cacheKey);
-    }
-  })();
-
-  lookupInFlight.set(cacheKey, task);
-  return task;
-}
-
-/**
- * Fallback railway station lookup via Nominatim when Overpass is overloaded or returns empty.
- */
-async function findNominatimRailwayStations(locationLabel, point) {
-  const token = citySearchToken(locationLabel);
-  if (!token && !point) return [];
-  const cacheKey = `nominatim:rail:${point ? `${point.lat.toFixed(2)}:${point.lon.toFixed(2)}` : token.toLowerCase()}`;
-  const hit = getCached(cacheKey);
-  if (hit) return hit;
-
-  const headers = {
-    'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (transport station lookup)',
-    Accept: 'application/json',
-  };
-
-  const results = [];
-  const seen = new Set();
-  const pushRow = (row) => {
-    const name = String(row.name || row.display_name?.split(',')[0] || '').trim();
-    const lat = Number(row.lat);
-    const lon = Number(row.lon);
-    if (
-      !name ||
-      /\b(metro|airport|mrts|monorail|tram|bus)\b/i.test(name) ||
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lon)
-    ) {
-      return;
-    }
-    const dist = point ? Number(haversineKm(point, { lat, lon }).toFixed(1)) : null;
-    if (dist !== null && dist > 160) return;
-    const code =
-      normalizeStationCode(row.extratags?.ref || row.extratags?.['railway:ref']) ||
-      inferCodeFromName(name);
-    const key = code || name.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    results.push({
-      id: `nominatim/${row.osm_id || name}`,
-      name,
-      code,
-      lat,
-      lon,
-      distanceKm: dist,
-      isMajor: /junction|central|terminus|terminal|jn\b/i.test(name),
-      source: 'OSM Nominatim',
-      sourceUrl: row.osm_type && row.osm_id ? `https://www.openstreetmap.org/${row.osm_type}/${row.osm_id}` : '',
-    });
-  };
-
-  if (point && Number.isFinite(point.lat) && Number.isFinite(point.lon)) {
-    const delta = 0.45;
-    const url = new URL('https://nominatim.openstreetmap.org/search');
-    url.searchParams.set('q', 'railway station');
-    url.searchParams.set('format', 'jsonv2');
-    url.searchParams.set('countrycodes', 'in');
-    url.searchParams.set('extratags', '1');
-    url.searchParams.set(
-      'viewbox',
-      `${(point.lon - delta).toFixed(4)},${(point.lat + delta).toFixed(4)},${(point.lon + delta).toFixed(4)},${(point.lat - delta).toFixed(4)}`
-    );
-    url.searchParams.set('bounded', '1');
-    url.searchParams.set('limit', '10');
-    const payload = await fetchJsonSafe(url.toString(), { headers }, 7000);
-    (Array.isArray(payload) ? payload : []).forEach(pushRow);
-  }
-
-  if (!results.length && token) {
-    if (point) await new Promise((r) => setTimeout(r, 1100));
-    const q = /coorg|kodagu|madikeri/i.test(locationLabel)
-      ? 'Mysuru Junction railway station'
-      : `${token} railway station`;
-    const url = new URL('https://nominatim.openstreetmap.org/search');
-    url.searchParams.set('q', q);
-    url.searchParams.set('format', 'jsonv2');
-    url.searchParams.set('countrycodes', 'in');
-    url.searchParams.set('extratags', '1');
-    url.searchParams.set('limit', '5');
-    const payload = await fetchJsonSafe(url.toString(), { headers }, 7000);
-    (Array.isArray(payload) ? payload : []).forEach(pushRow);
-  }
-
-  results.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
-  return setCached(cacheKey, results.slice(0, 6));
+    })
+    .filter(Boolean);
 }
 
 /**
  * Multi-station resolution for a city/destination.
- * Combines live RailCore `/stations/search`, OSM Overpass/Nominatim discovery,
+ * Combines live RailCore `/stations/search`, Google Places railway station discovery,
  * and verified Indian Railway hub codes, ranked by accessibility + major junction status.
  */
 async function resolveNearbyRailwayStations(locationLabel, point) {
@@ -624,16 +456,11 @@ async function resolveNearbyRailwayStations(locationLabel, point) {
     railQueries.push('Madgaon', 'Thivim', 'Vasco');
   }
 
-  const [railcoreBatches, primaryOsmStations] = await Promise.all([
+  const [railcoreBatches, googleStations] = await Promise.all([
     Promise.all(railQueries.slice(0, 3).map((q) => searchRailCoreStations(q, point))),
-    findNearbyOsmRailwayStations(point, 45000),
+    findNearbyGoogleRailwayStations(locationLabel, point, 45000),
   ]);
   const railcoreMatches = railcoreBatches.flat();
-
-  let osmStations = primaryOsmStations;
-  if (!osmStations.length && !railcoreMatches.length) {
-    osmStations = await findNominatimRailwayStations(locationLabel, point);
-  }
 
   const refStations = findReferenceStationsForLabel(locationLabel, point);
   const byCode = new Map();
@@ -666,7 +493,7 @@ async function resolveNearbyRailwayStations(locationLabel, point) {
   };
 
   railcoreMatches.forEach(mergeCandidate);
-  osmStations.forEach(mergeCandidate);
+  googleStations.forEach(mergeCandidate);
   refStations.forEach(mergeCandidate);
 
   // Enrich remaining uncoded stations via RailCore station search (up to 3)
@@ -708,7 +535,7 @@ async function resolveNearbyBusStops(point) {
 
   const base = (process.env.RECLAIM_TRANSIT_BASE_URL || 'https://api.reclaim.city/transit/v1').replace(/\/+$/, '');
   const headers = {
-    'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (group trip planner)',
+    'User-Agent': process.env.WANDERLY_USER_AGENT || 'Wanderly/1.0 (group trip planner)',
     Accept: 'application/json',
   };
 
@@ -739,7 +566,7 @@ async function resolveNearbyBusStops(point) {
 module.exports = {
   resolveNearbyRailwayStations,
   resolveNearbyBusStops,
-  findNearbyOsmRailwayStations,
+  findNearbyGoogleRailwayStations,
   searchRailCoreStations,
   fetchRailCoreStationByCode,
   parseLocationContext,

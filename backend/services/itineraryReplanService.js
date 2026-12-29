@@ -1,11 +1,8 @@
 const crypto = require('crypto');
 const { getTripWeather } = require('./weatherService');
-const {
-  ResearchError,
-  geocodeDestination,
-  fetchDestinationResearch,
-  estimateTravelRoutes,
-} = require('./itineraryResearchService');
+const { GoogleMapsError } = require('./googleMapsService');
+const { geocodeDestination, discoverDestinationPlaces } = require('./googlePlacesService');
+const { estimateTravelRoutes } = require('./googleRoutesService');
 const { enrichPlacesWithMedia } = require('./placeMediaService');
 const { appendTripNotifications } = require('./notificationService');
 const { parseOpeningHours, isOpenOnDate } = require('../utils/openingHours');
@@ -429,10 +426,10 @@ function buildReplanPrompt(trip, weatherResult, rankedCandidates) {
   }));
 
   return [
-    'You are an intelligent travel itinerary replanner evaluating an existing trip against Open-Meteo weather data and verified OpenStreetMap places.',
+    'You are an intelligent travel itinerary replanner evaluating an existing trip against Open-Meteo weather data and verified Google Maps places.',
     'Identify ONLY activities in the current itinerary that are meaningfully affected by adverse weather on their scheduled date (such as heavy rain, thunderstorms, high precipitation probability, extreme heat/UV, strong winds, or severe cold at exposed outdoor venues). Do NOT automatically flag outdoor activities if the weather on that date is clear and comfortable.',
     'Leave indoor or weather-compatible activities unchanged and do NOT include unaffected activities in suggestions. If no activities are adversely affected, return an empty suggestions array.',
-    'CRITICAL SOURCE RULE: For every suggested replacement, you MUST select an existing place ONLY by its exact `id` from `verifiedOpenStreetMapCandidates` as `alternativePlaceId`. NEVER invent, rename, or fabricate any attraction, venue, or location. Do NOT pick a place that is closed on that day of week (`operatingDays`/`openingHours`) or repeat the same `alternativePlaceId` across multiple suggestions.',
+    'CRITICAL SOURCE RULE: For every suggested replacement, you MUST select an existing place ONLY by its exact `id` from `verifiedGooglePlacesCandidates` as `alternativePlaceId`. NEVER invent, rename, or fabricate any attraction, venue, or location. Do NOT pick a place that is closed on that day of week (`operatingDays`/`openingHours`) or repeat the same `alternativePlaceId` across multiple suggestions.',
     'Respect weatherForecast.source: when it is "historical_seasonal_average", explicitly note that the recommendation is based on historical seasonal averages rather than a live forecast.',
     'Stay within the trip perPersonBudgetINR cap (and avoid increasing total trip cost above the remaining budget headroom). Keep `alternativeDescription` and `explanation` concise (under 350 chars), `estimatedCostPerPersonINR` as a realistic whole-rupee integer >= 0, and `visitDurationMinutes` between 30 and 300. Return valid JSON only.',
     JSON.stringify({
@@ -449,7 +446,7 @@ function buildReplanPrompt(trip, weatherResult, rankedCandidates) {
       },
       groupPreferences: memberPreferences,
       itineraryDays: daysContext,
-      verifiedOpenStreetMapCandidates: candidatesPayload,
+      verifiedGooglePlacesCandidates: candidatesPayload,
     }),
   ].join('\n\n');
 }
@@ -491,14 +488,14 @@ function validateAndNormalizeSuggestions(rawPlan, trip, weatherResult, research,
     const placeId = typeof item.alternativePlaceId === 'string' ? item.alternativePlaceId.trim() : '';
     const place = attractionById.get(placeId);
     if (!place || !isVerifiedResearchPlace(place, research.destinationPoint)) {
-      throw new ItineraryError('Gemini suggested an unverified or fabricated attraction outside OpenStreetMap results. No changes were saved; try again.', 502);
+      throw new ItineraryError('Gemini suggested an unverified or fabricated attraction outside verified Google Maps results. No changes were saved; try again.', 502);
     }
     if (existingSourceIds.has(place.id) || usedAlternativeIds.has(place.id)) {
-      throw new ItineraryError(`Gemini suggested a duplicate OpenStreetMap place (${place.name}). No changes were saved; try again.`, 502);
+      throw new ItineraryError(`Gemini suggested a duplicate attraction (${place.name}). No changes were saved; try again.`, 502);
     }
 
     const { day, activity } = match;
-    const parsedHours = parseOpeningHours(place.openingHoursRaw || place.openingHours);
+    const parsedHours = place.parsedOpeningHours || parseOpeningHours(place.openingHoursRaw || place.openingHours);
     if (parsedHours.verified && !isOpenOnDate(parsedHours, day.date)) {
       throw new ItineraryError(`Suggested replacement ${place.name} appears closed on ${day.date}. No changes were saved; try again.`, 502);
     }
@@ -535,7 +532,8 @@ function validateAndNormalizeSuggestions(rawPlan, trip, weatherResult, research,
 
     const verifiedPlacePayload = {
       sourceId: place.id,
-      sourceUrl: place.sourceUrl,
+      googlePlaceId: place.googlePlaceId || '',
+      sourceUrl: place.googleMapsUri || place.sourceUrl,
       title: place.name,
       location: place.location || trip.destination,
       address: place.address || place.location || trip.destination,
@@ -606,7 +604,7 @@ function validateAndNormalizeSuggestions(rawPlan, trip, weatherResult, research,
   const summary = typeof rawPlan.summary === 'string' && rawPlan.summary.trim()
     ? rawPlan.summary.trim().slice(0, 500)
     : normalized.length
-      ? `Found ${normalized.length} weather-affected activit${normalized.length === 1 ? 'y' : 'ies'} with verified OpenStreetMap alternatives.`
+      ? `Found ${normalized.length} weather-affected activit${normalized.length === 1 ? 'y' : 'ies'} with verified Google Maps alternatives.`
       : 'No weather-affected activities found for the current forecast.';
 
   return { summary, suggestions: normalized, ...basis };
@@ -648,9 +646,9 @@ async function generateWeatherReplanSuggestions(trip, { signal, todayIso } = {})
   try {
     const destinationPoint = await geocodeDestination(trip.destination);
     const origin = trip.startingLocation || trip.destination;
-    research = await fetchDestinationResearch(trip.destination, origin, destinationPoint);
+    research = await discoverDestinationPlaces(trip.destination, origin, destinationPoint);
   } catch (error) {
-    if (error instanceof ResearchError) throw new ItineraryError(error.message, error.statusCode);
+    if (error instanceof GoogleMapsError) throw new ItineraryError(error.message, error.statusCode);
     throw error;
   }
 
@@ -672,7 +670,7 @@ async function generateWeatherReplanSuggestions(trip, { signal, todayIso } = {})
     .slice(0, 50);
 
   if (availableCandidates.length === 0) {
-    throw new ItineraryError('OpenStreetMap returned no additional verified attractions near this destination for weather replanning.', 422);
+    throw new ItineraryError('No additional verified attractions were found near this destination for weather replanning.', 422);
   }
 
   const prompt = buildReplanPrompt(trip, weatherResult, availableCandidates);
@@ -739,7 +737,7 @@ async function recalculateAffectedDayRoutes(day, destinationCenter) {
   }
 
   let prevNode = centerNode;
-  let prevTitle = 'Destination center';
+  let prevTitle = validStops[0]?.act?.travelFrom || 'Starting point';
   for (const stop of validStops) {
     const leg = routeTimes.get(`${prevNode.id}|${stop.routeNode.id}`);
     if (leg && Number.isFinite(leg.durationMinutes)) {
@@ -814,7 +812,7 @@ async function applyWeatherReplanChanges(trip, acceptedChanges = [], { actorUser
 
     const place = tokenPayload.place;
     if (!place || !place.sourceId || !place.title || !place.sourceUrl) {
-      throw new ItineraryError('Replan suggestion is missing verified OpenStreetMap place data.', 400);
+      throw new ItineraryError('Replan suggestion is missing verified Google Maps place data.', 400);
     }
     if (seenPlaceIds.has(place.sourceId)) {
       throw new ItineraryError('Cannot apply duplicate replacement places across activities.', 400);
@@ -881,6 +879,8 @@ async function applyWeatherReplanChanges(trip, acceptedChanges = [], { actorUser
     activity.coords = Array.isArray(change.place.coords) ? change.place.coords : [];
     activity.sourceId = change.place.sourceId;
     activity.sourceUrl = change.place.sourceUrl;
+    activity.googlePlaceId = change.place.googlePlaceId || '';
+    activity.googleMapsUri = change.place.sourceUrl || '';
   }
 
   for (const day of affectedDays) {

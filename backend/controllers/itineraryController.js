@@ -8,7 +8,7 @@ const {
   reopenFinalizedItinerary,
   durationLabel,
 } = require('../services/itineraryService');
-const { verifyActivityLocation } = require('../services/itineraryResearchService');
+const { verifyActivityLocation } = require('../services/googlePlacesService');
 const {
   analyzeWeatherImpact,
   generateWeatherReplanSuggestions,
@@ -204,6 +204,10 @@ async function addItineraryActivity(req, res, next) {
       coords: verifiedLocation?.coords || [],
       sourceId: verifiedLocation?.sourceId || '',
       sourceUrl: verifiedLocation?.sourceUrl || '',
+      googlePlaceId: verifiedLocation?.googlePlaceId || '',
+      googleMapsUri: verifiedLocation?.googleMapsUri || '',
+      rating: verifiedLocation?.rating ?? null,
+      userRatingCount: verifiedLocation?.userRatingCount || 0,
     });
     trip.itineraryMeta.modifiedAt = new Date();
     trip.itineraryMeta.approvedBy = [];

@@ -2,9 +2,9 @@ import React from 'react';
 
 export default function FeatureCard({ icon: Icon, title, description, badge, accent = 'teal' }) {
   const accentStyles = {
-    teal: 'bg-[#087E83]/10 text-[#087E83] group-hover:bg-[#087E83] group-hover:text-white',
-    sky: 'bg-[#65B9D2]/15 text-[#49A2BD] group-hover:bg-[#65B9D2] group-hover:text-white',
-    amber: 'bg-[#FFAA5C]/20 text-[#F08E35] group-hover:bg-[#FFAA5C] group-hover:text-white',
+    teal: 'bg-[#397FC5]/10 text-[#397FC5] group-hover:bg-[#397FC5] group-hover:text-white',
+    sky: 'bg-[#78B8ED]/15 text-[#397FC5] group-hover:bg-[#78B8ED] group-hover:text-[#172B45]',
+    amber: 'bg-[#78B8ED]/20 text-[#397FC5] group-hover:bg-[#78B8ED] group-hover:text-[#172B45]',
   };
 
   return (
@@ -18,12 +18,12 @@ export default function FeatureCard({ icon: Icon, title, description, badge, acc
           {Icon && <Icon className="h-6 w-6" />}
         </div>
         {badge && (
-          <span className="rounded-full bg-[#F8FAFC] border border-slate-200 px-3 py-1 text-[11px] font-semibold text-[#087E83]">
+          <span className="rounded-full bg-[#F5F9FE] border border-slate-200 px-3 py-1 text-[11px] font-semibold text-[#397FC5]">
             {badge}
           </span>
         )}
       </div>
-      <h3 className="mt-5 font-display text-lg font-bold text-[#172B4D]">{title}</h3>
+      <h3 className="mt-5 font-display text-lg font-bold text-[#172B45]">{title}</h3>
       <p className="mt-2 text-sm leading-relaxed text-slate-600">{description}</p>
     </div>
   );

@@ -7,11 +7,9 @@ const {
   generateAndSaveItinerary,
   _testOnly: itineraryInternals,
 } = require('../services/itineraryService');
-const {
-  fetchDestinationResearch,
-  estimateTravelRoutes,
-  _testOnly: researchInternals,
-} = require('../services/itineraryResearchService');
+const { resetGoogleMapsState } = require('../services/googleMapsService');
+const { discoverDestinationPlaces } = require('../services/googlePlacesService');
+const { estimateTravelRoutes } = require('../services/googleRoutesService');
 const {
   approveItinerary,
   addItineraryActivity,
@@ -34,13 +32,15 @@ function makeResearchFixture(city = 'Hyderabad') {
     lat: coords.lat,
     lon: coords.lon,
     displayName: `${city}, India`,
+    googlePlaceId: `center_${city}`,
     countryCode: 'in',
     countryName: 'India',
-    sourceUrl: 'https://www.openstreetmap.org/relation/1',
+    sourceUrl: 'https://maps.google.com/?cid=center',
   };
   const attractions = [
     {
-      id: 'node/1001',
+      id: 'gplace_1001',
+      googlePlaceId: '1001',
       name: `${city} Heritage Museum`,
       kind: 'attraction',
       category: 'museum',
@@ -49,11 +49,12 @@ function makeResearchFixture(city = 'Hyderabad') {
       lon: coords.lon + 0.002,
       countryCode: 'in',
       countryName: 'India',
-      sourceUrl: 'https://www.openstreetmap.org/node/1001',
-      countryBoundaryVerified: true,
+      sourceUrl: 'https://maps.google.com/?cid=1001',
+      googleMapsUri: 'https://maps.google.com/?cid=1001',
     },
     {
-      id: 'way/1002',
+      id: 'gplace_1002',
+      googlePlaceId: '1002',
       name: `${city} Central Park`,
       kind: 'attraction',
       category: 'park',
@@ -62,11 +63,12 @@ function makeResearchFixture(city = 'Hyderabad') {
       lon: coords.lon + 0.004,
       countryCode: 'in',
       countryName: 'India',
-      sourceUrl: 'https://www.openstreetmap.org/way/1002',
-      countryBoundaryVerified: true,
+      sourceUrl: 'https://maps.google.com/?cid=1002',
+      googleMapsUri: 'https://maps.google.com/?cid=1002',
     },
     {
-      id: 'node/1003',
+      id: 'gplace_1003',
+      googlePlaceId: '1003',
       name: `${city} Scenic Viewpoint`,
       kind: 'attraction',
       category: 'viewpoint',
@@ -75,13 +77,14 @@ function makeResearchFixture(city = 'Hyderabad') {
       lon: coords.lon - 0.005,
       countryCode: 'in',
       countryName: 'India',
-      sourceUrl: 'https://www.openstreetmap.org/node/1003',
-      countryBoundaryVerified: true,
+      sourceUrl: 'https://maps.google.com/?cid=1003',
+      googleMapsUri: 'https://maps.google.com/?cid=1003',
     },
   ];
   const food = [
     {
-      id: 'node/2001',
+      id: 'gplace_2001',
+      googlePlaceId: '2001',
       name: `${city} Spice Kitchen`,
       kind: 'food',
       category: 'restaurant',
@@ -90,8 +93,8 @@ function makeResearchFixture(city = 'Hyderabad') {
       lon: coords.lon + 0.001,
       countryCode: 'in',
       countryName: 'India',
-      sourceUrl: 'https://www.openstreetmap.org/node/2001',
-      countryBoundaryVerified: true,
+      sourceUrl: 'https://maps.google.com/?cid=2001',
+      googleMapsUri: 'https://maps.google.com/?cid=2001',
     },
   ];
   return { destinationPoint, originPoint: null, attractions, food };
@@ -107,21 +110,21 @@ function validGeminiPlan(date = '2027-03-10') {
         title: 'Heritage and Local Flavors',
         activities: [
           {
-            placeId: 'node/1001',
+            placeId: 'gplace_1001',
             slot: 'Morning',
             description: 'Explore regional exhibits and local craft galleries.',
             visitDurationMinutes: 120,
             estimatedCostPerPersonINR: 150,
           },
           {
-            placeId: 'way/1002',
+            placeId: 'gplace_1002',
             slot: 'Afternoon',
             description: 'Relaxed walk through shaded gardens and lakeshore.',
             visitDurationMinutes: 90,
             estimatedCostPerPersonINR: 50,
           },
           {
-            placeId: 'node/1003',
+            placeId: 'gplace_1003',
             slot: 'Evening',
             description: 'Sunset photography and panoramic city views.',
             visitDurationMinutes: 90,
@@ -129,10 +132,10 @@ function validGeminiPlan(date = '2027-03-10') {
           },
         ],
         foodRecommendations: [
-          { placeId: 'node/2001', recommendation: 'Try regional thali and local street snacks.' },
+          { placeId: 'gplace_2001', recommendation: 'Try regional thali and local street snacks.' },
         ],
-        foodCostPerPersonINR: 350,
-        accommodationCostPerPersonINR: 250,
+        foodCostPerPersonINR: 600,
+        accommodationCostPerPersonINR: 0,
         transportCostPerPersonINR: 100,
         miscellaneousCostPerPersonINR: 50,
       },
@@ -155,12 +158,10 @@ function mockRes() {
   };
 }
 
-test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals, and version history', async (t) => {
+test('itinerary generation, Google Places/Routes integration, Gemini errors, budget, approvals, and version history', async (t) => {
   const envKeys = [
     'GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_FALLBACK_MODELS', 'GEMINI_RETRIES', 'GEMINI_RETRY_BASE_MS',
-    'OSM_NOMINATIM_URL', 'OSM_OVERPASS_URL', 'OSM_OVERPASS_FALLBACK_URLS',
-    'OSM_OVERPASS_RETRIES', 'OSM_OVERPASS_RETRY_BASE_MS', 'OSM_OVERPASS_REQUEST_TIMEOUT_MS',
-    'OSM_NOMINATIM_MIN_INTERVAL_MS', 'OSM_NOMINATIM_POI_FALLBACK', 'OSRM_BASE_URL',
+    'GOOGLE_MAPS_API_KEY',
   ];
   const savedEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
   const realFetch = global.fetch;
@@ -174,75 +175,96 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
   process.env.GEMINI_FALLBACK_MODELS = 'gemini-3.5-flash,gemini-3.1-flash-lite';
   process.env.GEMINI_RETRIES = '1';
   process.env.GEMINI_RETRY_BASE_MS = '0';
-  process.env.OSM_NOMINATIM_URL = 'https://nominatim.test/search';
-  process.env.OSM_OVERPASS_URL = 'https://overpass-primary.test/api/interpreter';
-  process.env.OSM_OVERPASS_FALLBACK_URLS = 'https://overpass-fallback.test/api/interpreter';
-  process.env.OSM_OVERPASS_RETRIES = '0';
-  process.env.OSM_OVERPASS_RETRY_BASE_MS = '0';
-  process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
-  process.env.OSM_NOMINATIM_POI_FALLBACK = 'true';
-  process.env.OSRM_BASE_URL = 'https://osrm.test';
+  process.env.GOOGLE_MAPS_API_KEY = 'test-gmaps-key';
+
+  function mockGoogleResearchFetch(city = 'Hyderabad', coords = { lat: 17.385, lon: 78.4867 }) {
+    const fx = makeResearchFixture(city);
+    return async (input, options = {}) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'places.googleapis.com') {
+        const body = JSON.parse(options.body || '{}');
+        if (url.pathname.endsWith('/v1/places:searchText') && body.textQuery === city) {
+          return jsonResponse({
+            places: [{
+              id: `center_${city}`,
+              displayName: { text: city },
+              addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+              location: { latitude: coords.lat, longitude: coords.lon },
+              types: ['locality'],
+            }],
+          });
+        }
+        if (url.pathname.endsWith('/v1/places:searchNearby')) {
+          if (body.includedTypes.includes('restaurant')) {
+            return jsonResponse({
+              places: fx.food.map((p) => ({
+                id: p.googlePlaceId, displayName: { text: p.name }, formattedAddress: p.location,
+                addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                location: { latitude: p.lat, longitude: p.lon }, types: ['restaurant'], primaryType: 'restaurant',
+                googleMapsUri: p.googleMapsUri,
+              })),
+            });
+          }
+          return jsonResponse({
+            places: fx.attractions.map((p) => ({
+              id: p.googlePlaceId, displayName: { text: p.name }, formattedAddress: p.location,
+              addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+              location: { latitude: p.lat, longitude: p.lon }, types: [p.category], primaryType: p.category,
+              googleMapsUri: p.googleMapsUri,
+            })),
+          });
+        }
+        return jsonResponse({ places: [] });
+      }
+      if (url.hostname === 'routes.googleapis.com') {
+        const rows = [];
+        for (let i = 0; i < 4; i += 1) {
+          for (let j = 0; j < 4; j += 1) {
+            if (i !== j) rows.push({ originIndex: i, destinationIndex: j, condition: 'ROUTE_EXISTS', distanceMeters: 4800, duration: '420s' });
+          }
+        }
+        return jsonResponse(rows);
+      }
+      return null;
+    };
+  }
 
   try {
-    await t.test('D: falls back to bounded Nominatim POI search when all Overpass endpoints fail', async () => {
-      researchInternals.resetCache();
-      global.fetch = async (input) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          const q = url.searchParams.get('q');
-          if (q === 'Hyderabad') {
-            return jsonResponse([{
-              lat: '17.385',
-              lon: '78.4867',
-              display_name: 'Hyderabad, India',
-              address: { country_code: 'in', country: 'India' },
-            }]);
-          }
-          if (q === '[tourism=attraction]') {
-            return jsonResponse([
-              { osm_type: 'node', osm_id: 101, name: 'Charminar', category: 'tourism', type: 'attraction', lat: '17.3616', lon: '78.4747', address: { country_code: 'in', country: 'India', city: 'Hyderabad' } },
-              { osm_type: 'way', osm_id: 102, name: 'Golconda Fort', category: 'tourism', type: 'attraction', lat: '17.3833', lon: '78.4011', address: { country_code: 'in', country: 'India', city: 'Hyderabad' } },
-            ]);
-          }
-          if (q === '[tourism=museum]') {
-            return jsonResponse([
-              { osm_type: 'way', osm_id: 103, name: 'Salar Jung Museum', category: 'tourism', type: 'museum', lat: '17.3714', lon: '78.4804', address: { country_code: 'in', country: 'India', city: 'Hyderabad' } },
-            ]);
-          }
-          if (q === '[amenity=restaurant]') {
-            return jsonResponse([
-              { osm_type: 'node', osm_id: 201, name: 'Paradise Biryani', category: 'amenity', type: 'restaurant', lat: '17.4411', lon: '78.4876', address: { country_code: 'in', country: 'India', city: 'Hyderabad' } },
-            ]);
-          }
-          return jsonResponse([]);
-        }
-        return jsonResponse({ error: 'gateway timeout' }, 504);
+    await t.test('D: discovers places from Google Places (New) for Hyderabad', async () => {
+      resetGoogleMapsState();
+      const baseHandler = mockGoogleResearchFetch('Hyderabad');
+      global.fetch = async (input, opts) => {
+        const res = await baseHandler(input, opts);
+        if (res) return res;
+        return jsonResponse({ error: 'unexpected host' }, 504);
       };
 
-      const research = await fetchDestinationResearch('Hyderabad', '');
+      const research = await discoverDestinationPlaces('Hyderabad', '');
       assert.equal(research.attractions.length, 3);
       assert.equal(research.food.length, 1);
-      assert.equal(research.attractions[0].sourceUrl, 'https://www.openstreetmap.org/node/101');
-      assert.equal(research.food[0].id, 'node/201');
+      assert.equal(research.attractions[0].sourceUrl, 'https://maps.google.com/?cid=1001');
+      assert.equal(research.food[0].id, 'gplace_2001');
     });
 
-    await t.test('returns travel duration and distance from OSRM and falls back to geographic estimate', async () => {
+    await t.test('returns travel duration and distance from Google Routes Matrix and falls back to geographic estimate', async () => {
+      resetGoogleMapsState();
       const places = makeResearchFixture('Hyderabad').attractions;
-      global.fetch = async () => jsonResponse({
-        code: 'Ok',
-        durations: [[0, 420, 600], [420, 0, 300], [600, 300, 0]],
-        distances: [[0, 4800, 7200], [4800, 0, 3100], [7200, 3100, 0]],
-      });
-      const osrmRoutes = await estimateTravelRoutes(places);
-      assert.deepEqual(osrmRoutes.get('node/1001|way/1002'), {
+      global.fetch = async () => jsonResponse([
+        { originIndex: 0, destinationIndex: 1, condition: 'ROUTE_EXISTS', distanceMeters: 4800, duration: '420s' },
+        { originIndex: 0, destinationIndex: 2, condition: 'ROUTE_EXISTS', distanceMeters: 7200, duration: '600s' },
+        { originIndex: 1, destinationIndex: 2, condition: 'ROUTE_EXISTS', distanceMeters: 3100, duration: '300s' },
+      ]);
+      const googleRoutes = await estimateTravelRoutes(places);
+      assert.deepEqual(googleRoutes.get('gplace_1001|gplace_1002'), {
         durationMinutes: 7,
         distanceKm: 4.8,
-        source: 'osrm',
+        source: 'google_routes',
       });
 
+      resetGoogleMapsState();
       global.fetch = async () => { throw new Error('network down'); };
       const fallbackRoutes = await estimateTravelRoutes(places);
-      const leg = fallbackRoutes.get('node/1001|way/1002');
+      const leg = fallbackRoutes.get('gplace_1001|gplace_1002');
       assert.equal(leg.source, 'geographic');
       assert.ok(leg.durationMinutes >= 5);
       assert.ok(leg.distanceKm > 0);
@@ -311,7 +333,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       const prefs = { considered: [{ name: 'User', budget: 950 }], perPersonBudget: 950, groupSize: 1 };
 
       const overBudget = validGeminiPlan();
-      overBudget.days[0].accommodationCostPerPersonINR = 500; // total becomes 1200 > 950
+      overBudget.days[0].foodCostPerPersonINR = 850; // total becomes 1200 > 950 (accommodation is ignored/excluded)
       assert.throws(
         () => itineraryInternals.validateAndNormalize(overBudget, trip, 'group', prefs, research, new Map()),
         (error) => error instanceof ItineraryError && error.statusCode === 422 &&
@@ -322,14 +344,14 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       );
 
       const unevenPlan = validGeminiPlan();
-      unevenPlan.days[0].accommodationCostPerPersonINR = 400;
+      unevenPlan.days[0].foodCostPerPersonINR = 1000;
       unevenPlan.days.push({
         ...JSON.parse(JSON.stringify(unevenPlan.days[0])),
         dayNumber: 2,
         date: '2027-03-11',
         title: 'Low-cost local day',
-        foodCostPerPersonINR: 100,
-        accommodationCostPerPersonINR: 100,
+        foodCostPerPersonINR: 50,
+        accommodationCostPerPersonINR: 0,
         transportCostPerPersonINR: 50,
         miscellaneousCostPerPersonINR: 50,
       });
@@ -343,7 +365,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
         new Map()
       );
       assert.ok(unevenResult.days[0].budgetBreakdown.total > 1000);
-      assert.equal(unevenResult.budgetBreakdown.total, 1600);
+      assert.equal(unevenResult.budgetBreakdown.total, 1700);
       assert.equal(
         unevenResult.days.reduce((sum, day) => sum + day.budgetBreakdown.total, 0),
         unevenResult.budgetBreakdown.total
@@ -357,7 +379,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       );
 
       const unknownPlace = validGeminiPlan();
-      unknownPlace.days[0].activities[0].placeId = 'node/9999999';
+      unknownPlace.days[0].activities[0].placeId = 'gplace_9999999';
       assert.throws(
         () => itineraryInternals.validateAndNormalize(unknownPlace, trip, 'group', prefs, research, new Map()),
         (error) => error instanceof ItineraryError && error.statusCode === 502 && /unknown or duplicate/i.test(error.message)
@@ -391,38 +413,20 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       tripDoc.save = async () => tripDoc;
       Trip.findById = async () => tripDoc;
       Trip.updateOne = async () => ({ acknowledged: true });
-      researchInternals.resetCache();
+      resetGoogleMapsState();
       let geminiCalls = 0;
       let retryPrompt = '';
+      const baseHandler = mockGoogleResearchFetch('Hyderabad');
       global.fetch = async (input, options = {}) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          return jsonResponse([{ lat: '17.385', lon: '78.4867', address: { country_code: 'in', country: 'India' } }]);
-        }
-        if (url.hostname === 'overpass-primary.test') {
-          const fixture = makeResearchFixture('Hyderabad');
-          return jsonResponse({
-            elements: [
-              ...fixture.attractions.map((place) => ({
-                type: place.id.split('/')[0], id: Number(place.id.split('/')[1]), lat: place.lat, lon: place.lon,
-                tags: { tourism: 'attraction', name: place.name },
-              })),
-              ...fixture.food.map((place) => ({
-                type: 'node', id: Number(place.id.split('/')[1]), lat: place.lat, lon: place.lon,
-                tags: { amenity: 'restaurant', name: place.name },
-              })),
-            ],
-          });
-        }
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({ code: 'Ok', durations: [[0, 300, 300, 300], [300, 0, 300, 300], [300, 300, 0, 300], [300, 300, 300, 0]], distances: [[0, 2000, 2000, 2000], [2000, 0, 2000, 2000], [2000, 2000, 0, 2000], [2000, 2000, 2000, 0]] });
-        }
+        const res = await baseHandler(input, options);
+        if (res) return res;
+        const url = new URL(String(input));
         if (url.hostname === 'generativelanguage.googleapis.com') {
           geminiCalls += 1;
           const prompt = JSON.parse(options.body).contents[0].parts[0].text;
           if (geminiCalls === 2) retryPrompt = prompt;
           const plan = validGeminiPlan();
-          if (geminiCalls === 1) plan.days[0].accommodationCostPerPersonINR = 800;
+          if (geminiCalls === 1) plan.days[0].foodCostPerPersonINR = 1400;
           return jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] } }] });
         }
         throw new Error(`Unexpected test request: ${url.hostname}`);
@@ -541,24 +545,11 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
 
       // Reopen for version-history retention test across 12 generations -> keeps latest 10 prior versions
       Trip.updateOne = async () => ({ acknowledged: true });
-      researchInternals.resetCache();
-      global.fetch = async (input) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          return jsonResponse([{ lat: '17.385', lon: '78.4867', address: { country_code: 'in', country: 'India' } }]);
-        }
-        if (url.hostname === 'overpass-primary.test') {
-          const fixture = makeResearchFixture('Hyderabad');
-          return jsonResponse({
-            elements: [
-              ...fixture.attractions.map((p, idx) => ({ type: p.id.split('/')[0], id: Number(p.id.split('/')[1]), lat: p.lat, lon: p.lon, tags: { tourism: 'attraction', name: p.name } })),
-              ...fixture.food.map((p) => ({ type: 'node', id: Number(p.id.split('/')[1]), lat: p.lat, lon: p.lon, tags: { amenity: 'restaurant', name: p.name } })),
-            ],
-          });
-        }
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({ code: 'Ok', durations: [[0, 300, 300, 300], [300, 0, 300, 300], [300, 300, 0, 300], [300, 300, 300, 0]], distances: [[0, 2000, 2000, 2000], [2000, 0, 2000, 2000], [2000, 2000, 0, 2000], [2000, 2000, 2000, 0]] });
-        }
+      resetGoogleMapsState();
+      const baseHandler2 = mockGoogleResearchFetch('Hyderabad');
+      global.fetch = async (input, options = {}) => {
+        const res = await baseHandler2(input, options);
+        if (res) return res;
         return jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(validGeminiPlan()) }] } }] });
       };
 
@@ -634,28 +625,45 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       existingTrip.save = async () => existingTrip;
       Trip.findById = async () => existingTrip;
       Invitation.find = () => ({ sort: async () => [] });
-      researchInternals.resetCache();
+      resetGoogleMapsState();
 
-      global.fetch = async (input) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          const q = url.searchParams.get('q');
-          if (q === 'Delhi') {
-            return jsonResponse([{ lat: '28.6664', lon: '77.2169', osm_type: 'relation', osm_id: 1, address: { country_code: 'in', country: 'India' } }]);
+      global.fetch = async (input, options = {}) => {
+        const url = new URL(String(input));
+        if (url.hostname === 'places.googleapis.com') {
+          const body = JSON.parse(options.body || '{}');
+          if (url.pathname.endsWith('/v1/places:searchText') && body.textQuery === 'Delhi') {
+            return jsonResponse({
+              places: [{
+                id: 'center_Delhi',
+                displayName: { text: 'Delhi' },
+                addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                location: { latitude: 28.6664, longitude: 77.2169 },
+                types: ['locality'],
+              }],
+            });
           }
-          if (q === 'Charminar, Delhi' || q === 'Golconda, Delhi') {
-            return jsonResponse([]);
+          if (url.pathname.endsWith('/v1/places:searchNearby')) {
+            const fx = makeResearchFixture('Delhi');
+            if (body.includedTypes.includes('restaurant')) {
+              return jsonResponse({
+                places: fx.food.map((p) => ({
+                  id: p.googlePlaceId, displayName: { text: p.name }, formattedAddress: 'Delhi',
+                  addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                  location: { latitude: 28.661, longitude: 77.217 }, types: ['restaurant'], primaryType: 'restaurant',
+                  googleMapsUri: p.googleMapsUri,
+                })),
+              });
+            }
+            return jsonResponse({
+              places: fx.attractions.map((p) => ({
+                id: p.googlePlaceId, displayName: { text: p.name }, formattedAddress: 'Delhi',
+                addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                location: { latitude: 28.66 + (p.lat - 12.3375), longitude: 77.21 + (p.lon - 75.8069) },
+                types: [p.category], primaryType: p.category, googleMapsUri: p.googleMapsUri,
+              })),
+            });
           }
-          return jsonResponse([{ lat: '28.6139', lon: '77.2090', osm_type: 'node', osm_id: 701, address: { country_code: 'in', country: 'India' } }]);
-        }
-        if (url.hostname === 'overpass-primary.test') {
-          const fx = makeResearchFixture('Delhi');
-          return jsonResponse({
-            elements: [
-              ...fx.attractions.map((p) => ({ type: p.id.split('/')[0], id: Number(p.id.split('/')[1]), lat: 28.66 + (p.lat - 17.385), lon: 77.21 + (p.lon - 78.4867), tags: { tourism: 'attraction', name: p.name } })),
-              ...fx.food.map((p) => ({ type: 'node', id: Number(p.id.split('/')[1]), lat: 28.661, lon: 77.217, tags: { amenity: 'restaurant', name: p.name } })),
-            ],
-          });
+          return jsonResponse({ places: [] });
         }
         return jsonResponse({ error: { message: 'High demand' } }, 503);
       };
@@ -671,16 +679,23 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       assert.equal(existingTrip.itinerary[0].activities[0].title, 'Pune Museum');
 
       // Shared organizer & collaborator flow: collaborator adds a verified stop on Day 2 and organizer sees the pin
-      global.fetch = async (input) => {
-        const url = new URL(input);
-        const q = url.searchParams.get('q');
-        if (q === 'Delhi') {
-          return jsonResponse([{ lat: '28.6664', lon: '77.2169', osm_type: 'relation', osm_id: 1, address: { country_code: 'in', country: 'India' } }]);
+      global.fetch = async (_input, options = {}) => {
+        const body = JSON.parse(options.body || '{}');
+        if (/India Gate/i.test(String(body.textQuery || ''))) {
+          return jsonResponse({
+            places: [{
+              id: '888',
+              displayName: { text: 'India Gate' },
+              formattedAddress: 'India Gate, New Delhi, India',
+              addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+              location: { latitude: 28.6129, longitude: 77.2295 },
+              types: ['historical_landmark'],
+              primaryType: 'historical_landmark',
+              googleMapsUri: 'https://maps.google.com/?cid=888',
+            }],
+          });
         }
-        if (q === 'India Gate, Delhi') {
-          return jsonResponse([{ lat: '28.6129', lon: '77.2295', osm_type: 'node', osm_id: 888, address: { country_code: 'in', country: 'India' } }]);
-        }
-        return jsonResponse([]);
+        return jsonResponse({ places: [] });
       };
       const addRes = mockRes();
       await addItineraryActivity({
@@ -696,7 +711,8 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       await getTripById({ params: { id: tripId.toString() }, user: { _id: collaboratorId } }, collabFetch, (err) => { throw err; });
       const addedByCollab = orgFetch.body.trip.itinerary[1].activities.find((a) => a.title === 'India Gate Walk');
       assert.deepEqual(addedByCollab.coords, [28.6129, 77.2295]);
-      assert.equal(addedByCollab.sourceId, 'node/888');
+      assert.equal(addedByCollab.sourceId, 'gplace_888');
+      assert.equal(addedByCollab.googlePlaceId, '888');
       assert.equal(orgFetch.body.trip.id, collabFetch.body.trip.id);
 
       const { getTripMapLocations } = await import('../../frontend/src/features/maps/tripMapLocations.js');
@@ -706,7 +722,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       );
     });
 
-    await t.test('identifies exact validation failures and retries Gemini up to 2 corrective attempts with verified OSM placeIds', async () => {
+    await t.test('identifies exact validation failures and retries Gemini up to 2 corrective attempts with verified Google Place IDs', async () => {
       Object.defineProperty(mongoose.connection, 'readyState', { configurable: true, value: 1 });
       const research = makeResearchFixture('Hyderabad');
       const trip = {
@@ -719,7 +735,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
 
       // 1. Unknown placeId (including food ID misused as attraction)
       const unknownAttr = validGeminiPlan();
-      unknownAttr.days[0].activities[0].placeId = 'node/2001';
+      unknownAttr.days[0].activities[0].placeId = 'gplace_2001';
       assert.throws(
         () => itineraryInternals.validateAndNormalize(unknownAttr, trip, 'group', prefs, research, new Map()),
         (error) => error.statusCode === 502 &&
@@ -730,13 +746,13 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
 
       // 2. Duplicate placeId on the same day
       const dupPlace = validGeminiPlan();
-      dupPlace.days[0].activities[2].placeId = 'node/1001';
+      dupPlace.days[0].activities[2].placeId = 'gplace_1001';
       assert.throws(
         () => itineraryInternals.validateAndNormalize(dupPlace, trip, 'group', prefs, research, new Map()),
         (error) => error.statusCode === 502 &&
           error.details?.reason === 'duplicate_place_id' &&
           error.details?.dayNumber === 1 &&
-          error.details?.placeId === 'node/1001'
+          error.details?.placeId === 'gplace_1001'
       );
 
       // 3. Duplicate time slot on the same day
@@ -750,14 +766,15 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
           error.details?.slot === 'Morning'
       );
 
-      // 4. Failed isVerifiedResearchPlace() (e.g. non-OSM sourceUrl)
+      // 4. Failed isVerifiedResearchPlace() (e.g. non-Google sourceUrl)
       const unverifiedResearch = makeResearchFixture('Hyderabad');
-      unverifiedResearch.attractions[0].sourceUrl = 'https://example.com/fake/1001';
+      unverifiedResearch.attractions[0].sourceUrl = 'http://insecure.example.com/fake/1001';
+      unverifiedResearch.attractions[0].googleMapsUri = 'http://insecure.example.com/fake/1001';
       assert.throws(
         () => itineraryInternals.validateAndNormalize(validGeminiPlan(), trip, 'group', prefs, unverifiedResearch, new Map()),
         (error) => error.statusCode === 502 &&
           error.details?.reason === 'unverified_place' &&
-          error.details?.placeId === 'node/1001'
+          error.details?.placeId === 'gplace_1001'
       );
 
       // 5. Successful corrective retry after unknown placeId -> duplicate placeId -> valid plan
@@ -791,32 +808,15 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       };
       Trip.findById = async () => tripDoc;
       Trip.updateOne = async () => ({ acknowledged: true });
-      researchInternals.resetCache();
+      resetGoogleMapsState();
 
       const capturedPrompts = [];
       let geminiAttempt = 0;
+      const baseHandler3 = mockGoogleResearchFetch('Hyderabad');
       global.fetch = async (input, options = {}) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          return jsonResponse([{ lat: '17.385', lon: '78.4867', address: { country_code: 'in', country: 'India' } }]);
-        }
-        if (url.hostname === 'overpass-primary.test') {
-          return jsonResponse({
-            elements: [
-              ...research.attractions.map((place) => ({
-                type: place.id.split('/')[0], id: Number(place.id.split('/')[1]), lat: place.lat, lon: place.lon,
-                tags: { tourism: 'attraction', name: place.name },
-              })),
-              ...research.food.map((place) => ({
-                type: 'node', id: Number(place.id.split('/')[1]), lat: place.lat, lon: place.lon,
-                tags: { amenity: 'restaurant', name: place.name },
-              })),
-            ],
-          });
-        }
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({ code: 'Ok', durations: [[0, 300, 300, 300], [300, 0, 300, 300], [300, 300, 0, 300], [300, 300, 300, 0]], distances: [[0, 2000, 2000, 2000], [2000, 0, 2000, 2000], [2000, 2000, 0, 2000], [2000, 2000, 2000, 0]] });
-        }
+        const res = await baseHandler3(input, options);
+        if (res) return res;
+        const url = new URL(String(input));
         if (url.hostname === 'generativelanguage.googleapis.com') {
           geminiAttempt += 1;
           const prompt = JSON.parse(options.body).contents[0].parts[0].text;
@@ -834,10 +834,10 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       assert.equal(generated.trip.itinerary.length, 1);
       assert.deepEqual(Array.from(generated.trip.centerCoords), [17.385, 78.4867]);
       assert.equal(generated.trip.centerDestination, 'Hyderabad');
-      assert.match(capturedPrompts[1], /unknown attraction placeId \\?"node\/2001\\?"/);
-      assert.match(capturedPrompts[1], /node\/1001 \(Hyderabad Heritage Museum\)/);
-      assert.match(capturedPrompts[1], /node\/2001 \(Hyderabad Spice Kitchen\)/);
-      assert.match(capturedPrompts[2], /duplicate placeId \\?"node\/1001\\?"/);
+      assert.match(capturedPrompts[1], /unknown attraction placeId \\?"gplace_2001\\?"/);
+      assert.match(capturedPrompts[1], /gplace_1001 \(Hyderabad Heritage Museum\)/);
+      assert.match(capturedPrompts[1], /gplace_2001 \(Hyderabad Spice Kitchen\)/);
+      assert.match(capturedPrompts[2], /duplicate placeId \\?"gplace_1001\\?"/);
 
       // 6. Exhausted corrective retries (max 2 retries => 3 total attempts) preserve existing valid itinerary
       const savedBeforeFailure = JSON.parse(JSON.stringify(tripDoc.itinerary));
@@ -845,9 +845,9 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       saveCalls = 0;
       let exhaustedCalls = 0;
       global.fetch = async (input) => {
-        const url = new URL(input);
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({ code: 'Ok', durations: [[0, 300], [300, 0]], distances: [[0, 2000], [2000, 0]] });
+        const url = new URL(String(input));
+        if (url.hostname === 'routes.googleapis.com') {
+          return jsonResponse([{ originIndex: 0, destinationIndex: 1, condition: 'ROUTE_EXISTS', distanceMeters: 2000, duration: '300s' }]);
         }
         if (url.hostname === 'generativelanguage.googleapis.com') {
           exhaustedCalls += 1;
@@ -876,6 +876,6 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       if (savedEnv[key] === undefined) delete process.env[key];
       else process.env[key] = savedEnv[key];
     }
-    researchInternals.resetCache();
+    resetGoogleMapsState();
   }
 });

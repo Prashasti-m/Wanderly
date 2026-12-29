@@ -1,7 +1,7 @@
 import React from 'react';
 import { getInitials } from '../utils/formatters';
 
-export default function MemberAvatar({ name, color = '#087E83', size = 'md', className = '' }) {
+export default function MemberAvatar({ name, color = '#397FC5', size = 'md', className = '' }) {
   const sizes = {
     xs: 'h-6 w-6 text-[10px]',
     sm: 'h-8 w-8 text-xs',
@@ -38,7 +38,7 @@ export function MemberAvatarGroup({ members = [], max = 4, size = 'sm' }) {
       ))}
       {extra > 0 && (
         <div
-          className={`inline-flex items-center justify-center rounded-full bg-slate-100 text-[#172B4D] font-semibold ring-2 ring-white ${
+          className={`inline-flex items-center justify-center rounded-full bg-slate-100 text-[#172B45] font-semibold ring-2 ring-white ${
             size === 'xs' ? 'h-6 w-6 text-[10px]' : 'h-8 w-8 text-xs'
           }`}
         >

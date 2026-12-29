@@ -281,7 +281,7 @@ export default function ItineraryReplanModal({
                           rel="noreferrer"
                           className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#087E83] hover:underline"
                         >
-                          Verified on OpenStreetMap
+                          Verified on Google Maps
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       )}

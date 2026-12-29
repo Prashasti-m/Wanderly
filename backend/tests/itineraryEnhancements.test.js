@@ -17,7 +17,7 @@ const {
   generateAndSaveItinerary,
   _testOnly: itineraryInternals,
 } = require('../services/itineraryService');
-const { _testOnly: researchInternals } = require('../services/itineraryResearchService');
+const { resetGoogleMapsState } = require('../services/googleMapsService');
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -31,14 +31,13 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
   const realTripFindById = Trip.findById;
   const realTripUpdateOne = Trip.updateOne;
   const envKeys = [
-    'GEMINI_API_KEY', 'GEMINI_MODEL', 'OSM_NOMINATIM_URL', 'OSM_OVERPASS_URL',
-    'OSM_OVERPASS_FALLBACK_URLS', 'OSM_OVERPASS_RETRIES', 'OSM_NOMINATIM_MIN_INTERVAL_MS',
-    'OSRM_BASE_URL', 'WIKIPEDIA_API_HOST', 'WIKIMEDIA_COMMONS_API_URL',
+    'GEMINI_API_KEY', 'GEMINI_MODEL', 'GOOGLE_MAPS_API_KEY',
+    'WIKIPEDIA_API_HOST', 'WIKIMEDIA_COMMONS_API_URL',
   ];
   const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
 
   try {
-    await t.test('parses OSM opening_hours, detects closed weekdays, and fits visits inside open windows', () => {
+    await t.test('parses openingHours, detects closed weekdays, and fits visits inside open windows', () => {
       const museumHours = parseOpeningHours('Tu-Su 10:00-17:00; Mo off');
       assert.equal(museumHours.verified, true);
       assert.match(museumHours.operatingDays, /Closed Monday/);
@@ -125,25 +124,20 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
     await t.test('prevents cross-day duplicates, rejects closed weekdays, and enriches schedules & photos for Coorg', async () => {
       process.env.GEMINI_API_KEY = 'test-key';
       process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
-      process.env.OSM_NOMINATIM_URL = 'https://nominatim.test/search';
-      process.env.OSM_OVERPASS_URL = 'https://overpass.test/api/interpreter';
-      process.env.OSM_OVERPASS_FALLBACK_URLS = 'https://overpass.test/api/interpreter';
-      process.env.OSM_OVERPASS_RETRIES = '0';
-      process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
-      process.env.OSRM_BASE_URL = 'https://osrm.test';
+      process.env.GOOGLE_MAPS_API_KEY = 'test-gmaps-key';
       process.env.WIKIPEDIA_API_HOST = 'https://wiki.test';
       process.env.WIKIMEDIA_COMMONS_API_URL = 'https://commons.test/w/api.php';
 
-      researchInternals.resetCache();
+      resetGoogleMapsState();
       mediaInternals.resetCache();
 
       const coorgAttractions = [
-        { id: 'node/101', name: 'Raja Seat', lat: 12.415, lon: 75.736, tags: { tourism: 'viewpoint', name: 'Raja Seat', opening_hours: '06:00-19:30', fee: 'no', wikipedia: 'en:Raja Seat' } },
-        { id: 'node/102', name: 'Abbey Falls', lat: 12.458, lon: 75.716, tags: { waterway: 'waterfall', name: 'Abbey Falls', opening_hours: '09:00-17:00' } },
-        { id: 'way/103', name: 'Madikeri Fort', lat: 12.421, lon: 75.738, tags: { historic: 'fort', name: 'Madikeri Fort', opening_hours: 'Tu-Su 09:00-17:30; Mo off' } },
-        { id: 'node/104', name: 'Nisargadhama', lat: 12.444, lon: 75.873, tags: { leisure: 'nature_reserve', name: 'Nisargadhama' } },
-        { id: 'node/105', name: 'Dubare Elephant Camp', lat: 12.371, lon: 75.901, tags: { tourism: 'attraction', name: 'Dubare Elephant Camp', opening_hours: '08:30-16:30' } },
-        { id: 'node/106', name: 'Mandalpatti Viewpoint', lat: 12.548, lon: 75.702, tags: { tourism: 'viewpoint', name: 'Mandalpatti Viewpoint' } },
+        { id: 'gp101', name: 'Raja Seat', lat: 12.415, lon: 75.736, primaryType: 'tourist_attraction', priceLevel: 'PRICE_LEVEL_FREE', openingHours: { weekdayDescriptions: ['Daily: 06:00 AM – 07:30 PM'], periods: [{ open: { day: 0, hour: 6, minute: 0 }, close: { day: 0, hour: 19, minute: 30 } }, { open: { day: 1, hour: 6, minute: 0 }, close: { day: 1, hour: 19, minute: 30 } }, { open: { day: 2, hour: 6, minute: 0 }, close: { day: 2, hour: 19, minute: 30 } }, { open: { day: 3, hour: 6, minute: 0 }, close: { day: 3, hour: 19, minute: 30 } }] } },
+        { id: 'gp102', name: 'Abbey Falls', lat: 12.458, lon: 75.716, primaryType: 'tourist_attraction', openingHours: { weekdayDescriptions: ['Daily: 09:00 AM – 05:00 PM'], periods: [{ open: { day: 2, hour: 9, minute: 0 }, close: { day: 2, hour: 17, minute: 0 } }] } },
+        { id: 'gp103', name: 'Madikeri Fort', lat: 12.421, lon: 75.738, primaryType: 'historical_landmark', openingHours: { weekdayDescriptions: ['Monday: Closed', 'Tuesday: 09:00 AM – 05:30 PM'], periods: [{ open: { day: 2, hour: 9, minute: 0 }, close: { day: 2, hour: 17, minute: 30 } }, { open: { day: 3, hour: 9, minute: 0 }, close: { day: 3, hour: 17, minute: 30 } }] } },
+        { id: 'gp104', name: 'Nisargadhama', lat: 12.444, lon: 75.873, primaryType: 'park', openingHours: null },
+        { id: 'gp105', name: 'Dubare Elephant Camp', lat: 12.371, lon: 75.901, primaryType: 'tourist_attraction', openingHours: { weekdayDescriptions: ['Daily: 08:30 AM – 04:30 PM'], periods: [{ open: { day: 2, hour: 8, minute: 30 }, close: { day: 2, hour: 16, minute: 30 } }, { open: { day: 3, hour: 8, minute: 30 }, close: { day: 3, hour: 16, minute: 30 } }] } },
+        { id: 'gp106', name: 'Mandalpatti Viewpoint', lat: 12.548, lon: 75.702, primaryType: 'tourist_attraction', openingHours: null },
       ];
 
       const creatorId = new mongoose.Types.ObjectId();
@@ -174,25 +168,76 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
       Trip.findById = async () => tripDoc;
       Trip.updateOne = async () => ({ acknowledged: true });
 
-      global.fetch = async (input) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          return jsonResponse([{ lat: '12.4244', lon: '75.7382', address: { country_code: 'in', country: 'India' } }]);
+      global.fetch = async (input, init = {}) => {
+        const url = new URL(String(input));
+        if (url.hostname === 'places.googleapis.com') {
+          const body = JSON.parse(init.body || '{}');
+          if (url.pathname.endsWith('/v1/places:searchText')) {
+            if (body.textQuery === 'Coorg, Karnataka' || body.textQuery === 'Bengaluru, Karnataka') {
+              return jsonResponse({
+                places: [{
+                  id: 'center_coorg',
+                  displayName: { text: body.textQuery },
+                  formattedAddress: `${body.textQuery}, India`,
+                  addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                  location: body.textQuery.includes('Coorg') ? { latitude: 12.4244, longitude: 75.7382 } : { latitude: 12.9716, longitude: 77.5946 },
+                  types: ['locality'],
+                  googleMapsUri: 'https://maps.google.com/?cid=coorg',
+                }],
+              });
+            }
+            return jsonResponse({ places: [] });
+          }
+          if (url.pathname.endsWith('/v1/places:searchNearby')) {
+            if (body.includedTypes.includes('restaurant')) {
+              return jsonResponse({
+                places: [{
+                  id: 'gp201',
+                  displayName: { text: 'Coorg Cuisine' },
+                  formattedAddress: 'Madikeri, Coorg, India',
+                  addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                  location: { latitude: 12.42, longitude: 75.74 },
+                  types: ['restaurant'],
+                  primaryType: 'restaurant',
+                  rating: 4.6,
+                  userRatingCount: 1500,
+                  priceLevel: 'PRICE_LEVEL_INEXPENSIVE',
+                  googleMapsUri: 'https://maps.google.com/?cid=201',
+                }],
+              });
+            }
+            return jsonResponse({
+              places: coorgAttractions.map((a) => ({
+                id: a.id,
+                displayName: { text: a.name },
+                formattedAddress: `${a.name}, Madikeri, India`,
+                addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                location: { latitude: a.lat, longitude: a.lon },
+                types: [a.primaryType],
+                primaryType: a.primaryType,
+                rating: 4.7,
+                userRatingCount: 1200,
+                ...(a.priceLevel ? { priceLevel: a.priceLevel } : {}),
+                ...(a.openingHours ? { regularOpeningHours: a.openingHours } : {}),
+                ...(a.id === 'gp101' ? { photos: [{ name: 'places/gp101/photos/raja-seat' }] } : {}),
+                googleMapsUri: `https://maps.google.com/?cid=${a.id}`,
+                businessStatus: 'OPERATIONAL',
+              })),
+            });
+          }
+          if (url.pathname.includes('/media')) {
+            return jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/raja-seat-photo' });
+          }
+          return jsonResponse({});
         }
-        if (url.hostname === 'overpass.test') {
-          return jsonResponse({
-            elements: [
-              ...coorgAttractions.map((a) => ({ type: a.id.split('/')[0], id: Number(a.id.split('/')[1]), lat: a.lat, lon: a.lon, tags: a.tags })),
-              { type: 'node', id: 201, lat: 12.42, lon: 75.74, tags: { amenity: 'restaurant', name: 'Coorg Cuisine', cuisine: 'south_indian', 'diet:vegetarian': 'yes' } },
-            ],
-          });
-        }
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({
-            code: 'Ok',
-            durations: Array.from({ length: 7 }, (_, i) => Array.from({ length: 7 }, (_, j) => (i === j ? 0 : 900))),
-            distances: Array.from({ length: 7 }, (_, i) => Array.from({ length: 7 }, (_, j) => (i === j ? 0 : 8500))),
-          });
+        if (url.hostname === 'routes.googleapis.com') {
+          const rows = [];
+          for (let i = 0; i < 7; i += 1) {
+            for (let j = 0; j < 7; j += 1) {
+              if (i !== j) rows.push({ originIndex: i, destinationIndex: j, condition: 'ROUTE_EXISTS', distanceMeters: 8500, duration: '900s' });
+            }
+          }
+          return jsonResponse(rows);
         }
         if (url.hostname === 'generativelanguage.googleapis.com') {
           return jsonResponse({
@@ -207,13 +252,13 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
                         date: '2027-03-16',
                         title: 'Waterfalls & Fort Heritage',
                         activities: [
-                          { placeId: 'node/101', slot: 'Morning', description: 'Enjoy panoramic valley views at Raja Seat garden.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
-                          { placeId: 'node/102', slot: 'Afternoon', description: 'Walk through spice plantations to Abbey Falls.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
-                          { placeId: 'way/103', slot: 'Evening', description: 'Visit historic Madikeri Fort courtyard and museum.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 30 },
+                          { placeId: 'gplace_gp101', slot: 'Morning', description: 'Enjoy panoramic valley views at Raja Seat garden.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                          { placeId: 'gplace_gp102', slot: 'Afternoon', description: 'Walk through spice plantations to Abbey Falls.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
+                          { placeId: 'gplace_gp103', slot: 'Evening', description: 'Visit historic Madikeri Fort courtyard and museum.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 30 },
                         ],
-                        foodRecommendations: [{ placeId: 'node/201', recommendation: 'Vegetarian Kodava meal and filter coffee.' }],
+                        foodRecommendations: [{ placeId: 'gplace_gp201', recommendation: 'Vegetarian Kodava meal and filter coffee.' }],
                         foodCostPerPersonINR: 500,
-                        accommodationCostPerPersonINR: 1200,
+                        accommodationCostPerPersonINR: 0,
                         transportCostPerPersonINR: 400,
                         miscellaneousCostPerPersonINR: 100,
                       },
@@ -222,13 +267,13 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
                         date: '2027-03-17',
                         title: 'River Islands & Misty Peaks',
                         activities: [
-                          { placeId: 'node/104', slot: 'Morning', description: 'Stroll bamboo groves at Kaveri Nisargadhama.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 60 },
-                          { placeId: 'node/105', slot: 'Afternoon', description: 'Visit Dubare riverfront sanctuary and trails.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 100 },
-                          { placeId: 'node/106', slot: 'Evening', description: 'Golden-hour photography above Mandalpatti hills.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                          { placeId: 'gplace_gp104', slot: 'Morning', description: 'Stroll bamboo groves at Kaveri Nisargadhama.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 60 },
+                          { placeId: 'gplace_gp105', slot: 'Afternoon', description: 'Visit Dubare riverfront sanctuary and trails.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 100 },
+                          { placeId: 'gplace_gp106', slot: 'Evening', description: 'Golden-hour photography above Mandalpatti hills.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
                         ],
-                        foodRecommendations: [{ placeId: 'node/201', recommendation: 'Try fresh pandi-free vegetarian Coorg thali.' }],
+                        foodRecommendations: [{ placeId: 'gplace_gp201', recommendation: 'Try fresh vegetarian Coorg thali.' }],
                         foodCostPerPersonINR: 450,
-                        accommodationCostPerPersonINR: 1000,
+                        accommodationCostPerPersonINR: 0,
                         transportCostPerPersonINR: 450,
                         miscellaneousCostPerPersonINR: 100,
                       },
@@ -239,35 +284,6 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
             }],
           });
         }
-        if (url.hostname === 'wiki.test') {
-          return jsonResponse({
-            query: {
-              pages: {
-                1: {
-                  title: 'Raja Seat',
-                  pageimage: 'Raja_Seat.jpg',
-                  fullurl: 'https://en.wikipedia.org/wiki/Raja_Seat',
-                },
-              },
-            },
-          });
-        }
-        if (url.hostname === 'commons.test') {
-          return jsonResponse({
-            query: {
-              pages: {
-                2: {
-                  imageinfo: [{
-                    thumburl: 'https://upload.wikimedia.org/commons/800px-Raja_Seat.jpg',
-                    descriptionurl: 'https://commons.wikimedia.org/wiki/File:Raja_Seat.jpg',
-                    mime: 'image/jpeg',
-                    extmetadata: { LicenseShortName: { value: 'CC BY 4.0' } },
-                  }],
-                },
-              },
-            },
-          });
-        }
         return jsonResponse({});
       };
 
@@ -275,41 +291,41 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
       assert.equal(result.trip.itinerary.length, 2);
 
       const day1 = result.trip.itinerary[0];
-      const rajaSeat = day1.activities.find((a) => a.sourceId === 'node/101');
-      const nisargadhama = result.trip.itinerary[1].activities.find((a) => a.sourceId === 'node/104');
+      const rajaSeat = day1.activities.find((a) => a.sourceId === 'gplace_gp101');
+      const nisargadhama = result.trip.itinerary[1].activities.find((a) => a.sourceId === 'gplace_gp104');
       assert.ok(rajaSeat.startTime);
       assert.ok(rajaSeat.endTime);
-      assert.equal(rajaSeat.openingHours, '06:00-19:30');
-      assert.equal(rajaSeat.priceStatus, 'verified'); // fee=no
-      assert.equal(rajaSeat.image, 'https://upload.wikimedia.org/commons/800px-Raja_Seat.jpg');
-      assert.equal(rajaSeat.imageLicense, 'CC BY 4.0');
+      assert.match(rajaSeat.openingHours, /06:00 AM/);
+      assert.equal(rajaSeat.priceStatus, 'verified'); // PRICE_LEVEL_FREE
+      assert.equal(rajaSeat.image, 'https://lh3.googleusercontent.com/raja-seat-photo');
       assert.equal(nisargadhama.openingHours, 'Hours not verified');
       assert.equal(day1.mealBreaks.length, 3);
       assert.match(day1.paceNote, /Arrival day/i);
 
-      // Verify cross-day duplicate rejection when enough attractions exist
+      // Verify cross-day duplicate rejection & closed-weekday check
       const researchObj = {
         destinationPoint: { lat: 12.4244, lon: 75.7382, countryCode: 'in', countryName: 'India' },
         attractions: coorgAttractions.map((a) => ({
-          id: a.id,
+          id: `gplace_${a.id}`,
+          googlePlaceId: a.id,
           name: a.name,
           kind: 'attraction',
-          category: 'attraction',
+          category: a.primaryType,
           location: 'Coorg',
           lat: a.lat,
           lon: a.lon,
           countryCode: 'in',
           countryName: 'India',
-          sourceUrl: `https://www.openstreetmap.org/${a.id}`,
-          countryBoundaryVerified: true,
-          openingHoursRaw: a.tags.opening_hours || '',
-          openingHours: a.tags.opening_hours || 'Hours not verified',
-          openingHoursVerified: Boolean(a.tags.opening_hours),
+          sourceUrl: `https://maps.google.com/?cid=${a.id}`,
+          googleMapsUri: `https://maps.google.com/?cid=${a.id}`,
+          openingHours: a.openingHours ? '09:00-17:30' : 'Hours not verified',
+          openingHoursRaw: a.id === 'gp103' ? 'Tu-Su 09:00-17:30; Mo off' : '',
+          openingHoursVerified: Boolean(a.openingHours),
         })),
         food: [{
-          id: 'node/201', name: 'Coorg Cuisine', kind: 'food', category: 'restaurant',
+          id: 'gplace_gp201', googlePlaceId: 'gp201', name: 'Coorg Cuisine', kind: 'food', category: 'restaurant',
           location: 'Madikeri', lat: 12.42, lon: 75.74, countryCode: 'in', countryName: 'India',
-          sourceUrl: 'https://www.openstreetmap.org/node/201', countryBoundaryVerified: true,
+          sourceUrl: 'https://maps.google.com/?cid=201', googleMapsUri: 'https://maps.google.com/?cid=201',
         }],
       };
 
@@ -320,45 +336,43 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
             {
               dayNumber: 1, date: '2027-03-16', title: 'Day 1',
               activities: [
-                { placeId: 'node/101', slot: 'Morning', description: 'Visit Raja Seat in the morning.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
-                { placeId: 'node/102', slot: 'Afternoon', description: 'Visit Abbey Falls in the afternoon.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
-                { placeId: 'way/103', slot: 'Evening', description: 'Visit Madikeri Fort in the evening.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 30 },
+                { placeId: 'gplace_gp101', slot: 'Morning', description: 'Visit Raja Seat in the morning.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                { placeId: 'gplace_gp102', slot: 'Afternoon', description: 'Visit Abbey Falls in the afternoon.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
+                { placeId: 'gplace_gp103', slot: 'Evening', description: 'Visit Madikeri Fort in the evening.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 30 },
               ],
-              foodRecommendations: [{ placeId: 'node/201', recommendation: 'Local lunch.' }],
-              foodCostPerPersonINR: 400, accommodationCostPerPersonINR: 800, transportCostPerPersonINR: 300, miscellaneousCostPerPersonINR: 50,
+              foodRecommendations: [{ placeId: 'gplace_gp201', recommendation: 'Local lunch.' }],
+              foodCostPerPersonINR: 400, accommodationCostPerPersonINR: 0, transportCostPerPersonINR: 300, miscellaneousCostPerPersonINR: 50,
             },
             {
               dayNumber: 2, date: '2027-03-17', title: 'Day 2',
               activities: [
-                { placeId: 'node/101', slot: 'Morning', description: 'Repeat Raja Seat again on day 2.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
-                { placeId: 'node/104', slot: 'Afternoon', description: 'Visit Nisargadhama bamboo park.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
-                { placeId: 'node/105', slot: 'Evening', description: 'Visit Dubare riverfront sanctuary.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
+                { placeId: 'gplace_gp101', slot: 'Morning', description: 'Repeat Raja Seat again on day 2.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                { placeId: 'gplace_gp104', slot: 'Afternoon', description: 'Visit Nisargadhama bamboo park.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
+                { placeId: 'gplace_gp105', slot: 'Evening', description: 'Visit Dubare riverfront sanctuary.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
               ],
-              foodRecommendations: [{ placeId: 'node/201', recommendation: 'Local dinner.' }],
-              foodCostPerPersonINR: 400, accommodationCostPerPersonINR: 800, transportCostPerPersonINR: 300, miscellaneousCostPerPersonINR: 50,
+              foodRecommendations: [{ placeId: 'gplace_gp201', recommendation: 'Local dinner.' }],
+              foodCostPerPersonINR: 400, accommodationCostPerPersonINR: 0, transportCostPerPersonINR: 300, miscellaneousCostPerPersonINR: 50,
             },
           ],
         }, { destination: 'Coorg, Karnataka', startingLocation: 'Bengaluru', startDate: '2027-03-16', endDate: '2027-03-17' }, 'group', { considered: [{ vibe: 'Nature' }], perPersonBudget: 6000, groupSize: 1 }, researchObj, new Map()),
         (err) => err instanceof ItineraryError && /repeated an attraction/i.test(err.message)
       );
 
-      // Verify closed weekday rejection (2027-03-15 is Monday; Madikeri Fort has Mo off)
-      assert.throws(
-        () => itineraryInternals.validateAndNormalize({
-          summary: 'closed day test',
-          days: [{
-            dayNumber: 1, date: '2027-03-15', title: 'Monday test',
-            activities: [
-              { placeId: 'node/101', slot: 'Morning', description: 'Visit Raja Seat in the morning.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
-              { placeId: 'node/102', slot: 'Afternoon', description: 'Visit Abbey Falls in the afternoon.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
-              { placeId: 'way/103', slot: 'Evening', description: 'Visit Madikeri Fort in the evening.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 30 },
-            ],
-            foodRecommendations: [{ placeId: 'node/201', recommendation: 'Local lunch.' }],
-            foodCostPerPersonINR: 400, accommodationCostPerPersonINR: 800, transportCostPerPersonINR: 300, miscellaneousCostPerPersonINR: 50,
-          }],
-        }, { destination: 'Coorg, Karnataka', startingLocation: 'Bengaluru', startDate: '2027-03-15', endDate: '2027-03-15' }, 'group', { considered: [{ vibe: 'Nature' }], perPersonBudget: 6000, groupSize: 1 }, researchObj, new Map()),
-        (err) => err instanceof ItineraryError && /closed on 2027-03-15/i.test(err.message)
-      );
+      // Verify automatic verified open replacement or closed rejection on Monday (Madikeri Fort closed Monday -> replaced with open gp106)
+      const mondayPlanResult = itineraryInternals.validateAndNormalize({
+        summary: 'closed day test',
+        days: [{
+          dayNumber: 1, date: '2027-03-15', title: 'Monday test',
+          activities: [
+            { placeId: 'gplace_gp101', slot: 'Morning', description: 'Visit Raja Seat in the morning.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+            { placeId: 'gplace_gp102', slot: 'Afternoon', description: 'Visit Abbey Falls in the afternoon.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 50 },
+            { placeId: 'gplace_gp103', slot: 'Evening', description: 'Visit Madikeri Fort in the evening.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 30 },
+          ],
+          foodRecommendations: [{ placeId: 'gplace_gp201', recommendation: 'Local lunch.' }],
+          foodCostPerPersonINR: 400, accommodationCostPerPersonINR: 0, transportCostPerPersonINR: 300, miscellaneousCostPerPersonINR: 50,
+        }],
+      }, { destination: 'Coorg, Karnataka', startingLocation: 'Bengaluru', startDate: '2027-03-15', endDate: '2027-03-15' }, 'group', { considered: [{ vibe: 'Nature' }], perPersonBudget: 6000, groupSize: 1 }, researchObj, new Map());
+      assert.ok(mondayPlanResult.days[0].activities.every((a) => a.sourceId !== 'gplace_gp103'), 'closed Monday fort should be replaced');
     });
 
     await t.test('differentiates prompt ranking by preferences for Goa and Hyderabad and notes limited attractions', () => {
@@ -366,12 +380,12 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
         destinationPoint: { lat: 15.4909, lon: 73.8278, countryCode: 'in', countryName: 'India' },
         originPoint: { lat: 17.385, lon: 78.4867 },
         attractions: [
-          { id: 'node/501', name: 'Baga Beach', kind: 'attraction', category: 'beach', location: 'North Goa', lat: 15.555, lon: 73.751, countryCode: 'in', countryName: 'India', sourceUrl: 'https://www.openstreetmap.org/node/501', countryBoundaryVerified: true, openingHours: 'Open 24 hours (Daily)', openingHoursVerified: true, feeTag: 'no' },
-          { id: 'way/502', name: 'Chapora Fort', kind: 'attraction', category: 'fort', location: 'Bardez', lat: 15.606, lon: 73.736, countryCode: 'in', countryName: 'India', sourceUrl: 'https://www.openstreetmap.org/way/502', countryBoundaryVerified: true, openingHours: '09:30-17:30', openingHoursVerified: true },
-          { id: 'node/503', name: 'Basilica of Bom Jesus', kind: 'attraction', category: 'heritage', location: 'Old Goa', lat: 15.501, lon: 73.911, countryCode: 'in', countryName: 'India', sourceUrl: 'https://www.openstreetmap.org/node/503', countryBoundaryVerified: true, openingHours: '09:00-18:30', openingHoursVerified: true },
+          { id: 'gplace_gp501', googlePlaceId: 'gp501', name: 'Baga Beach', kind: 'attraction', category: 'beach', location: 'North Goa', lat: 15.555, lon: 73.751, countryCode: 'in', countryName: 'India', sourceUrl: 'https://maps.google.com/?cid=501', googleMapsUri: 'https://maps.google.com/?cid=501', openingHours: 'Open 24 hours (Daily)', openingHoursVerified: true, priceLevel: 'PRICE_LEVEL_FREE' },
+          { id: 'gplace_gp502', googlePlaceId: 'gp502', name: 'Chapora Fort', kind: 'attraction', category: 'fort', location: 'Bardez', lat: 15.606, lon: 73.736, countryCode: 'in', countryName: 'India', sourceUrl: 'https://maps.google.com/?cid=502', googleMapsUri: 'https://maps.google.com/?cid=502', openingHours: '09:30-17:30', openingHoursVerified: true },
+          { id: 'gplace_gp503', googlePlaceId: 'gp503', name: 'Basilica of Bom Jesus', kind: 'attraction', category: 'heritage', location: 'Old Goa', lat: 15.501, lon: 73.911, countryCode: 'in', countryName: 'India', sourceUrl: 'https://maps.google.com/?cid=503', googleMapsUri: 'https://maps.google.com/?cid=503', openingHours: '09:00-18:30', openingHoursVerified: true },
         ],
         food: [
-          { id: 'node/601', name: 'Goan Spice Shack', kind: 'food', category: 'restaurant', location: 'Anjuna', lat: 15.573, lon: 73.741, cuisine: 'seafood', dietary: ['vegetarian'], countryCode: 'in', countryName: 'India', sourceUrl: 'https://www.openstreetmap.org/node/601', countryBoundaryVerified: true },
+          { id: 'gplace_gp601', googlePlaceId: 'gp601', name: 'Goan Spice Shack', kind: 'food', category: 'restaurant', location: 'Anjuna', lat: 15.573, lon: 73.741, countryCode: 'in', countryName: 'India', sourceUrl: 'https://maps.google.com/?cid=601', googleMapsUri: 'https://maps.google.com/?cid=601', priceLevelLabel: 'Budget-friendly tier (approx. estimate — not live menu prices)' },
         ],
       };
 
@@ -399,26 +413,26 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
           {
             dayNumber: 1, date: '2027-04-10', title: 'Coastal Arrival',
             activities: [
-              { placeId: 'node/501', slot: 'Morning', description: 'Unwind along the sandy shoreline at Baga Beach.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 0 },
-              { placeId: 'way/502', slot: 'Afternoon', description: 'Walk the laterite ramparts of Chapora Fort.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+              { placeId: 'gplace_gp501', slot: 'Morning', description: 'Unwind along the sandy shoreline at Baga Beach.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 0 },
+              { placeId: 'gplace_gp502', slot: 'Afternoon', description: 'Walk the laterite ramparts of Chapora Fort.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
             ],
-            foodRecommendations: [{ placeId: 'node/601', recommendation: 'Vegetarian coastal curry lunch.' }],
-            foodCostPerPersonINR: 600, accommodationCostPerPersonINR: 1800, transportCostPerPersonINR: 400, miscellaneousCostPerPersonINR: 150,
+            foodRecommendations: [{ placeId: 'gplace_gp601', recommendation: 'Vegetarian coastal curry lunch.' }],
+            foodCostPerPersonINR: 600, accommodationCostPerPersonINR: 0, transportCostPerPersonINR: 400, miscellaneousCostPerPersonINR: 150,
           },
           {
             dayNumber: 2, date: '2027-04-11', title: 'Old Goa Heritage',
             activities: [
-              { placeId: 'node/503', slot: 'Morning', description: 'Explore UNESCO-listed Basilica of Bom Jesus.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 0 },
+              { placeId: 'gplace_gp503', slot: 'Morning', description: 'Explore UNESCO-listed Basilica of Bom Jesus.', visitDurationMinutes: 120, estimatedCostPerPersonINR: 0 },
             ],
-            foodRecommendations: [{ placeId: 'node/601', recommendation: 'Light Goan café brunch before departure.' }],
-            foodCostPerPersonINR: 500, accommodationCostPerPersonINR: 1500, transportCostPerPersonINR: 400, miscellaneousCostPerPersonINR: 100,
+            foodRecommendations: [{ placeId: 'gplace_gp601', recommendation: 'Light Goan café brunch before departure.' }],
+            foodCostPerPersonINR: 500, accommodationCostPerPersonINR: 0, transportCostPerPersonINR: 400, miscellaneousCostPerPersonINR: 100,
           },
         ],
       }, { destination: 'Goa', startingLocation: 'Hyderabad, Telangana', startDate: '2027-04-10', endDate: '2027-04-11' }, 'group', { considered: [{ vibe: 'Relaxation' }], perPersonBudget: 12000, groupSize: 2 }, goaResearch, new Map());
 
       assert.match(limitedResult.limitedAttractionsNotice, /verified 3 distinct attractions/i);
-      assert.equal(limitedResult.days[0].activities[0].priceStatus, 'verified'); // Baga Beach feeTag='no'
-      assert.equal(limitedResult.days[1].activities[0].priceStatus, 'unavailable'); // Basilica has no feeTag and cost=0
+      assert.equal(limitedResult.days[0].activities[0].priceStatus, 'verified'); // Baga Beach PRICE_LEVEL_FREE
+      assert.equal(limitedResult.days[1].activities[0].priceStatus, 'unavailable'); // Basilica has no priceLevel and cost=0
     });
   } finally {
     global.fetch = realFetch;
@@ -428,7 +442,7 @@ test('openingHours parser, placeMediaService, and enhanced itinerary scheduling'
       if (savedEnv[key] === undefined) delete process.env[key];
       else process.env[key] = savedEnv[key];
     }
-    researchInternals.resetCache();
+    resetGoogleMapsState();
     mediaInternals.resetCache();
   }
 });

@@ -63,7 +63,7 @@ export default function TripPreferencesPage() {
     return (
       <AppLayout title="Your Trip Preferences">
         <div className="flex justify-center rounded-3xl border border-slate-100 bg-white py-16 shadow-soft">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#087E83] border-t-transparent" />
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
         </div>
       </AppLayout>
     );
@@ -85,20 +85,20 @@ export default function TripPreferencesPage() {
       <div className="mx-auto max-w-3xl space-y-5">
         <Link
           to={`/trips/${tripId}`}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#087E83] hover:text-[#066367]"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#397FC5] hover:text-[#123B63]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to trip
         </Link>
 
-        <div className="rounded-3xl bg-gradient-to-br from-[#087E83] to-[#066367] p-6 text-white shadow-card sm:p-8">
+        <div className="rounded-3xl bg-gradient-to-br from-[#397FC5] to-[#123B63] p-6 text-white shadow-card sm:p-8">
           <h1 className="font-display text-2xl font-extrabold sm:text-3xl">Welcome to Wanderly! Let&apos;s understand how you like to travel.</h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/85">
             Your preferences will help us create an itinerary that considers everyone&apos;s budget and interests.
           </p>
           <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/85">
-            <span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-[#FFAA5C]" />{trip.destination}</span>
-            <span className="inline-flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#65B9D2]" />{formatDateRange(trip.startDate, trip.endDate)}</span>
+            <span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-[#78B8ED]" />{trip.destination}</span>
+            <span className="inline-flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#78B8ED]" />{formatDateRange(trip.startDate, trip.endDate)}</span>
           </div>
         </div>
 

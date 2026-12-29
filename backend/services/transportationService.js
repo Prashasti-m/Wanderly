@@ -1,5 +1,13 @@
 const crypto = require('crypto');
-const { geocodeLocation, estimateDrivingRoute } = require('./itineraryResearchService');
+const { haversineKm } = require('./googleMapsService');
+const { geocodeLocation } = require('./googlePlacesService');
+const {
+  estimateDrivingRoute,
+  computeTransitRoutes,
+  decodePolyline,
+  parseDurationMinutes,
+  routeDateIsAvailable,
+} = require('./googleRoutesService');
 const { searchTrainOptions } = require('./transport/trainProvider');
 const { searchBusOptions } = require('./transport/busProvider');
 const {
@@ -8,7 +16,6 @@ const {
   defaultFuelConfig,
 } = require('./transport/roadProvider');
 
-const TRANSIT_MAX_LOOKAHEAD_DAYS = 100;
 const AIRPORT_SEARCH_RADIUS_METERS = 300000;
 const MAX_AIRPORT_DISTANCE_KM = 300;
 const rateCache = new Map();
@@ -35,31 +42,6 @@ function perPersonBudgetCap(trip) {
   const itineraryBudget = finiteNumber(trip.itineraryMeta?.perPersonBudget);
   const tripBudget = finiteNumber(trip.budgetPerPerson);
   return Math.max(0, itineraryBudget > 0 ? itineraryBudget : tripBudget || 0);
-}
-
-function routeDateIsAvailable(date) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return false;
-  const days = (Date.parse(`${date}T00:00:00Z`) - Date.now()) / 86400000;
-  return days >= -7 && days <= TRANSIT_MAX_LOOKAHEAD_DAYS;
-}
-
-function haversineKm(from, to) {
-  const radians = (value) => (value * Math.PI) / 180;
-  const latDelta = radians(to.lat - from.lat);
-  const lonDelta = radians(to.lon - from.lon);
-  const a =
-    Math.sin(latDelta / 2) ** 2 +
-    Math.cos(radians(from.lat)) * Math.cos(radians(to.lat)) * Math.sin(lonDelta / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function parseDurationMinutes(value) {
-  if (typeof value === 'number') return Math.max(0, Math.ceil(value / 60));
-  const seconds = String(value || '').match(/^(\d+(?:\.\d+)?)s$/);
-  if (seconds) return Math.max(0, Math.ceil(Number(seconds[1]) / 60));
-  const iso = String(value || '').match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
-  if (!iso) return null;
-  return Math.ceil(Number(iso[1] || 0) * 60 + Number(iso[2] || 0) + Number(iso[3] || 0) / 60);
 }
 
 async function fetchJson(url, options = {}, timeoutMs = 12000) {
@@ -238,49 +220,8 @@ function transitStepLeg(step) {
   };
 }
 
-async function searchGoogleRoutes(from, to, departureDate, travelMode) {
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
-  if (!apiKey) return { routes: [], reason: '' };
-  if (travelMode === 'TRANSIT' && !routeDateIsAvailable(departureDate)) {
-    return { routes: [], reason: `Google Transit schedules are not available for ${departureDate} yet (limit: 100 days ahead).` };
-  }
-  const body = {
-    origin: { location: { latLng: { latitude: from.lat, longitude: from.lon } } },
-    destination: { location: { latLng: { latitude: to.lat, longitude: to.lon } } },
-    travelMode,
-    computeAlternativeRoutes: travelMode === 'TRANSIT' || travelMode === 'DRIVE',
-  };
-  if (travelMode === 'TRANSIT') {
-    body.departureTime = `${departureDate}T12:00:00Z`;
-    body.transitPreferences = { routingPreference: 'FEWER_TRANSFERS' };
-  }
-  try {
-    const fieldMask =
-      travelMode === 'TRANSIT'
-        ? 'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.duration,routes.legs.steps.transitDetails,routes.travelAdvisory.transitFare'
-        : 'routes.duration,routes.distanceMeters';
-    const payload = await fetchJson(
-      'https://routes.googleapis.com/directions/v2:computeRoutes',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': fieldMask,
-        },
-        body: JSON.stringify(body),
-      },
-      15000
-    );
-    return { routes: Array.isArray(payload?.routes) ? payload.routes : [], reason: '' };
-  } catch (error) {
-    console.warn(`[Transportation] Google Routes ${travelMode.toLowerCase()} lookup failed: ${String(error.message || 'failed').slice(0, 160)}`);
-    return { routes: [], reason: `Google Routes ${travelMode.toLowerCase()} lookup failed.` };
-  }
-}
-
 async function optionsFromGoogleTransit(from, to, departureDate, direction, travelerCount, originLabel, destinationLabel) {
-  const result = await searchGoogleRoutes(from, to, departureDate, 'TRANSIT');
+  const result = await computeTransitRoutes(from, to, departureDate);
   const options = [];
   const nowIso = new Date().toISOString();
 
@@ -296,9 +237,11 @@ async function optionsFromGoogleTransit(from, to, departureDate, direction, trav
     const converted = fareAmount !== null && fareCurrency ? await convertToINR(fareAmount, fareCurrency) : null;
     const perPerson = converted?.amount ?? null;
     const durationMinutes = parseDurationMinutes(route.duration);
+    const distanceKm = finiteNumber(route.distanceMeters) !== null ? Number((Number(route.distanceMeters) / 1000).toFixed(1)) : null;
+    const geometry = route?.polyline?.encodedPolyline ? decodePolyline(route.polyline.encodedPolyline) : [];
     const legs = steps.map((item) => item.leg);
     if (!legs.length) {
-      legs.push(makeLeg({ mode: 'transit', from: originLabel, to: destinationLabel, durationMinutes, source: 'Google Routes API' }));
+      legs.push(makeLeg({ mode: 'transit', from: originLabel, to: destinationLabel, durationMinutes, distanceKm, source: 'Google Routes API' }));
     }
 
     const rideModes = [...new Set(rideLegs.map((item) => item.leg.mode).filter(Boolean))];
@@ -320,12 +263,14 @@ async function optionsFromGoogleTransit(from, to, departureDate, direction, trav
       id: `google-transit-${direction}-${crypto.randomUUID()}`,
       mode: primaryMode,
       modeLabel: rideModes.join(' + ') || 'Public transit',
-      operator: [...new Set(rideLegs.map((item) => item.operator).filter(Boolean))].join(', '),
-      departurePoint: originLabel,
-      arrivalPoint: destinationLabel,
+      operator: [...new Set(rideLegs.map((item) => item.operator).filter(Boolean))].join(', ') || 'Google Maps Transit',
+      departurePoint: firstRide?.departurePoint || originLabel,
+      arrivalPoint: lastRide?.arrivalPoint || destinationLabel,
       departureAt: firstRide?.departureAt || '',
       arrivalAt: lastRide?.arrivalAt || '',
       durationMinutes,
+      distanceKm,
+      routeGeometry: geometry,
       transferCount: Math.max(0, rideLegs.length - 1),
       fareAmount,
       fareCurrency,
@@ -335,9 +280,9 @@ async function optionsFromGoogleTransit(from, to, departureDate, direction, trav
       flightFarePerPersonINR: null,
       fareStatus: hasProviderFare ? 'provider' : 'unavailable',
       fareSource: !hasProviderFare
-        ? 'Google Routes API returned a route without fare data.'
+        ? 'Transit fare is not provided by the operator for this route.'
         : perPerson === null
-        ? `Google Routes API returned a fare in ${fareCurrency}; INR conversion unavailable.`
+        ? `Fare returned in ${fareCurrency}; INR conversion unavailable.`
         : `Fare returned by Google Routes API${converted.rateDate ? ` (converted using ${converted.rateDate} rate)` : ''}.`,
       fareIncludesTransfers: hasProviderFare,
       budgetImpactIncluded: perPerson !== null,
@@ -448,11 +393,11 @@ async function flightOfferToOption(offer, originAirport, destinationAirport, ori
   ]);
   const legs = [];
   if (accessRoute) {
-    legs.push(makeLeg({ mode: 'Airport transfer by road', from: originLabel, to: airportLabel(originAirport), durationMinutes: accessRoute.durationMinutes, distanceKm: accessRoute.distanceKm, source: 'OSRM + OpenStreetMap' }));
+    legs.push(makeLeg({ mode: 'Airport transfer by road', from: originLabel, to: airportLabel(originAirport), durationMinutes: accessRoute.durationMinutes, distanceKm: accessRoute.distanceKm, source: 'Google Routes API' }));
   }
   legs.push(...flightLegs);
   if (egressRoute) {
-    legs.push(makeLeg({ mode: 'Airport transfer by road', from: airportLabel(destinationAirport), to: endpointLabel, durationMinutes: egressRoute.durationMinutes, distanceKm: egressRoute.distanceKm, source: 'OSRM + OpenStreetMap' }));
+    legs.push(makeLeg({ mode: 'Airport transfer by road', from: airportLabel(destinationAirport), to: endpointLabel, durationMinutes: egressRoute.durationMinutes, distanceKm: egressRoute.distanceKm, source: 'Google Routes API' }));
   }
   const totalDuration =
     parseDurationMinutes(offer.total_duration) ??
@@ -479,7 +424,7 @@ async function flightOfferToOption(offer, originAirport, destinationAirport, ori
     fareSource: 'Duffel airline offer; airport transfer fares excluded.',
     fareIncludesTransfers: false,
     budgetImpactIncluded: false,
-    source: 'Duffel flight offers + OSRM',
+    source: 'Duffel flight offers + Google Routes API',
     dataFreshness: 'Live flight offer',
     lastUpdatedAt: new Date().toISOString(),
     sourceUrl: 'https://duffel.com/docs/api/v2/offer-requests',
@@ -797,13 +742,13 @@ async function generateTransportationPlan(trip) {
   let destinationPoint;
   try {
     [originPoint, destinationPoint] = await Promise.all([
-      geocodeLocation(anchors.origin),
-      geocodeLocation(anchors.destination),
+      geocodeLocation(anchors.origin, true),
+      geocodeLocation(anchors.destination, true),
     ]);
   } catch (error) {
     throw new TransportationError(error.message || 'Could not verify the trip locations.', error.statusCode || 422);
   }
-  if (!originPoint.countryCode || !destinationPoint.countryCode) {
+  if (!originPoint?.countryCode || !destinationPoint?.countryCode) {
     throw new TransportationError('Could not verify that both trip locations are within the supported domestic travel region.', 422);
   }
   if (!internationalFlightsEnabled() && (originPoint.countryCode !== 'in' || destinationPoint.countryCode !== 'in')) {
@@ -848,7 +793,7 @@ async function generateTransportationPlan(trip) {
   const notes = [
     ...outbound.reasons,
     ...returnJourney.reasons,
-    'Private vehicle estimates use actual OSRM/Google road distances and configurable mileage/fuel prices; unavailable tolls are never silently assumed as ₹0.',
+    'Private vehicle estimates use Google Routes road distances and configurable mileage/fuel prices; unavailable tolls are never silently assumed as ₹0.',
     'Only your selected outbound and return options affect the trip budget.',
   ];
 

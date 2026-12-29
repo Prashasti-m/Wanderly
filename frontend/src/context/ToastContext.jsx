@@ -15,18 +15,18 @@ export function ToastProvider({ children }) {
   }, []);
 
   const showToast = useCallback(
-    (message, type = 'success') => {
+    (message, type = 'success', duration = 3500) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setToasts((prev) => [...prev, { id, message, type }]);
-      setTimeout(() => removeToast(id), 3500);
+      setTimeout(() => removeToast(id), duration);
     },
     [removeToast]
   );
 
   const iconMap = {
-    success: <CheckCircle2 className="h-5 w-5 text-[#087E83] shrink-0" />,
+    success: <CheckCircle2 className="h-5 w-5 text-[#397FC5] shrink-0" />,
     error: <AlertCircle className="h-5 w-5 text-rose-500 shrink-0" />,
-    info: <Info className="h-5 w-5 text-[#65B9D2] shrink-0" />,
+    info: <Info className="h-5 w-5 text-[#78B8ED] shrink-0" />,
   };
 
   return (
@@ -36,7 +36,7 @@ export function ToastProvider({ children }) {
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-card text-sm font-medium text-[#172B4D] animate-[fadeIn_0.2s_ease-out]"
+            className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-card text-sm font-medium text-[#172B45] animate-[fadeIn_0.2s_ease-out]"
           >
             {iconMap[toast.type] || iconMap.info}
             <span className="flex-1">{toast.message}</span>

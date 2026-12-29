@@ -3,6 +3,7 @@ import { Loader2, Sparkles, AlertTriangle } from 'lucide-react';
 import Modal from '../../components/Modal';
 import Button from '../../components/Button';
 import BudgetSelector, { MAX_BUDGET } from '../../components/BudgetSelector';
+import PlaceAutocompleteInput from '../../components/PlaceAutocompleteInput';
 import { getUtcTodayIsoDate } from '../../utils/formatters';
 
 export default function EditTripModal({
@@ -150,7 +151,7 @@ export default function EditTripModal({
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label htmlFor="edit-trip-name" className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label htmlFor="edit-trip-name" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Trip Name
             </label>
             <input
@@ -159,40 +160,38 @@ export default function EditTripModal({
               maxLength={120}
               value={form.name}
               onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-destination" className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label htmlFor="edit-trip-destination" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Destination
             </label>
-            <input
+            <PlaceAutocompleteInput
               id="edit-trip-destination"
-              type="text"
               maxLength={120}
               value={form.destination}
-              onChange={(e) => setForm((prev) => ({ ...prev, destination: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              onChange={(nextDest) => setForm((prev) => ({ ...prev, destination: nextDest }))}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-starting" className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label htmlFor="edit-trip-starting" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Starting Location
             </label>
-            <input
+            <PlaceAutocompleteInput
               id="edit-trip-starting"
-              type="text"
               maxLength={120}
               value={form.startingLocation}
-              onChange={(e) => setForm((prev) => ({ ...prev, startingLocation: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              onChange={(nextOrigin) => setForm((prev) => ({ ...prev, startingLocation: nextOrigin }))}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-start" className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label htmlFor="edit-trip-start" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Start Date
             </label>
             <input
@@ -205,12 +204,12 @@ export default function EditTripModal({
                 startDate: e.target.value,
                 endDate: prev.endDate < e.target.value ? e.target.value : prev.endDate,
               }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-end" className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label htmlFor="edit-trip-end" className="mb-1 block text-xs font-semibold text-[#172B45]">
               End Date
             </label>
             <input
@@ -219,12 +218,12 @@ export default function EditTripModal({
               min={form.startDate || undefined}
               value={form.endDate}
               onChange={(e) => setForm((prev) => ({ ...prev, endDate: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-members" className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label htmlFor="edit-trip-members" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Number of Travellers
             </label>
             <input
@@ -234,7 +233,7 @@ export default function EditTripModal({
               max={30}
               value={form.expectedMembers}
               onChange={(e) => setForm((prev) => ({ ...prev, expectedMembers: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
             <p className="mt-1 text-[11px] text-slate-500">
               Minimum {acceptedCount} (accepted trip members are never removed).
@@ -251,7 +250,7 @@ export default function EditTripModal({
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="edit-trip-description" className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label htmlFor="edit-trip-description" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Trip Description & Notes
             </label>
             <textarea
@@ -261,7 +260,7 @@ export default function EditTripModal({
               placeholder="Share key goals, must-see spots, pace, or group notes..."
               value={form.description}
               onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
         </div>
@@ -281,7 +280,7 @@ export default function EditTripModal({
               type="checkbox"
               checked={reopenConfirmed}
               onChange={(e) => setReopenConfirmed(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-rose-300 text-[#087E83] focus:ring-[#087E83]"
+              className="mt-0.5 h-4 w-4 rounded border-rose-300 text-[#397FC5] focus:ring-[#397FC5]"
             />
             <span>
               <strong className="inline-flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" /> Reopen finalized itinerary:</strong>{' '}
