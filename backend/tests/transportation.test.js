@@ -443,7 +443,8 @@ test('missing API keys leave OSRM private vehicle route available with explicit 
     assert.equal(car.vehicleCostDetails.fuelRequired, Number((500 / 16).toFixed(2)));
     assert.equal(car.farePerPersonINR, Math.round(car.vehicleCostDetails.fuelCostINR / 2));
   }
-  assert.match(plan.notes.join(' '), /RAILCORE_API_KEY|GOOGLE_MAPS_API_KEY/i);
+  assert.match(plan.notes.join(' '), /No suitable train options found|Unable to find nearby railway stations/i);
+  assert.doesNotMatch(plan.notes.join(' '), /RAILCORE_API_KEY|GOOGLE_MAPS_API_KEY|Loko API|OSRM/i);
   assert.equal(hosts.includes('routes.googleapis.com'), false);
   assert.equal(hosts.includes('ir.railcore.tech'), false);
   assert.equal(hosts.includes('api.duffel.com'), false);
@@ -495,7 +496,8 @@ test('provider HTTP failures are non-fatal and OSRM keeps road routes available'
   assert.equal(plan.status, 'ready');
   assert.ok(plan.outboundOptions.some((o) => o.mode === 'car'));
   assert.ok(plan.returnOptions.some((o) => o.mode === 'car'));
-  assert.match(plan.notes.join(' '), /Google Routes drive lookup failed/i);
+  assert.match(plan.notes.join(' '), /No suitable train options found|No suitable bus options found/i);
+  assert.doesNotMatch(plan.notes.join(' '), /Google Routes drive lookup failed|API key|502|500|RAILCORE|GTFS/i);
 });
 
 test('Reclaim City GTFS bus routes distinguish estimated RTC slab fares from unavailable unknown-operator fares', async (t) => {
@@ -574,7 +576,7 @@ test('Reclaim City GTFS bus routes distinguish estimated RTC slab fares from una
   assert.equal(estBus.fareType, 'estimated');
   assert.ok(estBus.farePerPersonINR >= 15);
   assert.match(estBus.fareSource, /TGSRTC|tariff/i);
-  assert.match(estBus.dataFreshness, /Static GTFS Timetable/i);
+  assert.match(estBus.dataFreshness, /Scheduled bus timetable/i);
   assert.equal(estBus.departureAt, '09:00');
   assert.equal(estBus.arrivalAt, '09:42');
 

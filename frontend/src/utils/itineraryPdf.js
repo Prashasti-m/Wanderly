@@ -59,17 +59,17 @@ function formatTravelMinutes(minutes) {
 }
 
 function formatActivityCost(activity = {}) {
-  const cost = Number(activity.cost) || 0;
-  if (activity.priceStatus === 'verified' && cost === 0) {
-    return activity.priceNote ? `Free entry (${sanitizePdfText(activity.priceNote)})` : 'Free entry';
-  }
-  if (activity.priceStatus === 'unavailable' && cost === 0) {
+  const cost = Number(activity.cost);
+  if (activity.priceStatus === 'unavailable') {
     return activity.priceNote
       ? `Price unavailable (${sanitizePdfText(activity.priceNote)})`
       : 'Price unavailable';
   }
-  if (cost === 0 && !activity.priceStatus) {
-    return 'Free / Price unavailable';
+  if (activity.priceStatus === 'verified' && cost === 0) {
+    return activity.priceNote ? `Free entry (${sanitizePdfText(activity.priceNote)})` : 'Free entry';
+  }
+  if (!Number.isFinite(cost) || cost <= 0) {
+    return 'Price unavailable';
   }
   return `Est. ${formatPdfCurrency(cost)} / person`;
 }
@@ -383,10 +383,15 @@ export async function createItineraryPdfDocument({
   y += summaryCardHeight + 4.5;
 
   // --- Budget Summary Strip (when present) ---
-  const hasBudgetSummary = Number(meta?.perPersonBudget) > 0 || Number(meta?.totalBudget) > 0;
   const breakdown = meta?.budgetBreakdown || null;
+  const pdfSummaryTotal = breakdown
+    ? (Number(breakdown.food) || 0) +
+      (Number(breakdown.transport) || 0) +
+      (Number(breakdown.activities) || 0) +
+      (Number(breakdown.miscellaneous) || 0)
+    : Number(meta?.totalBudget) || 0;
+  const hasBudgetSummary = Number(meta?.perPersonBudget) > 0 || pdfSummaryTotal > 0;
   const hasBreakdown = breakdown && (
-    Number(breakdown.accommodation) > 0 ||
     Number(breakdown.food) > 0 ||
     Number(breakdown.transport) > 0 ||
     Number(breakdown.activities) > 0 ||
@@ -404,8 +409,8 @@ export async function createItineraryPdfDocument({
     let by = y + 6;
     if (hasBudgetSummary) {
       const stats = [
-        ['EST. TOTAL / PERSON', formatPdfCurrency(meta.totalBudget || 0), COLORS.teal],
-        [`TOTAL GROUP (${resolvedGroupSize})`, formatPdfCurrency((meta.totalBudget || 0) * resolvedGroupSize), COLORS.navy],
+        ['EST. TOTAL / PERSON', formatPdfCurrency(pdfSummaryTotal), COLORS.teal],
+        [`TOTAL GROUP (${resolvedGroupSize})`, formatPdfCurrency(pdfSummaryTotal * resolvedGroupSize), COLORS.navy],
         ['PER-PERSON CAP', meta.perPersonBudget > 0 ? formatPdfCurrency(meta.perPersonBudget) : 'Not set', COLORS.navy],
       ];
       const sw = (CONTENT_WIDTH - 10) / 3;
@@ -431,13 +436,12 @@ export async function createItineraryPdfDocument({
         by += 2.5;
       }
       const categories = [
-        ['Accommodation', breakdown.accommodation],
         ['Food', breakdown.food],
         ['Transport', breakdown.transport],
         ['Activities', breakdown.activities],
         ['Other', breakdown.miscellaneous],
       ];
-      const cw = (CONTENT_WIDTH - 10) / 5;
+      const cw = (CONTENT_WIDTH - 10) / 4;
       categories.forEach(([label, amount], idx) => {
         const cx = MARGIN_X + 5 + idx * cw;
         doc.setFont('helvetica', 'bold');
@@ -512,7 +516,11 @@ export async function createItineraryPdfDocument({
     if (Number(activity.travelTimeMinutes) > 0) {
       const travelTime = formatTravelMinutes(activity.travelTimeMinutes);
       const dist = Number(activity.travelDistanceKm) > 0 ? ` (${activity.travelDistanceKm} km)` : '';
-      const from = activity.travelFrom ? ` from ${sanitizePdfText(activity.travelFrom)}` : ' from previous stop';
+      const hasRealPrev =
+        activity.travelFrom &&
+        activity.travelFrom.trim() &&
+        activity.travelFrom.trim().toLowerCase() !== 'destination center';
+      const from = hasRealPrev ? ` from ${sanitizePdfText(activity.travelFrom)}` : '';
       metaParts.push(`Travel: ${travelTime}${dist}${from}`);
     }
     metaParts.push(`Cost: ${costText}`);
@@ -695,7 +703,6 @@ export async function createItineraryPdfDocument({
     // Day-level budget breakdown (compact single strip)
     const dayBreakdown = day?.budgetBreakdown;
     const hasDayBreakdown = dayBreakdown && (
-      Number(dayBreakdown.accommodation) > 0 ||
       Number(dayBreakdown.food) > 0 ||
       Number(dayBreakdown.transport) > 0 ||
       Number(dayBreakdown.activities) > 0 ||
@@ -703,7 +710,6 @@ export async function createItineraryPdfDocument({
     );
     if (hasDayBreakdown) {
       const stripParts = [
-        ['Stay', dayBreakdown.accommodation],
         ['Food', dayBreakdown.food],
         ['Transport', dayBreakdown.transport],
         ['Activities', dayBreakdown.activities],

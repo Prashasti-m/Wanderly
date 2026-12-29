@@ -304,7 +304,8 @@ async function queryRailCoreCombinations(combinations, date) {
       }
     } catch (error) {
       if (error.statusCode === 429) {
-        errors.push('RailCore rate limit reached during multi-station compare.');
+        console.warn('[TrainProvider] RailCore batch compare rate-limited (429)');
+        errors.push('Live schedules are temporarily unavailable. Please try again later.');
         return { routeBuckets, errors };
       }
       // 404/405/not implemented -> fall through to /routes/trains per pair cleanly
@@ -341,11 +342,12 @@ async function queryRailCoreCombinations(combinations, date) {
       }
     } catch (error) {
       if (error.statusCode === 429) {
-        errors.push('RailCore API rate limit reached; showing stations checked so far.');
+        console.warn('[TrainProvider] RailCore route lookup rate-limited (429)');
+        errors.push('Live schedules are temporarily unavailable. Please try again later.');
         break;
       }
       if (error.statusCode !== 404) {
-        errors.push(`RailCore (${combo.key}): ${error.message}`);
+        console.warn(`[TrainProvider] RailCore (${combo.key}) error: ${String(error.message || 'failed').slice(0, 140)}`);
       }
     }
   }
@@ -403,7 +405,7 @@ async function searchRailCoreMultiStation({
     return {
       options: [],
       searchedCombinations: [],
-      reason: 'Could not match railway station codes for this origin/destination pair.',
+      reason: 'Unable to find nearby railway stations for this journey.',
     };
   }
 
@@ -414,9 +416,7 @@ async function searchRailCoreMultiStation({
     return {
       options: [],
       searchedCombinations,
-      reason:
-        errors[0] ||
-        `No scheduled trains found across ${searchedCombinations.slice(0, 4).join(', ')} on ${date}.`,
+      reason: errors[0] || 'No suitable train options found for this journey.',
     };
   }
 
@@ -557,7 +557,7 @@ async function searchRailCoreMultiStation({
           fareCurrency: 'INR',
           farePerPersonINR: accessTransfer.perPersonCostINR,
           fareStatus: 'estimated',
-          fareSource: `Estimated road transfer: ₹${accessTransfer.totalVehicleCostINR.toLocaleString('en-IN')} vehicle (${accessRoad.distanceKm} km via OSRM) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
+          fareSource: `Estimated road transfer: ₹${accessTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${accessRoad.distanceKm} km) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
           source: 'OSRM + OpenStreetMap',
           sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
           departureAt: '',
@@ -581,8 +581,8 @@ async function searchRailCoreMultiStation({
         fareStatus: ticketFare !== null ? 'provider' : 'unavailable',
         fareSource:
           ticketFare !== null
-            ? `RailCore actual fare (${selectedClassCode || 'Standard'} class)`
-            : 'Schedule returned by RailCore API; fare unavailable.',
+            ? `Train ticket (${selectedClassCode || 'Standard'} class)`
+            : 'Ticket fare unavailable.',
         source: 'RailCore Indian Railways API',
         sourceUrl: 'https://railcore.tech/developers/irctc-api',
         departureAt: depTime,
@@ -601,7 +601,7 @@ async function searchRailCoreMultiStation({
           fareCurrency: 'INR',
           farePerPersonINR: egressTransfer.perPersonCostINR,
           fareStatus: 'estimated',
-          fareSource: `Estimated road transfer: ₹${egressTransfer.totalVehicleCostINR.toLocaleString('en-IN')} vehicle (${egressRoad.distanceKm} km via OSRM) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
+          fareSource: `Estimated road transfer: ₹${egressTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${egressRoad.distanceKm} km) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
           source: 'OSRM + OpenStreetMap',
           sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
           departureAt: '',
@@ -671,13 +671,13 @@ async function searchRailCoreMultiStation({
         fareSource:
           ticketFare !== null
             ? hasTransfers
-              ? `Actual RailCore ticket ₹${ticketFare.toLocaleString('en-IN')} (${selectedClassCode})${classSummaryStr} + Est. road transfer ₹${transferCostPerPersonINR.toLocaleString('en-IN')}/person (${transferDistanceKm} km via OSRM, ₹${transferVehicleCostINR.toLocaleString('en-IN')} vehicle ÷ ${travelerCount}).`
-              : `RailCore API (${selectedClassCode || 'Standard'} class${classSummaryStr}).`
-            : 'Schedule returned by RailCore API; fare unavailable.',
+              ? `Train ticket ₹${ticketFare.toLocaleString('en-IN')} (${selectedClassCode})${classSummaryStr} + Est. road transfer ₹${transferCostPerPersonINR.toLocaleString('en-IN')}/person (${transferDistanceKm} km, ₹${transferVehicleCostINR.toLocaleString('en-IN')} vehicle ÷ ${travelerCount}).`
+              : `Train ticket (${selectedClassCode || 'Standard'} class${classSummaryStr}).`
+            : 'Ticket fare unavailable.',
         fareIncludesTransfers: Boolean(ticketFare !== null && !hasTransfers),
         budgetImpactIncluded: farePerPersonINR !== null,
         source: 'RailCore Indian Railways API',
-        dataFreshness: 'Live schedule · RailCore API',
+        dataFreshness: 'Live train schedule',
         lastUpdatedAt: fetchedAtIso,
         sourceUrl: 'https://railcore.tech/developers/irctc-api',
         bookingUrl: 'https://www.irctc.co.in/nget/train-search',
@@ -784,11 +784,11 @@ async function searchLocalRailpullDataset({
           flightFarePerPersonINR: null,
           fareType: 'unavailable',
           fareStatus: 'unavailable',
-          fareSource: 'Static Railpull GTFS/NTES timetable does not include live ticket fares.',
+          fareSource: 'Ticket fare unavailable.',
           fareIncludesTransfers: false,
           budgetImpactIncluded: false,
-          source: 'Railpull static timetable',
-          dataFreshness: 'Static GTFS/NTES dataset',
+          source: 'Railpull timetable',
+          dataFreshness: 'Scheduled train timetable',
           lastUpdatedAt: new Date().toISOString(),
           sourceUrl: 'https://github.com/shwetankg07/railpull',
           bookingUrl: 'https://www.irctc.co.in/nget/train-search',
@@ -804,7 +804,7 @@ async function searchLocalRailpullDataset({
               fareCurrency: '',
               farePerPersonINR: null,
               fareStatus: 'unavailable',
-              fareSource: 'Fares unavailable in static dataset.',
+              fareSource: 'Ticket fare unavailable.',
               source: 'Railpull static timetable',
               sourceUrl: 'https://github.com/shwetankg07/railpull',
               departureAt: depTime,
@@ -871,20 +871,10 @@ async function searchTrainOptions({
     options = railpullRes.options;
     searchedCombinations = buildStationCombinations(originStations, destinationStations, 6).map((c) => c.key);
     if (!options.length) {
-      const originList = originStations
-        .slice(0, 3)
-        .map((s) => `${s.name}${s.code ? ` (${s.code})` : ''}`)
-        .join(', ');
-      const destList = destinationStations
-        .slice(0, 3)
-        .map((s) => `${s.name}${s.code ? ` (${s.code})` : ''}`)
-        .join(', ');
-      const stationHint =
-        nearestOrigin && nearestDest
-          ? ` Multi-station hubs matched: [${originList}] → [${destList}].`
-          : '';
       reasons.push(
-        `Live Indian Railways schedule provider (RAILCORE_API_KEY) is not configured.${stationHint} Loko API is excluded because its terms prohibit automated server-side queries.`
+        !nearestOrigin || !nearestDest
+          ? 'Unable to find nearby railway stations for this journey.'
+          : 'No suitable train options found for this journey.'
       );
     }
   }
