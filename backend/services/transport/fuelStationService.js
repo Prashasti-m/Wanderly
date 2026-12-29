@@ -1,4 +1,4 @@
-const { geocodeLocation } = require('../itineraryResearchService');
+const { geocodeLocation } = require('../googlePlacesService');
 
 const ROUTES_API_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const PLACES_SEARCH_TEXT_URL = 'https://places.googleapis.com/v1/places:searchText';
