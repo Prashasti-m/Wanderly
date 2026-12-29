@@ -292,12 +292,12 @@ function searchLocalGtfsDirectory({ originPoint, endpointPoint, originLabel, des
         fareType: fareINR !== null ? 'actual' : 'unavailable',
         fareStatus: fareINR !== null ? 'provider' : 'unavailable',
         fareSource: gtfsFare
-          ? `Actual GTFS fare from ${gtfsFare.source} (${defaultAgency}).`
-          : 'Static GTFS feed does not contain fare_attributes.txt / fare_rules.txt pricing.',
+          ? `Published bus fare (${defaultAgency}).`
+          : 'Ticket fare unavailable.',
         fareIncludesTransfers: fareINR !== null,
         budgetImpactIncluded: fareINR !== null,
-        source: `${defaultAgency} (Static GTFS)`,
-        dataFreshness: 'Static GTFS schedule',
+        source: defaultAgency,
+        dataFreshness: 'Scheduled bus service',
         lastUpdatedAt: new Date().toISOString(),
         sourceUrl: 'https://www.tgsrtc.telangana.gov.in/open-data',
         bookingUrl: '',
@@ -441,8 +441,8 @@ function mapReclaimOption({
   const busLegs = rawLegs.filter((leg) => leg.bus);
   const routeNames = [...new Set(busLegs.map((leg) => leg.bus).filter(Boolean))];
   const freshnessLabel = system?.live_buses || system?.live_arrivals
-    ? 'Live GTFS-Realtime + Timetable · Reclaim City'
-    : 'Static GTFS Timetable · Reclaim City';
+    ? 'Live bus schedule'
+    : 'Scheduled bus timetable';
 
   const mappedLegs = [];
   const firstMileTransfer = firstMileRoad ? estimateRoadTransferCost(firstMileRoad.distanceKm, travelerCount) : null;
@@ -460,7 +460,7 @@ function mapReclaimOption({
       fareCurrency: 'INR',
       farePerPersonINR: firstMileTransfer.perPersonCostINR,
       fareStatus: 'estimated',
-      fareSource: `Estimated transfer: ₹${firstMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${firstMileRoad.distanceKm} km OSRM) ÷ ${travelerCount}.`,
+      fareSource: `Estimated transfer: ₹${firstMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${firstMileRoad.distanceKm} km) ÷ ${travelerCount}.`,
       source: 'OSRM + OpenStreetMap',
       sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
       departureAt: '',
@@ -519,7 +519,7 @@ function mapReclaimOption({
       fareStatus: 'unavailable',
       fareSource: Number.isFinite(Number(leg.stops))
         ? `${leg.stops} intermediate stop${Number(leg.stops) === 1 ? '' : 's'}${leg.every_min ? ` · every ${leg.every_min} min` : ''}`
-        : 'Timetable route via Reclaim City GTFS',
+        : 'Scheduled bus route',
       source: system?.name || 'Reclaim City Transit API',
       sourceUrl: leg.map || system?.map || 'https://api.reclaim.city/docs/',
       departureAt: String(leg.board_at || ''),
@@ -539,7 +539,7 @@ function mapReclaimOption({
       fareCurrency: 'INR',
       farePerPersonINR: lastMileTransfer.perPersonCostINR,
       fareStatus: 'estimated',
-      fareSource: `Estimated transfer: ₹${lastMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${lastMileRoad.distanceKm} km OSRM) ÷ ${travelerCount}.`,
+      fareSource: `Estimated transfer: ₹${lastMileTransfer.totalVehicleCostINR.toLocaleString('en-IN')} (${lastMileRoad.distanceKm} km) ÷ ${travelerCount}.`,
       source: 'OSRM + OpenStreetMap',
       sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
       departureAt: '',
@@ -613,10 +613,10 @@ function mapReclaimOption({
     fareSource: tariff
       ? `${tariff.explanation}${
           transferCostPerPersonINR > 0
-            ? ` Plus est. last-mile road transfer ₹${transferCostPerPersonINR}/person (${transferDistanceKm} km OSRM).`
+            ? ` Plus est. last-mile road transfer ₹${transferCostPerPersonINR}/person (${transferDistanceKm} km).`
             : ''
         }`
-      : `${planMeta?.source || system?.name || 'GTFS timetable'} provides verified schedules and stops; ticket fares are not included in this GTFS feed.`,
+      : 'Schedule available; ticket fare unavailable.',
     fareIncludesTransfers: Boolean(tariff && transferCostPerPersonINR > 0),
     budgetImpactIncluded: Boolean(tariff),
     source: 'Reclaim City / India GTFS',
@@ -775,10 +775,7 @@ async function searchBusOptions({
   }
 
   if (!options.length) {
-    const testedNames = candidateSystems.slice(0, 3).map((s) => s.name).join(', ');
-    reasons.push(
-      `No direct or connecting scheduled bus route matched ${originCtx.city || originLabel} → ${destCtx.city || destinationLabel} in available India GTFS networks (${testedNames || 'none'}).`
-    );
+    reasons.push('No suitable bus options found for this route.');
   }
 
   return {

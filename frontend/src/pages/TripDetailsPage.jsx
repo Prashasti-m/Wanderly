@@ -22,7 +22,7 @@ import {
   Lock,
   Share2,
 } from 'lucide-react';
-import AppLayout from '../layouts/AppLayout';
+import DashboardLayout from '../layouts/DashboardLayout';
 import SmartImage from '../components/SmartImage';
 import { MemberAvatarGroup } from '../components/MemberAvatar';
 import EmptyState from '../components/EmptyState';
@@ -66,6 +66,7 @@ export default function TripDetailsPage() {
     fetchTripById,
     tripsLoading,
     tripsInitialized,
+    invitations = [],
     deleteTrip,
     archiveTrip,
     duplicateTrip,
@@ -150,27 +151,33 @@ export default function TripDetailsPage() {
 
   if (!trip && (!tripsInitialized || tripsLoading || fetchingTrip || invitationsLoading)) {
     return (
-      <AppLayout title="Loading Trip...">
+      <DashboardLayout
+        invitationCount={invitations.length}
+        onShowInvitations={() => navigate('/trips?tab=invitations')}
+      >
         <div className="flex items-center justify-center rounded-3xl border border-slate-100 bg-white py-20 shadow-soft">
           <div className="flex flex-col items-center gap-3">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
             <p className="text-sm font-medium text-slate-500">Loading trip workspace...</p>
           </div>
         </div>
-      </AppLayout>
+      </DashboardLayout>
     );
   }
 
   if (!trip) {
     return (
-      <AppLayout title="Trip Not Found">
+      <DashboardLayout
+        invitationCount={invitations.length}
+        onShowInvitations={() => navigate('/trips?tab=invitations')}
+      >
         <EmptyState
           title="We couldn't find that trip"
           description={fetchError || 'It may have been removed or the link might be outdated.'}
-          actionLabel="Back to Dashboard"
-          onAction={() => navigate('/dashboard')}
+          actionLabel="Back to Trips"
+          onAction={() => navigate('/trips')}
         />
-      </AppLayout>
+      </DashboardLayout>
     );
   }
 
@@ -259,18 +266,9 @@ export default function TripDetailsPage() {
 
   if (isCompleted) {
     return (
-      <AppLayout
-        title={trip.name}
-        subtitle={`Completed trip · ${trip.destination}`}
-        headerActions={
-          <Link
-            to="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Dashboard
-          </Link>
-        }
+      <DashboardLayout
+        invitationCount={invitations.length}
+        onShowInvitations={() => navigate('/trips?tab=invitations')}
       >
         <CompletedTripSummaryView
           trip={trip}
@@ -302,7 +300,7 @@ export default function TripDetailsPage() {
             </Button>
           </div>
         </Modal>
-      </AppLayout>
+      </DashboardLayout>
     );
   }
 
@@ -323,30 +321,40 @@ export default function TripDetailsPage() {
   const tripDurationDays = getTripDurationDays(trip.startDate, trip.endDate);
 
   return (
-    <AppLayout
-      title={trip.name}
-      subtitle={`${trip.destination} · ${tripDurationDays} day${tripDurationDays === 1 ? '' : 's'}`}
-      headerActions={
-        <div className="flex items-center gap-2">
-          <Link
-            to="/dashboard"
-            className="inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3.5 text-xs font-semibold text-[#1F2937] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Dashboard</span>
-          </Link>
+    <DashboardLayout
+      invitationCount={invitations.length}
+      onShowInvitations={() => navigate('/trips?tab=invitations')}
+    >
+      <div className="space-y-5 sm:space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              to="/trips"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#DCE7F2] bg-white px-3.5 text-xs font-semibold text-[#172B4D] transition-colors hover:border-[#0866E9]/40 hover:text-[#0866E9]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Trips</span>
+            </Link>
+            {activeTab === 'itinerary' && (
+              <div className="min-w-0">
+                <h1 className="truncate font-display text-base font-extrabold text-[#102A50] sm:text-lg">
+                  {trip.name}
+                </h1>
+                <p className="truncate text-[11px] font-medium text-[#64748B]">
+                  {trip.destination} · {tripDurationDays} day{tripDurationDays === 1 ? '' : 's'}
+                </p>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={handleShareTrip}
-            className="inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3.5 text-xs font-semibold text-[#1F2937] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#DCE7F2] bg-white px-3.5 text-xs font-semibold text-[#172B4D] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
           >
             <Share2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Share</span>
+            <span>Share</span>
           </button>
         </div>
-      }
-    >
-      <div className="space-y-6">
         {/* Trip Banner */}
         {activeTab !== 'itinerary' && (
         <div className="relative overflow-hidden rounded-3xl bg-[#172B45] text-white shadow-card">
@@ -468,7 +476,7 @@ export default function TripDetailsPage() {
         )}
 
         {/* Tab Navigation */}
-        <div className="sticky top-[70px] z-20 -mx-4 bg-[#F6F8FA]/95 px-4 py-1.5 backdrop-blur-sm sm:mx-0 sm:px-0">
+        <div className="sticky top-[73px] z-20 -mx-4 bg-[#F2F6FC]/95 px-4 py-1.5 backdrop-blur-sm sm:mx-0 sm:px-0">
           <div className="mx-auto flex w-full max-w-fit items-center justify-start gap-1 overflow-x-auto rounded-full border border-[#E5E7EB] bg-white px-2 py-1.5 shadow-sm no-scrollbar">
             {TABS.map((tab) => {
               const Icon = tab.icon;
@@ -704,6 +712,6 @@ export default function TripDetailsPage() {
           </Button>
         </div>
       </Modal>
-    </AppLayout>
+    </DashboardLayout>
   );
 }

@@ -104,7 +104,6 @@ const mealBreakSchema = new mongoose.Schema(
 
 const itineraryBudgetSchema = new mongoose.Schema(
   {
-    accommodation: { type: Number, default: 0, min: 0 },
     food: { type: Number, default: 0, min: 0 },
     transport: { type: Number, default: 0, min: 0 },
     activities: { type: Number, default: 0, min: 0 },

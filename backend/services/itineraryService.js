@@ -49,7 +49,7 @@ class BudgetExceededError extends ItineraryError {
       recommendedBudgetINR: Math.max(perPersonBudget, recommendation),
       durationDays,
       breakdownPerPersonINR: breakdown,
-      explanation: `The most affordable itinerary generated still estimates ₹${estimate.toLocaleString('en-IN')} per person across ${durationDays} days. This includes accommodation, food, transport, activities, and miscellaneous costs. Estimates are indicative and may change with live prices.`,
+      explanation: `The most affordable itinerary generated still estimates ₹${estimate.toLocaleString('en-IN')} per person across ${durationDays} days. This includes food, transport, activities, and miscellaneous costs. Estimates are indicative and may change with live prices.`,
     };
   }
 }
@@ -205,13 +205,12 @@ function responseSchema() {
               },
             },
             foodCostPerPersonINR: int,
-            accommodationCostPerPersonINR: int,
             transportCostPerPersonINR: int,
             miscellaneousCostPerPersonINR: int,
           },
           required: [
             'dayNumber', 'date', 'title', 'activities', 'foodRecommendations', 'foodCostPerPersonINR',
-            'accommodationCostPerPersonINR', 'transportCostPerPersonINR', 'miscellaneousCostPerPersonINR',
+            'transportCostPerPersonINR', 'miscellaneousCostPerPersonINR',
           ],
         },
       },
@@ -415,8 +414,8 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
     `Attractions and food venues MUST be selected only by exact id from the supplied ${isStateWide ? 'verified curated Indian tourism' : 'OpenStreetMap'} candidate list. Never invent, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.`,
     selectionInstruction,
     'The per-person budget is a hard maximum for the complete trip, not a per-day budget. Estimate the full trip total across every date and keep its sum at or below perPersonBudgetINR. Daily allocations are planning targets that sum to the whole-trip budget; costs may be higher on some days and lower on others as long as the complete trip total stays within the cap.',
-    'Include per-person estimates in Indian Rupees for accommodation, food, local in-destination transport only, activity fees, and miscellaneous expenses. Do not include travel from the starting location to the destination, airport/station transfers for that main journey, or the return journey; those costs are planned separately by Wanderly transportation options. Divide shared group expenses by accepted group size. These are estimates, not live prices. Prefer free attractions (feeTag="no"), affordable local food, and public transport when needed to fit the whole-trip cap.',
-    'For group plans balance all supplied members\' interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description and weather summary when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
+    'Include per-person estimates in Indian Rupees for food, local in-destination transport only, activity fees, and miscellaneous expenses. Do not include accommodation costs, travel from the starting location to the destination, airport/station transfers for that main journey, or the return journey; those costs are handled separately. Divide shared group expenses by accepted group size. These are estimates, not live prices. Prefer free attractions (feeTag="no"), affordable local food, and public transport when needed to fit the whole-trip cap.',
+    'For group plans balance all supplied members\' interests, travel vibes, foodPreferences, and activityPreferences, as well as the trip description and weather summary when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
     'Return exactly one day for every date, in order, from the trip start through end date. Use short, useful activity descriptions and meal guidance. No markdown.',
     JSON.stringify({
       trip: {
@@ -802,7 +801,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
   }
   const attractionById = new Map(research.attractions.map((place) => [place.id, place]));
   const foodById = new Map(research.food.map((place) => [place.id, place]));
-  const budgetBreakdown = { accommodation: 0, food: 0, transport: 0, activities: 0, miscellaneous: 0, total: 0 };
+  const budgetBreakdown = { food: 0, transport: 0, activities: 0, miscellaneous: 0, total: 0 };
   const days = [];
   const allSelectedAttractions = [];
   const tripUsedPlaceIds = new Set();
@@ -950,7 +949,6 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     });
 
     const categoryCosts = {
-      accommodation: ensureNonNegativeWhole(plannedDay.accommodationCostPerPersonINR, 'accommodation'),
       food: ensureNonNegativeWhole(plannedDay.foodCostPerPersonINR, 'food'),
       transport: ensureNonNegativeWhole(plannedDay.transportCostPerPersonINR, 'transport'),
       activities: dayActivitiesCost,
@@ -1082,7 +1080,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       next.activity.travelDistanceKm = leg.distanceKm;
       next.activity.travelEstimateSource = leg.source;
       next.activity.travelFrom = ordered.length === 0
-        ? (isStateWideTrip ? (next.place.city || trip.destination) : 'Destination center')
+        ? (isStateWideTrip ? (next.place.city || '') : '')
         : ordered[ordered.length - 1].title;
       next.activity.slot = DAY_SLOTS[ordered.length] || 'Evening';
       next.activity.startTime = formatMinutes12h(startMinutes);
@@ -1368,8 +1366,8 @@ async function generateAndSaveItinerary(trip, {
     transportCostBasis: 'local_only',
     priceBasis: 'Estimated only; prices are not live.',
     sourceAttribution: research.scope === 'state_wide'
-      ? `Curated famous destinations from Incredible India & ${research.regionName} Tourism (${research.tourismSource || 'official tourism'}).${(research.attractions || []).some((p) => p.enrichmentProvider === 'google_places') ? ' Place verification & Place IDs powered by Google Maps.' : (research.attractions || []).some((p) => p.enrichmentProvider === 'geoapify') ? ' Geocoding enriched via Geoapify.' : ''} Routes via OSRM. Images via Wikimedia Commons / Wikipedia.`
-      : 'Place names, locations, and coordinates from OpenStreetMap contributors. Attraction images via Wikimedia Commons / Wikipedia.',
+      ? `Curated famous destinations from Incredible India & ${research.regionName} Tourism (${research.tourismSource || 'official tourism'}). Images via Wikimedia Commons / Wikipedia.`
+      : 'OpenStreetMap contributors. Attraction images via Wikimedia Commons / Wikipedia.',
     limitedAttractionsNotice: normalized.limitedAttractionsNotice || '',
     weatherNote: latestTrip.weatherSummary || '',
     version,

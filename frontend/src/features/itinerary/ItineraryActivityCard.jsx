@@ -35,15 +35,15 @@ function formatTravelMinutes(minutes) {
 }
 
 function formatEntryCost(activity) {
-  const cost = Number(activity.cost) || 0;
+  const cost = Number(activity.cost);
+  if (activity.priceStatus === 'unavailable') {
+    return 'Price unavailable';
+  }
   if (activity.priceStatus === 'verified' && cost === 0) {
     return 'Free entry';
   }
-  if (activity.priceStatus === 'unavailable' && cost === 0) {
+  if (!Number.isFinite(cost) || cost <= 0) {
     return 'Price unavailable';
-  }
-  if (cost === 0 && !activity.priceStatus) {
-    return 'Free / Unverified';
   }
   return `Est. ${formatCurrency(cost)} / person`;
 }
@@ -61,11 +61,11 @@ export default function ItineraryActivityCard({
   const timeText = hasScheduleWindow
     ? `${activity.startTime} – ${activity.endTime}`
     : activity.startTime || '';
-  const hasValidCoords =
-    Array.isArray(activity.coords) &&
-    activity.coords.length === 2 &&
-    Number.isFinite(Number(activity.coords[0])) &&
-    Number.isFinite(Number(activity.coords[1]));
+  const hasRealPrevStop = Boolean(
+    activity.travelFrom &&
+    activity.travelFrom.trim() &&
+    activity.travelFrom.trim().toLowerCase() !== 'destination center'
+  );
   const hasRating = Number.isFinite(Number(activity.rating)) && Number(activity.rating) > 0;
 
   return (
@@ -208,24 +208,21 @@ export default function ItineraryActivityCard({
             <p className="flex items-start gap-1.5">
               <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-[#147D78]" />
               <span>
-                From <strong className="text-[#1F2937]">{activity.travelFrom || 'previous stop'}</strong>:{' '}
+                {hasRealPrevStop ? (
+                  <>
+                    From <strong className="text-[#1F2937]">{activity.travelFrom}</strong>:{' '}
+                  </>
+                ) : (
+                  <>Travel time: </>
+                )}
                 {formatTravelMinutes(activity.travelTimeMinutes)}
-                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''} ·{' '}
-                {activity.travelEstimateSource === 'geographic'
-                  ? 'geographic estimate (no live traffic)'
-                  : 'OSRM road routing estimate (no live traffic)'}
+                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''}
               </span>
             </p>
           )}
           {activity.priceNote && (
             <p>
               <strong className="text-[#1F2937]">Price note:</strong> {activity.priceNote}
-            </p>
-          )}
-          {hasValidCoords && (
-            <p>
-              <strong className="text-[#1F2937]">Coordinates:</strong> {Number(activity.coords[0]).toFixed(5)},{' '}
-              {Number(activity.coords[1]).toFixed(5)}
             </p>
           )}
           {activity.imageAttribution && (

@@ -726,11 +726,13 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
       assert.equal(trip.expenses[0].title, 'Bus Advance');
       assert.equal(trip.packingList[0].name, 'Rain jacket');
 
-      // Budget totals recalculated (+150 INR from 100 -> 250)
+      // Budget totals recalculated without accommodation (+150 INR from 100 -> 250)
       assert.equal(trip.itinerary[0].budgetBreakdown.activities, 400);
-      assert.equal(trip.itinerary[0].budgetBreakdown.total, 1550);
+      assert.equal(trip.itinerary[0].budgetBreakdown.accommodation, undefined);
+      assert.equal(trip.itinerary[0].budgetBreakdown.total, 1050);
       assert.equal(trip.itineraryMeta.budgetBreakdown.activities, 550);
-      assert.equal(trip.itineraryMeta.totalBudget, 2750);
+      assert.equal(trip.itineraryMeta.budgetBreakdown.accommodation, undefined);
+      assert.equal(trip.itineraryMeta.totalBudget, 1750);
 
       // Approvals cleared & creator notified for review
       assert.deepEqual(trip.itineraryMeta.approvedBy, []);
@@ -741,7 +743,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
     await t.test('6. enforces per-person budget cap and rejects finalized or invalid Gemini error responses', async () => {
       const creatorId = new mongoose.Types.ObjectId();
       const trip = makeTripWithItinerary({ creatorId });
-      trip.itineraryMeta.perPersonBudget = 2700;
+      trip.itineraryMeta.perPersonBudget = 1900;
 
       setupMockServices({
         geminiResponse: jsonResponse({

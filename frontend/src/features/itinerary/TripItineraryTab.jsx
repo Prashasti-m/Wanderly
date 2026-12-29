@@ -1533,8 +1533,30 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
     }
   };
 
-  const dayEstimatedTotal = Number(activeDay?.budgetBreakdown?.total) ||
-    (activeDay?.activities || []).reduce((sum, activity) => sum + (Number(activity.cost) || 0), 0);
+  const activeDayBreakdown = activeDay?.budgetBreakdown || null;
+  const activeDayFood = Number(activeDayBreakdown?.food) || 0;
+  const activeDayTransport = Number(activeDayBreakdown?.transport) || 0;
+  const activeDayActivities = activeDayBreakdown
+    ? Number(activeDayBreakdown.activities) || 0
+    : (activeDay?.activities || []).reduce((sum, activity) => sum + (Number(activity.cost) || 0), 0);
+  const activeDayMisc = Number(activeDayBreakdown?.miscellaneous) || 0;
+  const dayEstimatedTotal = activeDayBreakdown
+    ? activeDayFood + activeDayTransport + activeDayActivities + activeDayMisc
+    : activeDayActivities;
+  const summaryBreakdown = displayedMeta.budgetBreakdown
+    ? {
+        food: Number(displayedMeta.budgetBreakdown.food) || 0,
+        transport: Number(displayedMeta.budgetBreakdown.transport) || 0,
+        activities: Number(displayedMeta.budgetBreakdown.activities) || 0,
+        miscellaneous: Number(displayedMeta.budgetBreakdown.miscellaneous) || 0,
+      }
+    : null;
+  const summaryEstimatedTotal = summaryBreakdown
+    ? summaryBreakdown.food +
+      summaryBreakdown.transport +
+      summaryBreakdown.activities +
+      summaryBreakdown.miscellaneous
+    : Math.max(0, Number(displayedMeta.totalBudget || 0));
   const activeDayStopsCount = (activeDay?.activities || []).length;
   const activeDayDistanceKm = (activeDay?.activities || []).reduce(
     (sum, activity) => sum + (Number(activity.travelDistanceKm) || 0),
@@ -1542,7 +1564,6 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
   );
   const activeDayBannerImage =
     activeDay?.activities?.find((activity) => activity.image)?.image || trip.coverImage;
-  const activeDayBreakdown = activeDay?.budgetBreakdown || null;
   const actualRecordedTotal = (trip.expenses || []).reduce(
     (sum, exp) => sum + (Number(exp.amount) || 0),
     0
@@ -1637,7 +1658,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   Est. Total / Person
                 </p>
                 <p className="mt-0.5 font-display text-base font-extrabold text-[#087E83]">
-                  {formatCurrency(displayedMeta.totalBudget || 0)}
+                  {formatCurrency(summaryEstimatedTotal)}
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
@@ -1645,7 +1666,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   Total Group ({displayedGroupSize})
                 </p>
                 <p className="mt-0.5 font-display text-base font-extrabold text-[#172B4D]">
-                  {formatCurrency((displayedMeta.totalBudget || 0) * displayedGroupSize)}
+                  {formatCurrency(summaryEstimatedTotal * displayedGroupSize)}
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
@@ -1659,15 +1680,14 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
             </div>
           )}
 
-          {/* 5-Category Expense Breakdown */}
-          {displayedMeta.budgetBreakdown && (
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3 sm:grid-cols-5">
+          {/* 4-Category Expense Breakdown */}
+          {summaryBreakdown && (
+            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3 sm:grid-cols-4">
               {[
-                ['Accommodation', displayedMeta.budgetBreakdown.accommodation],
-                ['Food', displayedMeta.budgetBreakdown.food],
-                ['Transport', displayedMeta.budgetBreakdown.transport],
-                ['Activities', displayedMeta.budgetBreakdown.activities],
-                ['Other', displayedMeta.budgetBreakdown.miscellaneous],
+                ['Food', summaryBreakdown.food],
+                ['Transport', summaryBreakdown.transport],
+                ['Activities', summaryBreakdown.activities],
+                ['Other', summaryBreakdown.miscellaneous],
               ].map(([label, amount]) => (
                 <div key={label} className="min-w-0">
                   <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-400">
@@ -1838,9 +1858,12 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
           <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
             {displayedItinerary.map((day) => {
               const isSelected = day.day === activeDay?.day;
-              const dayCost =
-                Number(day.budgetBreakdown?.total) ||
-                (day.activities || []).reduce((s, a) => s + (Number(a.cost) || 0), 0);
+              const dayCost = day.budgetBreakdown
+                ? (Number(day.budgetBreakdown.food) || 0) +
+                  (Number(day.budgetBreakdown.transport) || 0) +
+                  (Number(day.budgetBreakdown.activities) || 0) +
+                  (Number(day.budgetBreakdown.miscellaneous) || 0)
+                : (day.activities || []).reduce((s, a) => s + (Number(a.cost) || 0), 0);
               const shortDate = formatDate(day.date).replace(/,\s*\d{4}$/, '');
               const shortTitle = (day.title || `Day ${day.day}`).replace(/^Day \d+:\s*/, '');
               return (
@@ -2047,16 +2070,10 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   {/* Pill-chip breakdown matching reference */}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {[
-                      ['Accommodation', activeDayBreakdown?.accommodation || 0],
-                      ['Food', activeDayBreakdown?.food || 0],
-                      ['Transport', activeDayBreakdown?.transport || 0],
-                      [
-                        'Activities',
-                        activeDayBreakdown
-                          ? activeDayBreakdown.activities || 0
-                          : (activeDay.activities || []).reduce((sum, a) => sum + (Number(a.cost) || 0), 0),
-                      ],
-                      ['Other', activeDayBreakdown?.miscellaneous || 0],
+                      ['Food', activeDayFood],
+                      ['Transport', activeDayTransport],
+                      ['Activities', activeDayActivities],
+                      ['Other', activeDayMisc],
                     ].map(([label, amount]) => (
                       <span
                         key={label}

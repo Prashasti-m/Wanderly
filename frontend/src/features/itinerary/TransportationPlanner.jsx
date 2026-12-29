@@ -236,11 +236,11 @@ function optionPrice(option, distanceKm) {
   }
 
   const durationText = formatDurationLong(option.durationMinutes);
-  let unavailableHint = "Ticket fare data isn't provided by this feed; please verify before booking.";
+  let unavailableHint = 'Ticket fare is currently unavailable. Please verify before booking.';
   if (distanceKm !== null && durationText) {
-    unavailableHint = `Route spans ${distanceKm} km (~${durationText}). Live ticket fare is unavailable from this provider.`;
+    unavailableHint = `Route spans ${distanceKm} km (~${durationText}). Ticket fare is currently unavailable.`;
   } else if (durationText) {
-    unavailableHint = `Estimated travel time is ${durationText}. Live ticket fare is unavailable from this provider.`;
+    unavailableHint = `Estimated travel time is ${durationText}. Ticket fare is currently unavailable.`;
   }
 
   return {
@@ -266,25 +266,57 @@ function optionGroupPrice(option) {
 
 function humanizeLegFare(leg, option) {
   if (hasAmount(leg.farePerPersonINR)) {
-    return `${formatCurrency(leg.farePerPersonINR)}/p · ${leg.fareStatus === 'estimated' ? 'estimated' : 'ticket quote'}`;
+    return `${formatCurrency(leg.farePerPersonINR)}/p · ${leg.fareStatus === 'estimated' ? 'estimated' : 'ticket fare'}`;
   }
   if (option.mode === 'walking' || String(leg.mode).toLowerCase().includes('walking')) {
     return 'Free · walking segment';
   }
-  return leg.fareSource || 'Fare unavailable from provider feed.';
+  const src = String(leg.fareSource || '').trim();
+  if (!src || /osrm|gtfs|railcore|railpull|reclaim|google routes|provider|static dataset/i.test(src)) {
+    return 'Fare unavailable';
+  }
+  return src;
+}
+
+function humanizeSourceLabel(option) {
+  const raw = String(option?.dataFreshness || option?.source || '').trim();
+  if (!raw) return '';
+  if (/railcore/i.test(raw)) return 'Live train schedule';
+  if (/railpull|gtfs\/ntes/i.test(raw)) return 'Scheduled train timetable';
+  if (/reclaim|gtfs/i.test(raw)) {
+    return /live/i.test(raw) ? 'Live bus schedule' : 'Scheduled bus timetable';
+  }
+  if (/osrm|google routes/i.test(raw)) {
+    return /toll/i.test(raw) ? 'Estimated driving route & tolls' : 'Estimated driving route';
+  }
+  return raw;
+}
+
+function humanizeErrorMessage(err) {
+  const msg = String(err?.message || '').trim();
+  if (!msg) return 'Transport options are currently unavailable. Please try again later.';
+  if (/railcore|osrm|gtfs|reclaim|loko|google routes|api key|http \d|timeout|timed out|failed|unavailable|network/i.test(msg)) {
+    return 'Transport options are currently unavailable. Please try again later.';
+  }
+  return msg;
 }
 
 function humanizePlanNote(note) {
   const text = String(note || '').trim();
   if (!text) return '';
-  if (text.includes('GOOGLE_MAPS_API_KEY') && !text.includes('RAILCORE')) {
-    return 'Google Routes toll/transit lookup is unconfigured; OSRM road routes and Reclaim City GTFS schedules remain active.';
+  if (/100 days|currently unavailable for these travel dates/i.test(text)) {
+    return 'Live schedules are currently unavailable for these travel dates.';
   }
-  if (text.includes('100 days')) {
-    return 'Some live transit timetables only return schedules within the next 100 days.';
-  }
-  if (text.includes('up to 9 passengers')) {
+  if (/up to 9 (passengers|travelers)/i.test(text)) {
     return 'Online flight quotes support groups of up to 9 travelers at once.';
+  }
+  // Suppress technical diagnostics, API-key messages, and redundant empty-mode notes shown in empty states
+  if (
+    /GOOGLE_MAPS_API_KEY|RAILCORE_API_KEY|DUFFEL|Loko API|OSRM|GTFS|Google Routes|RailCore|station code|Matched rail hubs|No suitable train options|No suitable bus options|Unable to find nearby railway stations|No direct or connecting|No scheduled trains|Only your selected outbound and return/i.test(
+      text
+    )
+  ) {
+    return '';
   }
   return text;
 }
@@ -361,7 +393,7 @@ function RouteGeometryPreview({ points }) {
   if (!Array.isArray(points) || points.length < 2) return null;
   return (
     <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-      <div ref={containerRef} className="h-32 w-full" aria-label="OSRM road route geometry preview" />
+      <div ref={containerRef} className="h-32 w-full" aria-label="Driving route map preview" />
     </div>
   );
 }
@@ -550,7 +582,7 @@ function JourneyOption({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
           <div className="min-w-0">
             <p className="truncate text-[10px] font-medium text-slate-500">
-              {option.dataFreshness || option.source}
+              {humanizeSourceLabel(option)}
               {option.lastUpdatedAt ? ` · ${formatTimestamp(option.lastUpdatedAt)}` : ''}
             </p>
           </div>
@@ -733,7 +765,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
       if (result.trip) updateTrip(trip.id, result.trip);
       else if (result.transportationPlan) updateTrip(trip.id, { transportationPlan: result.transportationPlan });
     } catch (err) {
-      setError(err.message || 'Unable to load transportation options.');
+      setError(humanizeErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -754,7 +786,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
       if (result.trip) updateTrip(trip.id, result.trip);
       else if (result.transportationPlan) updateTrip(trip.id, { transportationPlan: result.transportationPlan });
     } catch (err) {
-      setError(err.message || 'Unable to save selected transportation option.');
+      setError(humanizeErrorMessage(err));
     } finally {
       setSavingSelection(false);
     }
@@ -788,7 +820,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
       if (result.trip) updateTrip(trip.id, result.trip);
       else if (result.transportationPlan) updateTrip(trip.id, { transportationPlan: result.transportationPlan });
     } catch (err) {
-      setError(err.message || 'Unable to recalculate private vehicle cost.');
+      setError(humanizeErrorMessage(err));
     } finally {
       setSavingVehicle(false);
     }
@@ -884,26 +916,6 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
         </button>
       </div>
 
-      {/* Nearby Railway Hubs Notice */}
-      {(plan?.nearbyStations?.origin?.length > 0 || plan?.nearbyStations?.destination?.length > 0 || plan?.searchedRailCombinations?.length > 0) && (
-        <div className="space-y-1 rounded-2xl border border-slate-200 bg-slate-50/75 px-3 py-2 text-[11px] text-slate-600">
-          {(plan?.nearbyStations?.origin?.length > 0 || plan?.nearbyStations?.destination?.length > 0) && (
-            <div>
-              <span className="font-semibold text-[#172B4D]">Matched rail hubs: </span>
-              {[...(plan.nearbyStations.origin || []).slice(0, 3), ...(plan.nearbyStations.destination || []).slice(0, 3)]
-                .map((st) => `${st.name}${st.code ? ` (${st.code}` : ' ('}${hasAmount(st.distanceKm) ? `${st.code ? ', ' : ''}${st.distanceKm} km` : ''})`)
-                .join(' · ')}
-            </div>
-          )}
-          {plan?.searchedRailCombinations?.length > 0 && (
-            <div>
-              <span className="font-semibold text-[#172B4D]">Corridors checked: </span>
-              {plan.searchedRailCombinations.map((c) => `${c.fromCode}→${c.toCode}`).join(', ')}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Clean Selected-Only Budget Summary */}
       {isReady && budget && (
         <div className="space-y-2 rounded-2xl border border-[#087E83]/20 bg-[#F4FBFB] p-3.5 text-xs">
@@ -968,7 +980,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
         </div>
       )}
 
-      {!loading && friendlyNotes.length > 0 && (
+      {!loading && activeOptions.length > 0 && friendlyNotes.length > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50/75 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-900">
           <div className="flex items-start gap-2">
             <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -1127,7 +1139,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
             </label>
           </div>
           <div className="flex items-center justify-between gap-2 pt-1">
-            <p className="text-[10px] text-slate-500">Uses OSRM road distance ÷ mileage × price + tolls.</p>
+            <p className="text-[10px] text-slate-500">Calculated using driving distance, mileage, fuel price, and tolls.</p>
             <button
               type="submit"
               disabled={savingVehicle}
@@ -1143,18 +1155,20 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
       {loading && !isReady ? (
         <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
           <Loader2 className="h-4 w-4 animate-spin text-[#087E83]" />
-          Searching train, bus GTFS, and OSRM road options...
+          Searching available train, bus, and driving options...
         </div>
       ) : (
         <div className="space-y-2.5">
           {filteredOptions.length === 0 ? (
             <div className="space-y-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
               <p className="font-semibold text-[#172B4D]">
-                {modeFilter === 'train'
-                  ? 'No direct or nearby train schedules returned for this route.'
+                {activeOptions.length === 0
+                  ? 'Transport options are currently unavailable. Please try again later.'
+                  : modeFilter === 'train'
+                  ? 'No suitable train options found for this journey.'
                   : modeFilter === 'bus'
-                  ? 'No verified GTFS bus schedule available between these stops.'
-                  : 'No routes returned for this filter.'}
+                  ? 'No suitable bus options found for this route.'
+                  : 'No transport options found for this filter.'}
               </p>
               <a
                 href={manualLinks.maps}
