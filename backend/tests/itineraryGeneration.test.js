@@ -658,7 +658,7 @@ test('itinerary generation, Google Places/Routes integration, Gemini errors, bud
               places: fx.attractions.map((p) => ({
                 id: p.googlePlaceId, displayName: { text: p.name }, formattedAddress: 'Delhi',
                 addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
-                location: { latitude: 28.66 + (p.lat - 12.3375), longitude: 77.21 + (p.lon - 75.8069) },
+                location: { latitude: 28.66 + (p.lat - fx.destinationPoint.lat), longitude: 77.21 + (p.lon - fx.destinationPoint.lon) },
                 types: [p.category], primaryType: p.category, googleMapsUri: p.googleMapsUri,
               })),
             });

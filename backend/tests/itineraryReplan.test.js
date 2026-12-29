@@ -147,8 +147,8 @@ function makeTripWithItinerary({ creatorId, friendId, itineraryStatus = 'Group P
             travelFrom: 'Destination center',
             aiRecommended: true,
             coords: [12.4582, 75.7168],
-            sourceId: 'node/101',
-            sourceUrl: 'https://www.openstreetmap.org/node/101',
+            sourceId: 'gplace_101',
+            sourceUrl: 'https://maps.google.com/?cid=101',
           },
           {
             id: 'act-day1-afternoon',
@@ -164,8 +164,8 @@ function makeTripWithItinerary({ creatorId, friendId, itineraryStatus = 'Group P
             visitDurationMinutes: 90,
             aiRecommended: true,
             coords: [12.421, 75.738],
-            sourceId: 'way/102',
-            sourceUrl: 'https://www.openstreetmap.org/way/102',
+            sourceId: 'gplace_102',
+            sourceUrl: 'https://maps.google.com/?cid=102',
           },
         ],
         foodRecommendations: [
@@ -173,8 +173,8 @@ function makeTripWithItinerary({ creatorId, friendId, itineraryStatus = 'Group P
             name: 'Coorg Spice Kitchen',
             location: 'Madikeri',
             recommendation: 'Pandi curry & rice',
-            sourceId: 'node/201',
-            sourceUrl: 'https://www.openstreetmap.org/node/201',
+            sourceId: 'gplace_201',
+            sourceUrl: 'https://maps.google.com/?cid=201',
           },
         ],
         mealBreaks: [
@@ -209,8 +209,8 @@ function makeTripWithItinerary({ creatorId, friendId, itineraryStatus = 'Group P
             visitDurationMinutes: 90,
             aiRecommended: true,
             coords: [12.415, 75.736],
-            sourceId: 'node/103',
-            sourceUrl: 'https://www.openstreetmap.org/node/103',
+            sourceId: 'gplace_103',
+            sourceUrl: 'https://maps.google.com/?cid=103',
           },
         ],
         foodRecommendations: [],
@@ -526,7 +526,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
                     dayNumber: 1,
                     weatherCondition: 'Heavy rain',
                     reasonForChange: 'Slippery trail',
-                    alternativePlaceId: 'node/301',
+                    alternativePlaceId: 'gplace_301',
                     alternativeDescription: 'Indoor coffee museum tour.',
                     estimatedCostPerPersonINR: 300,
                     visitDurationMinutes: 120,
@@ -680,7 +680,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
                     dayNumber: 1,
                     weatherCondition: 'Heavy rain, 90% rain chance',
                     reasonForChange: 'Unsafe outdoor waterfall trail.',
-                    alternativePlaceId: 'way/302',
+                    alternativePlaceId: 'gplace_302',
                     alternativeDescription: 'Indoor craft gallery showcasing Kodagu artisans.',
                     estimatedCostPerPersonINR: 250,
                     visitDurationMinutes: 120,
@@ -779,7 +779,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
                     dayNumber: 1,
                     weatherCondition: 'Heavy rain',
                     reasonForChange: 'Wet',
-                    alternativePlaceId: 'node/301',
+                    alternativePlaceId: 'gplace_301',
                     alternativeDescription: 'Private tasting.',
                     estimatedCostPerPersonINR: 500, // pushes 2600 -> 3000 (> 2700 cap)
                     visitDurationMinutes: 120,
@@ -828,7 +828,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
     Trip.findById = realTripFindById;
     Object.defineProperty(mongoose.connection, 'readyState', { value: realReadyState, configurable: true });
     weatherInternals.resetCache();
-    researchInternals.resetCache();
+    resetGoogleMapsState();
     mediaInternals.resetCache();
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) delete process.env[k];

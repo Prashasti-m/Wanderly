@@ -1475,6 +1475,8 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
     )}
   </div>
 )}
+        </>
+      )}
 </section>
 );
 }
