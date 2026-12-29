@@ -512,7 +512,7 @@ export default function TripOverviewTab({
                 {
                   tab: 'map',
                   title: 'Interactive Route Map',
-                  desc: 'Explore pins across OpenStreetMap & Leaflet',
+                  desc: 'Explore verified stops and routes on Google Maps',
                   icon: MapIcon,
                   color: 'text-[#397FC5] bg-[#78B8ED]/20',
                 },

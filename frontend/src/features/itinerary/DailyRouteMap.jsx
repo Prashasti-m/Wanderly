@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import { ChevronDown, ChevronUp, Maximize2, Navigation, Route } from 'lucide-react';
+import { ChevronDown, ChevronUp, MapPin, Maximize2, Navigation, Route } from 'lucide-react';
 import { isValidCoordinatePair } from '../maps/tripMapLocations';
+import { isGoogleMapsConfigured, loadGoogleMaps } from '../../services/googleMapsLoader';
 
 function buildGoogleMapsDirectionsUrl(stops) {
   if (!stops.length) return '';
@@ -27,9 +26,13 @@ export default function DailyRouteMap({
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const layerGroupRef = useRef(null);
+  const markersRef = useRef([]);
+  const markerByIdRef = useRef({});
+  const polylineRef = useRef(null);
+  const infoWindowRef = useRef(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [tileError, setTileError] = useState(false);
+  const [mapError, setMapError] = useState('');
+  const keyConfigured = isGoogleMapsConfigured();
 
   const stops = useMemo(() => {
     return (day?.activities || [])
@@ -47,111 +50,137 @@ export default function DailyRouteMap({
   }, [day]);
 
   useEffect(() => {
-    if (!mapContainerRef.current || stops.length === 0) return undefined;
+    if (!keyConfigured || !mapContainerRef.current || stops.length === 0) return undefined;
+    let cancelled = false;
 
-    if (!mapInstanceRef.current) {
-      mapInstanceRef.current = L.map(mapContainerRef.current, {
-        center: stops[0].coords,
-        zoom: 12,
-        scrollWheelZoom: false,
-        zoomControl: true,
-      });
+    loadGoogleMaps()
+      .then((googleObj) => {
+        if (cancelled || !googleObj?.maps || !mapContainerRef.current) return;
+        const { maps } = googleObj;
 
-      const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 18,
-      });
-      tileLayer.on('tileerror', () => setTileError(true));
-      tileLayer.on('tileload', () => setTileError(false));
-      tileLayer.addTo(mapInstanceRef.current);
-    }
-
-    const map = mapInstanceRef.current;
-    if (layerGroupRef.current) {
-      map.removeLayer(layerGroupRef.current);
-    }
-
-    const group = L.layerGroup();
-    const bounds = [];
-    const markerMap = {};
-
-    stops.forEach((stop) => {
-      const isSelected = Boolean(selectedActivityId) && stop.id === selectedActivityId;
-      const size = isSelected ? 32 : 26;
-      const bg = isSelected ? '#0F5F5B' : '#147D78';
-      const shadow = isSelected
-        ? '0 0 0 4px rgba(20,125,120,0.3), 0 6px 14px rgba(15,95,91,0.45)'
-        : '0 3px 10px rgba(15,23,42,0.28)';
-
-      const icon = L.divIcon({
-        className: 'wanderly-pin',
-        html: `<div style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;background:${bg};color:#ffffff;font-weight:700;font-size:${isSelected ? 12 : 11}px;border:2.5px solid #ffffff;box-shadow:${shadow};transition:all 160ms ease;">${stop.order}</div>`,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2],
-        popupAnchor: [0, -(size / 2)],
-      });
-
-      const popupEl = document.createElement('div');
-      popupEl.style.cssText = 'font-family:Inter,sans-serif;min-width:150px;';
-      const badgeEl = document.createElement('div');
-      badgeEl.style.cssText = 'font-size:10px;font-weight:700;color:#147D78;text-transform:uppercase;';
-      badgeEl.textContent = `Stop ${stop.order} · ${stop.slot}`;
-      const titleEl = document.createElement('div');
-      titleEl.style.cssText = 'font-size:13px;font-weight:700;color:#1F2937;margin-top:2px;';
-      titleEl.textContent = stop.title;
-      popupEl.append(badgeEl, titleEl);
-      if (stop.timeWindow) {
-        const timeEl = document.createElement('div');
-        timeEl.style.cssText = 'font-size:11px;color:#6B7280;margin-top:3px;';
-        timeEl.textContent = stop.timeWindow;
-        popupEl.append(timeEl);
-      }
-
-      const marker = L.marker(stop.coords, { icon, zIndexOffset: isSelected ? 1000 : 0 }).bindPopup(popupEl);
-      marker.on('click', () => onSelectActivity?.(stop.id));
-      markerMap[stop.id] = marker;
-      group.addLayer(marker);
-      bounds.push(stop.coords);
-    });
-
-    if (stops.length >= 2) {
-      const polyline = L.polyline(
-        stops.map((s) => s.coords),
-        {
-          color: '#147D78',
-          weight: 3.5,
-          opacity: 0.9,
+        if (!mapInstanceRef.current) {
+          mapInstanceRef.current = new maps.Map(mapContainerRef.current, {
+            center: { lat: stops[0].coords[0], lng: stops[0].coords[1] },
+            zoom: 12,
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: true,
+          });
+          infoWindowRef.current = new maps.InfoWindow();
         }
-      );
-      group.addLayer(polyline);
-    }
 
-    group.addTo(map);
-    layerGroupRef.current = group;
+        const map = mapInstanceRef.current;
 
-    if (selectedActivityId && markerMap[selectedActivityId]) {
-      const activeStop = stops.find((s) => s.id === selectedActivityId);
-      if (activeStop) {
-        map.panTo(activeStop.coords, { animate: true });
-        markerMap[selectedActivityId].openPopup();
-      }
-    } else if (bounds.length > 1) {
-      map.fitBounds(bounds, { padding: [44, 44], maxZoom: 13 });
-    } else if (bounds.length === 1) {
-      map.setView(bounds[0], 13);
-    }
+        markersRef.current.forEach((m) => m.setMap(null));
+        markersRef.current = [];
+        markerByIdRef.current = {};
+        if (polylineRef.current) {
+          polylineRef.current.setMap(null);
+          polylineRef.current = null;
+        }
 
-    const timer = setTimeout(() => map.invalidateSize(), 120);
-    return () => clearTimeout(timer);
-  }, [stops, selectedActivityId, onSelectActivity]);
+        const bounds = new maps.LatLngBounds();
+
+        stops.forEach((stop) => {
+          const isSelected = Boolean(selectedActivityId) && stop.id === selectedActivityId;
+          const pos = { lat: stop.coords[0], lng: stop.coords[1] };
+          bounds.extend(pos);
+
+          const marker = new maps.Marker({
+            position: pos,
+            map,
+            title: stop.title,
+            label: {
+              text: String(stop.order),
+              color: '#FFFFFF',
+              fontSize: isSelected ? '12px' : '11px',
+              fontWeight: '700',
+            },
+            icon: {
+              path: maps.SymbolPath.CIRCLE,
+              fillColor: isSelected ? '#0F5F5B' : '#147D78',
+              fillOpacity: 1,
+              strokeColor: '#FFFFFF',
+              strokeWeight: 2.5,
+              scale: isSelected ? 15 : 13,
+            },
+            zIndex: isSelected ? 1000 : stop.order,
+          });
+
+          const buildPopupNode = () => {
+            const container = document.createElement('div');
+            container.style.cssText = 'font-family:Inter,sans-serif;min-width:150px;padding:2px;';
+            const badge = document.createElement('div');
+            badge.style.cssText = 'font-size:10px;font-weight:700;color:#147D78;text-transform:uppercase;';
+            badge.textContent = `Stop ${stop.order} · ${stop.slot}`;
+            const title = document.createElement('div');
+            title.style.cssText = 'font-size:13px;font-weight:700;color:#1F2937;margin-top:2px;';
+            title.textContent = stop.title;
+            container.append(badge, title);
+            if (stop.timeWindow) {
+              const time = document.createElement('div');
+              time.style.cssText = 'font-size:11px;color:#6B7280;margin-top:3px;';
+              time.textContent = stop.timeWindow;
+              container.append(time);
+            }
+            return container;
+          };
+
+          marker.addListener('click', () => {
+            infoWindowRef.current?.setContent(buildPopupNode());
+            infoWindowRef.current?.open({ anchor: marker, map });
+            onSelectActivity?.(stop.id);
+          });
+
+          markersRef.current.push(marker);
+          markerByIdRef.current[stop.id] = { marker, buildPopupNode, pos };
+        });
+
+        if (stops.length >= 2) {
+          polylineRef.current = new maps.Polyline({
+            path: stops.map((s) => ({ lat: s.coords[0], lng: s.coords[1] })),
+            geodesic: true,
+            strokeColor: '#147D78',
+            strokeOpacity: 0.9,
+            strokeWeight: 3.5,
+            map,
+          });
+        }
+
+        if (selectedActivityId && markerByIdRef.current[selectedActivityId]) {
+          const entry = markerByIdRef.current[selectedActivityId];
+          map.panTo(entry.pos);
+          infoWindowRef.current?.setContent(entry.buildPopupNode());
+          infoWindowRef.current?.open({ anchor: entry.marker, map });
+        } else if (stops.length > 1) {
+          map.fitBounds(bounds, 44);
+        } else if (stops.length === 1) {
+          map.setCenter({ lat: stops[0].coords[0], lng: stops[0].coords[1] });
+          map.setZoom(13);
+        }
+
+        setMapError('');
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMapError('Interactive Google Map could not load cleanly.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [keyConfigured, stops, selectedActivityId, onSelectActivity]);
 
   useEffect(() => {
     return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-        layerGroupRef.current = null;
+      markersRef.current.forEach((m) => m.setMap(null));
+      markersRef.current = [];
+      if (polylineRef.current) {
+        polylineRef.current.setMap(null);
+        polylineRef.current = null;
       }
+      mapInstanceRef.current = null;
     };
   }, []);
 
@@ -164,7 +193,7 @@ export default function DailyRouteMap({
           </div>
           <div>
             <h5 className="font-display text-sm font-bold text-[#1F2937]">Day {day.day} Route Map</h5>
-            <p className="text-[11px] text-[#6B7280]">No verified coordinates available for this day yet.</p>
+            <p className="text-[11px] text-[#6B7280]">No verified locations available for this day yet.</p>
           </div>
         </div>
       </section>
@@ -180,16 +209,33 @@ export default function DailyRouteMap({
   return (
     <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-sm">
       <div className="relative">
-        {tileError && (
-          <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-800">
-            Map tiles could not load cleanly. Numbered stops remain plotted.
+        {!keyConfigured || mapError ? (
+          <div className="flex h-[280px] flex-col items-center justify-center gap-3 bg-[#F6F8FA] px-5 text-center">
+            <MapPin className="h-7 w-7 text-[#147D78]" />
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-[#1F2937]">
+                {mapError || 'Interactive Google Map preview requires a Google Maps browser key.'}
+              </p>
+              <p className="text-[11px] text-[#6B7280]">
+                {stops.length} verified stop{stops.length === 1 ? '' : 's'} planned for Day {day.day}. View turn-by-turn directions directly in Google Maps.
+              </p>
+            </div>
+            <a
+              href={googleMapsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#147D78] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F5F5B]"
+            >
+              <Navigation className="h-3.5 w-3.5" />
+              Open Day {day.day} Route on Google Maps
+            </a>
           </div>
+        ) : (
+          <div ref={mapContainerRef} className="z-0 h-[360px] w-full sm:h-[390px] lg:h-[410px]" />
         )}
 
-        <div ref={mapContainerRef} className="z-0 h-[360px] w-full sm:h-[390px] lg:h-[410px]" />
-
         {/* Floating Top-Right Action Pills */}
-        <div className="pointer-events-none absolute right-2.5 top-2.5 z-[400] flex flex-col items-end gap-1.5">
+        <div className="pointer-events-none absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1.5">
           <button
             type="button"
             onClick={() => setDetailsExpanded((prev) => !prev)}
@@ -211,7 +257,7 @@ export default function DailyRouteMap({
         </div>
 
         {/* Floating Bottom-Left Route Distance Pill */}
-        <div className="pointer-events-none absolute bottom-3 left-2.5 z-[400]">
+        <div className="pointer-events-none absolute bottom-3 left-2.5 z-10">
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB]/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#1F2937] shadow-md backdrop-blur-sm">
             <Route className="h-3.5 w-3.5 text-[#147D78]" />
             <span>
@@ -256,7 +302,7 @@ export default function DailyRouteMap({
             })}
           </ol>
           <p className="mt-2 text-[10px] text-[#6B7280]">
-            Lines connect stops chronologically using OpenStreetMap coordinates.
+            Stops are plotted sequentially using Google Maps coordinates.
           </p>
         </div>
       )}

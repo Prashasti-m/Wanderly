@@ -1659,11 +1659,10 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
             </div>
           )}
 
-          {/* 5-Category Expense Breakdown */}
+          {/* 4-Category Expense Breakdown (Accommodation excluded) */}
           {displayedMeta.budgetBreakdown && (
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3 sm:grid-cols-4">
               {[
-                ['Accommodation', displayedMeta.budgetBreakdown.accommodation],
                 ['Food', displayedMeta.budgetBreakdown.food],
                 ['Transport', displayedMeta.budgetBreakdown.transport],
                 ['Activities', displayedMeta.budgetBreakdown.activities],
@@ -2004,7 +2003,16 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 text-xs text-[#6B7280]">{food.location}</p>
+                          <p className="mt-1 text-xs text-[#6B7280]">{food.address || food.location}</p>
+                          {Number.isFinite(Number(food.rating)) && Number(food.rating) > 0 && (
+                            <p className="mt-1 text-[11px] font-medium text-[#1F2937]">
+                              Rating: {Number(food.rating).toFixed(1)}
+                              {Number(food.userRatingCount) > 0 ? ` (${Number(food.userRatingCount).toLocaleString('en-IN')} reviews)` : ''}
+                            </p>
+                          )}
+                          {food.priceLevelLabel && (
+                            <p className="mt-1 text-[11px] text-amber-700">{food.priceLevelLabel}</p>
+                          )}
                           {food.openingHours && (
                             <p className="mt-1 text-[11px] text-[#6B7280]">Hours: {food.openingHours}</p>
                           )}
@@ -2018,7 +2026,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                               rel="noreferrer"
                               className="mt-2 inline-block text-xs font-semibold text-[#147D78] hover:underline"
                             >
-                              OpenStreetMap source
+                              View on Google Maps
                             </a>
                           )}
                         </div>
@@ -2028,7 +2036,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                 )}
 
                 <p className="text-[11px] leading-relaxed text-[#6B7280]">
-                  Costs are estimates, not live prices. Place names, opening hours, and locations: OpenStreetMap contributors. Attraction photographs: Wikimedia Commons / Wikipedia with verified attribution. Travel times and distances are routing or geographic estimates and do not reflect live traffic conditions.
+                  Food, restaurant tiers, and activity costs are indicative estimates, not live menu or ticket prices. Place details, ratings, and opening hours: Google Maps Platform. Travel times and distances are estimated without live traffic.
                 </p>
               </div>
 
@@ -2047,7 +2055,6 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   {/* Pill-chip breakdown matching reference */}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {[
-                      ['Accommodation', activeDayBreakdown?.accommodation || 0],
                       ['Food', activeDayBreakdown?.food || 0],
                       ['Transport', activeDayBreakdown?.transport || 0],
                       [

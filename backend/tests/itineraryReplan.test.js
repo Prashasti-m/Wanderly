@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const Trip = require('../models/Trip');
 const { _testOnly: weatherInternals } = require('../services/weatherService');
-const { _testOnly: researchInternals } = require('../services/itineraryResearchService');
+const { resetGoogleMapsState } = require('../services/googleMapsService');
 const { _testOnly: mediaInternals } = require('../services/placeMediaService');
 const {
   analyzeWeatherImpact,
@@ -235,59 +235,72 @@ function makeTripWithItinerary({ creatorId, friendId, itineraryStatus = 'Group P
   return doc;
 }
 
-function overpassSamplePayload() {
+function googlePlacesSamplePayload() {
   return {
-    elements: [
+    places: [
       {
-        type: 'node',
-        id: 101,
-        lat: 12.4582,
-        lon: 75.7168,
-        tags: { name: 'Abbey Falls', tourism: 'attraction', 'addr:country_code': 'in', 'addr:city': 'Madikeri' },
+        id: '101',
+        displayName: { text: 'Abbey Falls' },
+        formattedAddress: 'Madikeri, Karnataka, India',
+        addressComponents: [
+          { longText: 'Madikeri', shortText: 'Madikeri', types: ['locality'] },
+          { longText: 'India', shortText: 'IN', types: ['country'] },
+        ],
+        location: { latitude: 12.4582, longitude: 75.7168 },
+        types: ['tourist_attraction'],
+        primaryType: 'tourist_attraction',
+        googleMapsUri: 'https://maps.google.com/?cid=101',
+        businessStatus: 'OPERATIONAL',
       },
       {
-        type: 'node',
-        id: 301,
-        lat: 12.4231,
-        lon: 75.7392,
-        tags: {
-          name: 'Coorg Coffee & Spice Museum',
-          tourism: 'museum',
-          'addr:city': 'Madikeri',
-          'addr:country_code': 'in',
-          opening_hours: 'Mo-Su 09:00-18:00',
+        id: '301',
+        displayName: { text: 'Coorg Coffee & Spice Museum' },
+        formattedAddress: 'Madikeri, Karnataka, India',
+        addressComponents: [
+          { longText: 'Madikeri', shortText: 'Madikeri', types: ['locality'] },
+          { longText: 'India', shortText: 'IN', types: ['country'] },
+        ],
+        location: { latitude: 12.4231, longitude: 75.7392 },
+        types: ['museum'],
+        primaryType: 'museum',
+        regularOpeningHours: {
+          weekdayDescriptions: ['Daily: 9:00 AM – 6:00 PM'],
+          periods: Array.from({ length: 7 }, (_, d) => ({
+            open: { day: d, hour: 9, minute: 0 },
+            close: { day: d, hour: 18, minute: 0 },
+          })),
         },
+        googleMapsUri: 'https://maps.google.com/?cid=301',
+        businessStatus: 'OPERATIONAL',
       },
       {
-        type: 'way',
-        id: 302,
-        center: { lat: 12.4205, lon: 75.7375 },
-        tags: {
-          name: 'Kodagu Craft Gallery',
-          tourism: 'gallery',
-          'addr:city': 'Madikeri',
-          'addr:country_code': 'in',
-          fee: 'no',
-        },
+        id: '302',
+        displayName: { text: 'Kodagu Craft Gallery' },
+        formattedAddress: 'Madikeri, Karnataka, India',
+        addressComponents: [
+          { longText: 'Madikeri', shortText: 'Madikeri', types: ['locality'] },
+          { longText: 'India', shortText: 'IN', types: ['country'] },
+        ],
+        location: { latitude: 12.4205, longitude: 75.7375 },
+        types: ['art_gallery'],
+        primaryType: 'art_gallery',
+        priceLevel: 'PRICE_LEVEL_FREE',
+        googleMapsUri: 'https://maps.google.com/?cid=302',
+        businessStatus: 'OPERATIONAL',
       },
       {
-        type: 'node',
-        id: 303,
-        lat: 12.426,
-        lon: 75.741,
-        tags: {
-          name: 'Madikeri Indoor Planetarium',
-          tourism: 'museum',
-          'addr:city': 'Madikeri',
-          'addr:country_code': 'in',
-        },
-      },
-      {
-        type: 'node',
-        id: 401,
-        lat: 12.421,
-        lon: 75.736,
-        tags: { name: 'Taste of Coorg Cafe', amenity: 'cafe', 'addr:city': 'Madikeri', 'addr:country_code': 'in' },
+        id: '303',
+        displayName: { text: 'Madikeri Indoor Planetarium' },
+        formattedAddress: 'Madikeri, Karnataka, India',
+        addressComponents: [
+          { longText: 'Madikeri', shortText: 'Madikeri', types: ['locality'] },
+          { longText: 'India', shortText: 'IN', types: ['country'] },
+        ],
+        location: { latitude: 12.426, longitude: 75.741 },
+        types: ['museum'],
+        primaryType: 'museum',
+        googleMapsUri: 'https://maps.google.com/?cid=303',
+        businessStatus: 'OPERATIONAL',
       },
     ],
   };
@@ -299,8 +312,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
   const realReadyState = mongoose.connection.readyState;
   const envKeys = [
     'GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_RETRIES', 'JWT_SECRET', 'REPLAN_SIGNING_SECRET',
-    'OSM_NOMINATIM_URL', 'OSM_OVERPASS_URL', 'OSM_OVERPASS_FALLBACK_URLS', 'OSM_OVERPASS_RETRIES',
-    'OSM_NOMINATIM_MIN_INTERVAL_MS', 'OSRM_BASE_URL', 'WIKIPEDIA_API_HOST', 'WIKIMEDIA_COMMONS_API_URL',
+    'GOOGLE_MAPS_API_KEY', 'WIKIPEDIA_API_HOST', 'WIKIMEDIA_COMMONS_API_URL',
   ];
   const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
 
@@ -309,25 +321,19 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
     process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
     process.env.GEMINI_RETRIES = '0';
     process.env.JWT_SECRET = 'test-replan-jwt-secret-12345';
-    process.env.OSM_NOMINATIM_URL = 'https://nominatim.test/search';
-    process.env.OSM_OVERPASS_URL = 'https://overpass.test/api/interpreter';
-    process.env.OSM_OVERPASS_FALLBACK_URLS = 'https://overpass.test/api/interpreter';
-    process.env.OSM_OVERPASS_RETRIES = '0';
-    process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
-    process.env.OSRM_BASE_URL = 'https://osrm.test';
+    process.env.GOOGLE_MAPS_API_KEY = 'test-gmaps-replan-key';
     process.env.WIKIPEDIA_API_HOST = 'https://wiki.test';
     process.env.WIKIMEDIA_COMMONS_API_URL = 'https://commons.test/w/api.php';
 
     function setupMockServices({
-      weatherMode = 'live',
       geminiResponse = null,
-      overpassOverride = null,
+      placesOverride = null,
     } = {}) {
       weatherInternals.resetCache();
-      researchInternals.resetCache();
+      resetGoogleMapsState();
       mediaInternals.resetCache();
 
-      global.fetch = async (input) => {
+      global.fetch = async (input, init) => {
         const url = new URL(String(input));
         if (url.hostname === 'api.open-meteo.com') {
           return jsonResponse({
@@ -356,25 +362,43 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
             },
           });
         }
-        if (url.hostname === 'nominatim.test') {
-          return jsonResponse([{
-            lat: '12.4244',
-            lon: '75.7382',
-            display_name: 'Coorg, Karnataka, India',
-            osm_type: 'relation',
-            osm_id: 999,
-            address: { country_code: 'in', country: 'India' },
-          }]);
+        if (url.hostname === 'places.googleapis.com') {
+          const body = JSON.parse(init?.body || '{}');
+          if (url.pathname.endsWith('/v1/places:searchText') && body.textQuery === 'Coorg') {
+            return jsonResponse({
+              places: [{
+                id: 'center_Coorg',
+                displayName: { text: 'Coorg' },
+                addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                location: { latitude: 12.4244, longitude: 75.7382 },
+                types: ['locality'],
+              }],
+            });
+          }
+          if (url.pathname.endsWith('/v1/places:searchNearby')) {
+            if (body.includedTypes?.includes('restaurant')) {
+              return jsonResponse({
+                places: [{
+                  id: '401',
+                  displayName: { text: 'Taste of Coorg Cafe' },
+                  formattedAddress: 'Madikeri, India',
+                  addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                  location: { latitude: 12.421, longitude: 75.736 },
+                  types: ['cafe'],
+                  primaryType: 'cafe',
+                  googleMapsUri: 'https://maps.google.com/?cid=401',
+                }],
+              });
+            }
+            return jsonResponse(placesOverride || googlePlacesSamplePayload());
+          }
+          return jsonResponse({ places: [] });
         }
-        if (url.hostname === 'overpass.test') {
-          return jsonResponse(overpassOverride || overpassSamplePayload());
-        }
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({
-            code: 'Ok',
-            durations: [[0, 600, 900], [600, 0, 420], [900, 420, 0]],
-            distances: [[0, 3200, 5100], [3200, 0, 2100], [5100, 2100, 0]],
-          });
+        if (url.hostname === 'routes.googleapis.com') {
+          return jsonResponse([
+            { originIndex: 0, destinationIndex: 1, condition: 'ROUTE_EXISTS', distanceMeters: 3200, duration: '600s' },
+            { originIndex: 1, destinationIndex: 2, condition: 'ROUTE_EXISTS', distanceMeters: 2100, duration: '420s' },
+          ]);
         }
         if (url.hostname === 'wiki.test' || url.hostname === 'commons.test') {
           return jsonResponse({ query: { pages: {} } });
@@ -387,7 +411,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
       };
     }
 
-    await t.test('1. selects replanning alternatives exclusively from verified OpenStreetMap candidates and signs suggestions', async () => {
+    await t.test('1. selects replanning alternatives exclusively from verified Google Maps candidates and signs suggestions', async () => {
       const creatorId = new mongoose.Types.ObjectId();
       const trip = makeTripWithItinerary({ creatorId });
       let capturedPrompt = '';
@@ -411,7 +435,7 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
                       dayNumber: 1,
                       weatherCondition: 'Heavy rain, 90% rain chance, 15–22°C',
                       reasonForChange: 'Slippery trails and heavy rainfall make Abbey Falls Trek unsafe.',
-                      alternativePlaceId: 'node/301',
+                      alternativePlaceId: 'gplace_301',
                       alternativeDescription: 'Covered indoor coffee roasting demo and local museum exhibits.',
                       estimatedCostPerPersonINR: 300,
                       visitDurationMinutes: 120,
@@ -434,14 +458,14 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
       assert.equal(result.isHistoricalSeasonal, false);
       assert.equal(result.suggestions.length, 1);
 
-      // Existing place node/101 must NOT be in candidates sent to Gemini
-      assert.ok(!capturedPrompt.includes('"id":"node/101"'));
-      assert.ok(capturedPrompt.includes('"id":"node/301"'));
+      // Existing place gplace_101 must NOT be in candidates sent to Gemini
+      assert.ok(!capturedPrompt.includes('"id":"gplace_101"'));
+      assert.ok(capturedPrompt.includes('"id":"gplace_301"'));
 
       const suggestion = result.suggestions[0];
-      assert.equal(suggestion.suggestedAlternative.placeId, 'node/301');
+      assert.equal(suggestion.suggestedAlternative.placeId, 'gplace_301');
       assert.equal(suggestion.suggestedAlternative.title, 'Coorg Coffee & Spice Museum');
-      assert.equal(suggestion.suggestedAlternative.sourceUrl, 'https://www.openstreetmap.org/node/301');
+      assert.equal(suggestion.suggestedAlternative.sourceUrl, 'https://maps.google.com/?cid=301');
       assert.deepEqual(suggestion.suggestedAlternative.coords, [12.4231, 75.7392]);
       assert.equal(suggestion.weatherSource, 'live_forecast');
       assert.equal(suggestion.weatherSourceLabel, 'Live Forecast');
@@ -708,14 +732,14 @@ test('Weather-Based Activity Impact Analysis & Production Replanner', async (t) 
       // Replaced activity uses verified OSM place data & recalculated routes
       const updatedAct = trip.itinerary[0].activities[0];
       assert.equal(updatedAct.title, 'Kodagu Craft Gallery');
-      assert.equal(updatedAct.sourceId, 'way/302');
-      assert.equal(updatedAct.sourceUrl, 'https://www.openstreetmap.org/way/302');
+      assert.equal(updatedAct.sourceId, 'gplace_302');
+      assert.equal(updatedAct.sourceUrl, 'https://maps.google.com/?cid=302');
       assert.deepEqual(updatedAct.coords, [12.4205, 75.7375]);
       assert.equal(updatedAct.slot, 'Morning');
       assert.equal(updatedAct.startTime, '09:00 AM');
       assert.equal(updatedAct.endTime, '11:00 AM');
       assert.equal(updatedAct.cost, 250);
-      assert.equal(updatedAct.travelEstimateSource, 'osrm');
+      assert.equal(updatedAct.travelEstimateSource, 'google_routes');
       assert.equal(updatedAct.travelTimeMinutes, 10);
 
       // Unaffected activities and trip data preserved

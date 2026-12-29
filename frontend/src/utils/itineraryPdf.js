@@ -386,7 +386,6 @@ export async function createItineraryPdfDocument({
   const hasBudgetSummary = Number(meta?.perPersonBudget) > 0 || Number(meta?.totalBudget) > 0;
   const breakdown = meta?.budgetBreakdown || null;
   const hasBreakdown = breakdown && (
-    Number(breakdown.accommodation) > 0 ||
     Number(breakdown.food) > 0 ||
     Number(breakdown.transport) > 0 ||
     Number(breakdown.activities) > 0 ||
@@ -431,13 +430,12 @@ export async function createItineraryPdfDocument({
         by += 2.5;
       }
       const categories = [
-        ['Accommodation', breakdown.accommodation],
         ['Food', breakdown.food],
         ['Transport', breakdown.transport],
         ['Activities', breakdown.activities],
         ['Other', breakdown.miscellaneous],
       ];
-      const cw = (CONTENT_WIDTH - 10) / 5;
+      const cw = (CONTENT_WIDTH - 10) / 4;
       categories.forEach(([label, amount], idx) => {
         const cx = MARGIN_X + 5 + idx * cw;
         doc.setFont('helvetica', 'bold');
@@ -695,7 +693,6 @@ export async function createItineraryPdfDocument({
     // Day-level budget breakdown (compact single strip)
     const dayBreakdown = day?.budgetBreakdown;
     const hasDayBreakdown = dayBreakdown && (
-      Number(dayBreakdown.accommodation) > 0 ||
       Number(dayBreakdown.food) > 0 ||
       Number(dayBreakdown.transport) > 0 ||
       Number(dayBreakdown.activities) > 0 ||
@@ -703,7 +700,6 @@ export async function createItineraryPdfDocument({
     );
     if (hasDayBreakdown) {
       const stripParts = [
-        ['Stay', dayBreakdown.accommodation],
         ['Food', dayBreakdown.food],
         ['Transport', dayBreakdown.transport],
         ['Activities', dayBreakdown.activities],
@@ -820,7 +816,7 @@ export async function createItineraryPdfDocument({
 
   // --- Source Attribution Disclaimer ---
   const attribution =
-    'Costs are estimates, not live prices. Place names, opening hours, and locations: OpenStreetMap contributors. Travel times and distances are routing or geographic estimates and do not reflect live traffic conditions.';
+    'Costs are estimates, not live prices. Place names, ratings, opening hours, and locations: Google Maps Platform. Travel times and distances are estimated and do not reflect live traffic conditions.';
   const attrLines = splitLines(doc, attribution, CONTENT_WIDTH, 7.2, 'italic');
   const attrHeight = attrLines.length * lineHeightFor(7.2, 1.35) + 4;
   ensureSpace(attrHeight);

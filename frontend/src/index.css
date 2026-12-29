@@ -279,17 +279,6 @@
   }
 }
 
-.leaflet-container {
-  font-family: 'Inter', system-ui, sans-serif;
-  border-radius: 1.25rem;
-  z-index: 10;
-}
-
-.wanderly-pin {
-  background: transparent;
-  border: none;
-}
-
 @media (max-width: 640px) {
   h1 {
     overflow-wrap: anywhere;

@@ -1,3 +1,5 @@
+const { resolveGooglePhotoUri } = require('./googlePlacesService');
+
 const MEDIA_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MEDIA_TIMEOUT_MS = 5000;
 const mediaCache = new Map();
@@ -90,7 +92,7 @@ async function fetchMediaJson(url) {
     const response = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (travel itinerary media)',
+        'User-Agent': process.env.WANDERLY_USER_AGENT || 'Wanderly/1.0 (travel itinerary media)',
         Accept: 'application/json',
       },
     });
@@ -258,14 +260,28 @@ async function resolvePlaceMedia(place) {
   if (!place || !place.name) return { ...EMPTY_MEDIA };
   if (process.env.PLACE_MEDIA_ENABLED === 'false') return { ...EMPTY_MEDIA };
 
-  const cacheKey = `media:v1:${place.id || place.name}:${place.wikipediaTag || ''}:${place.wikidataTag || ''}`;
+  const cacheKey = `media:v2:${place.id || place.name}:${place.photoName || ''}:${place.wikipediaTag || ''}`;
   const hit = getCachedMedia(cacheKey);
   if (hit) return hit;
   if (mediaInFlight.has(cacheKey)) return mediaInFlight.get(cacheKey);
 
   const task = (async () => {
     try {
-      // 1. Direct OSM commons tag if present
+      // 1. Direct Google Places API (New) photo when photo resource name is present
+      if (place.photoName) {
+        const googlePhotoUrl = await resolveGooglePhotoUri(place.photoName);
+        if (googlePhotoUrl) {
+          return setCachedMedia(cacheKey, {
+            ...EMPTY_MEDIA,
+            image: googlePhotoUrl,
+            imageAttribution: 'Google Maps Places Photo',
+            imageLicense: 'Google Maps Platform',
+            imageSourceUrl: place.googleMapsUri || place.sourceUrl || '',
+          });
+        }
+      }
+
+      // 2. Direct Wikimedia Commons tag if present
       if (place.commonsTag && /^File:/i.test(place.commonsTag)) {
         const directCommons = await fetchCommonsImageMetadata(place.commonsTag);
         if (directCommons?.image) {

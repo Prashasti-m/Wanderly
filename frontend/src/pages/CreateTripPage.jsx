@@ -17,6 +17,7 @@ import {
 import AppLayout from '../layouts/AppLayout';
 import Button from '../components/Button';
 import BudgetSelector, { MAX_BUDGET } from '../components/BudgetSelector';
+import PlaceAutocompleteInput from '../components/PlaceAutocompleteInput';
 import { POPULAR_DESTINATIONS, TRAVEL_INTERESTS, TRAVEL_VIBES } from '../data/mockData';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
@@ -500,11 +501,10 @@ export default function CreateTripPage() {
                 </label>
                 <div className="relative">
                   <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#397FC5]" />
-                  <input
-                    type="text"
+                  <PlaceAutocompleteInput
                     value={formData.destination}
-                    onChange={(e) => {
-                      setFormData({ ...formData, destination: e.target.value });
+                    onChange={(nextDest) => {
+                      setFormData({ ...formData, destination: nextDest });
                       setStepError('');
                     }}
                     placeholder="City or Country (e.g., Goa or Mumbai, India)"
@@ -543,11 +543,10 @@ export default function CreateTripPage() {
                 </label>
                 <div className="relative">
                   <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#397FC5]" />
-                  <input
-                    type="text"
+                  <PlaceAutocompleteInput
                     value={formData.startingLocation || ''}
-                    onChange={(e) => {
-                      setFormData({ ...formData, startingLocation: e.target.value });
+                    onChange={(nextOrigin) => {
+                      setFormData({ ...formData, startingLocation: nextOrigin });
                       setStepError('');
                     }}
                     placeholder="City or address you will travel from"

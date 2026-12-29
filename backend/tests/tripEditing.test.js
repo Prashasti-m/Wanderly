@@ -18,7 +18,7 @@ const {
   approveItinerary,
 } = require('../controllers/itineraryController');
 const { _testOnly: itineraryInternals } = require('../services/itineraryService');
-const { _testOnly: researchInternals } = require('../services/itineraryResearchService');
+const { resetGoogleMapsState } = require('../services/googleMapsService');
 const { appendTripNotifications } = require('../services/notificationService');
 const { _testOnly: tripDateInternals } = require('../controllers/tripController');
 const { retryTripGeneration } = require('../controllers/tripController');
@@ -158,20 +158,13 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
   const realReadyStateDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
 
   const envKeys = [
-    'GEMINI_API_KEY', 'GEMINI_MODEL', 'OSM_NOMINATIM_URL', 'OSM_OVERPASS_URL',
-    'OSM_OVERPASS_FALLBACK_URLS', 'OSM_OVERPASS_RETRIES', 'OSM_NOMINATIM_MIN_INTERVAL_MS',
-    'OSRM_BASE_URL',
+    'GEMINI_API_KEY', 'GEMINI_MODEL', 'GOOGLE_MAPS_API_KEY',
   ];
   const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
 
   process.env.GEMINI_API_KEY = 'test-key';
   process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
-  process.env.OSM_NOMINATIM_URL = 'https://nominatim.test/search';
-  process.env.OSM_OVERPASS_URL = 'https://overpass.test/api/interpreter';
-  process.env.OSM_OVERPASS_FALLBACK_URLS = '';
-  process.env.OSM_OVERPASS_RETRIES = '0';
-  process.env.OSM_NOMINATIM_MIN_INTERVAL_MS = '0';
-  process.env.OSRM_BASE_URL = 'https://osrm.test';
+  process.env.GOOGLE_MAPS_API_KEY = 'test-gmaps-key';
 
   Object.defineProperty(mongoose.connection, 'readyState', { configurable: true, value: 1 });
   Invitation.find = () => ({ sort: async () => [] });
@@ -365,29 +358,50 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
       const doc = makeTripDoc({ creatorId, friendId, status: 'Planning', itineraryStatus: 'Finalized' });
       Trip.findById = async () => doc;
       Trip.updateOne = async () => ({ acknowledged: true });
-      researchInternals.resetCache();
+      resetGoogleMapsState();
 
-      global.fetch = async (input) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          return jsonResponse([{ lat: '12.3375', lon: '75.8069', address: { country_code: 'in', country: 'India' } }]);
+      global.fetch = async (input, init = {}) => {
+        const url = new URL(String(input));
+        if (url.hostname === 'places.googleapis.com') {
+          const body = JSON.parse(init.body || '{}');
+          if (url.pathname.endsWith('/v1/places:searchText') && body.textQuery === 'Coorg') {
+            return jsonResponse({
+              places: [{
+                id: 'center_Coorg',
+                displayName: { text: 'Coorg' },
+                addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                location: { latitude: 12.3375, longitude: 75.8069 },
+                types: ['locality'],
+              }],
+            });
+          }
+          if (url.pathname.endsWith('/v1/places:searchNearby')) {
+            if (body.includedTypes.includes('restaurant')) {
+              return jsonResponse({
+                places: [{
+                  id: '401', displayName: { text: 'Coorg Spice' }, formattedAddress: 'Madikeri',
+                  addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                  location: { latitude: 12.339, longitude: 75.808 }, types: ['restaurant'], primaryType: 'restaurant',
+                  googleMapsUri: 'https://maps.google.com/?cid=401',
+                }],
+              });
+            }
+            return jsonResponse({
+              places: [
+                { id: '301', displayName: { text: 'Raja Seat' }, formattedAddress: 'Madikeri', addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }], location: { latitude: 12.34, longitude: 75.81 }, types: ['tourist_attraction'], primaryType: 'tourist_attraction', googleMapsUri: 'https://maps.google.com/?cid=301' },
+                { id: '302', displayName: { text: 'Madikeri Museum' }, formattedAddress: 'Madikeri', addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }], location: { latitude: 12.35, longitude: 75.82 }, types: ['museum'], primaryType: 'museum', googleMapsUri: 'https://maps.google.com/?cid=302' },
+                { id: '303', displayName: { text: 'Coorg Park' }, formattedAddress: 'Madikeri', addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }], location: { latitude: 12.33, longitude: 75.8 }, types: ['park'], primaryType: 'park', googleMapsUri: 'https://maps.google.com/?cid=303' },
+              ],
+            });
+          }
+          return jsonResponse({ places: [] });
         }
-        if (url.hostname === 'overpass.test') {
-          return jsonResponse({
-            elements: [
-              { type: 'node', id: 301, lat: 12.34, lon: 75.81, tags: { tourism: 'viewpoint', name: 'Raja Seat' } },
-              { type: 'way', id: 302, center: { lat: 12.35, lon: 75.82 }, tags: { tourism: 'museum', name: 'Madikeri Museum' } },
-              { type: 'node', id: 303, lat: 12.33, lon: 75.80, tags: { leisure: 'park', name: 'Coorg Park' } },
-              { type: 'node', id: 401, lat: 12.339, lon: 75.808, tags: { amenity: 'restaurant', name: 'Coorg Spice' } },
-            ],
-          });
-        }
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({
-            code: 'Ok',
-            durations: [[0, 300, 420, 360], [300, 0, 240, 300], [420, 240, 0, 180], [360, 300, 180, 0]],
-            distances: [[0, 2200, 3100, 2800], [2200, 0, 1800, 2100], [3100, 1800, 0, 1500], [2800, 2100, 1500, 0]],
-          });
+        if (url.hostname === 'routes.googleapis.com') {
+          return jsonResponse([
+            { originIndex: 0, destinationIndex: 1, condition: 'ROUTE_EXISTS', distanceMeters: 2200, duration: '300s' },
+            { originIndex: 1, destinationIndex: 2, condition: 'ROUTE_EXISTS', distanceMeters: 1800, duration: '240s' },
+            { originIndex: 2, destinationIndex: 3, condition: 'ROUTE_EXISTS', distanceMeters: 1500, duration: '180s' },
+          ]);
         }
         return jsonResponse({
           candidates: [{
@@ -400,13 +414,13 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
                     date: '2027-08-05',
                     title: 'Misty Hills',
                     activities: [
-                      { placeId: 'node/301', slot: 'Morning', description: 'Valley sunrise viewpoints.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
-                      { placeId: 'way/302', slot: 'Afternoon', description: 'Regional history exhibits.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
-                      { placeId: 'node/303', slot: 'Evening', description: 'Stroll through botanical gardens.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                      { placeId: 'gplace_301', slot: 'Morning', description: 'Valley sunrise viewpoints.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'gplace_302', slot: 'Afternoon', description: 'Regional history exhibits.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'gplace_303', slot: 'Evening', description: 'Stroll through botanical gardens.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
                     ],
-                    foodRecommendations: [{ placeId: 'node/401', recommendation: 'Try local Coorg curry.' }],
+                    foodRecommendations: [{ placeId: 'gplace_401', recommendation: 'Try local Coorg curry.' }],
                     foodCostPerPersonINR: 400,
-                    accommodationCostPerPersonINR: 500,
+                    accommodationCostPerPersonINR: 0,
                     transportCostPerPersonINR: 200,
                     miscellaneousCostPerPersonINR: 100,
                   }],
@@ -525,29 +539,47 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
       const updateCalls = [];
       Trip.updateOne = async (filter, update) => { updateCalls.push(update); return { acknowledged: true }; };
       Invitation.find = () => ({ sort: async () => [] });
-      researchInternals.resetCache();
+      resetGoogleMapsState();
 
-      global.fetch = async (input) => {
-        const url = new URL(input);
-        if (url.hostname === 'nominatim.test') {
-          return jsonResponse([{ lat: '12.3375', lon: '75.8069', address: { country_code: 'in', country: 'India' } }]);
+      global.fetch = async (input, init = {}) => {
+        const url = new URL(String(input));
+        if (url.hostname === 'places.googleapis.com') {
+          const body = JSON.parse(init.body || '{}');
+          if (url.pathname.endsWith('/v1/places:searchText') && body.textQuery === 'Coorg') {
+            return jsonResponse({
+              places: [{
+                id: 'center_Coorg', displayName: { text: 'Coorg' },
+                addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                location: { latitude: 12.3375, longitude: 75.8069 }, types: ['locality'],
+              }],
+            });
+          }
+          if (url.pathname.endsWith('/v1/places:searchNearby')) {
+            if (body.includedTypes.includes('restaurant')) {
+              return jsonResponse({
+                places: [{
+                  id: '401', displayName: { text: 'Coorg Spice' }, formattedAddress: 'Madikeri',
+                  addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }],
+                  location: { latitude: 12.339, longitude: 75.808 }, types: ['restaurant'], primaryType: 'restaurant',
+                  googleMapsUri: 'https://maps.google.com/?cid=401',
+                }],
+              });
+            }
+            return jsonResponse({
+              places: [
+                { id: '301', displayName: { text: 'Raja Seat' }, formattedAddress: 'Madikeri', addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }], location: { latitude: 12.34, longitude: 75.81 }, types: ['tourist_attraction'], primaryType: 'tourist_attraction', googleMapsUri: 'https://maps.google.com/?cid=301' },
+                { id: '302', displayName: { text: 'Madikeri Museum' }, formattedAddress: 'Madikeri', addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }], location: { latitude: 12.35, longitude: 75.82 }, types: ['museum'], primaryType: 'museum', googleMapsUri: 'https://maps.google.com/?cid=302' },
+                { id: '303', displayName: { text: 'Coorg Park' }, formattedAddress: 'Madikeri', addressComponents: [{ longText: 'India', shortText: 'IN', types: ['country'] }], location: { latitude: 12.33, longitude: 75.8 }, types: ['park'], primaryType: 'park', googleMapsUri: 'https://maps.google.com/?cid=303' },
+              ],
+            });
+          }
+          return jsonResponse({ places: [] });
         }
-        if (url.hostname === 'overpass.test') {
-          return jsonResponse({
-            elements: [
-              { type: 'node', id: 301, lat: 12.34, lon: 75.81, tags: { tourism: 'viewpoint', name: 'Raja Seat' } },
-              { type: 'way', id: 302, center: { lat: 12.35, lon: 75.82 }, tags: { tourism: 'museum', name: 'Madikeri Museum' } },
-              { type: 'node', id: 303, lat: 12.33, lon: 75.80, tags: { leisure: 'park', name: 'Coorg Park' } },
-              { type: 'node', id: 401, lat: 12.339, lon: 75.808, tags: { amenity: 'restaurant', name: 'Coorg Spice' } },
-            ],
-          });
-        }
-        if (url.hostname === 'osrm.test') {
-          return jsonResponse({
-            code: 'Ok',
-            durations: [[0, 300, 420, 360], [300, 0, 240, 300], [420, 240, 0, 180], [360, 300, 180, 0]],
-            distances: [[0, 2200, 3100, 2800], [2200, 0, 1800, 2100], [3100, 1800, 0, 1500], [2800, 2100, 1500, 0]],
-          });
+        if (url.hostname === 'routes.googleapis.com') {
+          return jsonResponse([
+            { originIndex: 0, destinationIndex: 1, condition: 'ROUTE_EXISTS', distanceMeters: 2200, duration: '300s' },
+            { originIndex: 1, destinationIndex: 2, condition: 'ROUTE_EXISTS', distanceMeters: 1800, duration: '240s' },
+          ]);
         }
         return jsonResponse({
           candidates: [{
@@ -560,13 +592,13 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
                     date: '2027-08-05',
                     title: 'Misty Hills',
                     activities: [
-                      { placeId: 'node/301', slot: 'Morning', description: 'Valley sunrise viewpoints.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
-                      { placeId: 'way/302', slot: 'Afternoon', description: 'Regional history exhibits.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
-                      { placeId: 'node/303', slot: 'Evening', description: 'Stroll through botanical gardens.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
+                      { placeId: 'gplace_301', slot: 'Morning', description: 'Valley sunrise viewpoints.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'gplace_302', slot: 'Afternoon', description: 'Regional history exhibits.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 100 },
+                      { placeId: 'gplace_303', slot: 'Evening', description: 'Stroll through botanical gardens.', visitDurationMinutes: 90, estimatedCostPerPersonINR: 0 },
                     ],
-                    foodRecommendations: [{ placeId: 'node/401', recommendation: 'Try local Coorg curry.' }],
+                    foodRecommendations: [{ placeId: 'gplace_401', recommendation: 'Try local Coorg curry.' }],
                     foodCostPerPersonINR: 400,
-                    accommodationCostPerPersonINR: 500,
+                    accommodationCostPerPersonINR: 0,
                     transportCostPerPersonINR: 200,
                     miscellaneousCostPerPersonINR: 100,
                   }],
@@ -738,6 +770,6 @@ test('trip editing, extended preferences, reopen, and accepted-member notificati
       if (savedEnv[k] === undefined) delete process.env[k];
       else process.env[k] = savedEnv[k];
     }
-    researchInternals.resetCache();
+    resetGoogleMapsState();
   }
 });

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { isGoogleMapsConfigured, loadGoogleMaps } from '../../services/googleMapsLoader';
 import {
   ArrowRight,
   BusFront,
@@ -277,11 +276,14 @@ function humanizeLegFare(leg, option) {
 function humanizePlanNote(note) {
   const text = String(note || '').trim();
   if (!text) return '';
-  if (text.includes('GOOGLE_MAPS_API_KEY') && !text.includes('RAILCORE')) {
-    return 'Google Routes toll/transit lookup is unconfigured; OSRM road routes and Reclaim City GTFS schedules remain active.';
+  if (text.includes('RAILCORE_API_KEY')) {
+    return 'Live railway schedules are currently unavailable for these dates.';
+  }
+  if (text.includes('GOOGLE_MAPS_API_KEY')) {
+    return 'Live route estimates require Google Maps configuration on the server.';
   }
   if (text.includes('100 days')) {
-    return 'Some live transit timetables only return schedules within the next 100 days.';
+    return 'Live schedules are currently unavailable for travel dates more than 100 days away.';
   }
   if (text.includes('up to 9 passengers')) {
     return 'Online flight quotes support groups of up to 9 travelers at once.';
@@ -328,40 +330,62 @@ function qualityLabels(options, option) {
 function RouteGeometryPreview({ points }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const polylineRef = useRef(null);
+  const keyConfigured = isGoogleMapsConfigured();
 
   useEffect(() => {
-    if (!containerRef.current || !Array.isArray(points) || points.length < 2) return undefined;
+    if (!keyConfigured || !containerRef.current || !Array.isArray(points) || points.length < 2) return undefined;
     const valid = points.filter(
       (p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]))
     );
     if (valid.length < 2) return undefined;
 
-    if (!mapRef.current) {
-      mapRef.current = L.map(containerRef.current, {
-        zoomControl: false,
-        attributionControl: false,
-        scrollWheelZoom: false,
-        dragging: false,
-      });
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 16 }).addTo(mapRef.current);
-    }
+    let cancelled = false;
+    loadGoogleMaps()
+      .then((googleObj) => {
+        if (cancelled || !googleObj?.maps || !containerRef.current) return;
+        const { maps } = googleObj;
+        const path = valid.map((p) => ({ lat: Number(p[0]), lng: Number(p[1]) }));
 
-    const map = mapRef.current;
-    const poly = L.polyline(valid, { color: '#087E83', weight: 4, opacity: 0.88 }).addTo(map);
-    map.fitBounds(poly.getBounds(), { padding: [14, 14] });
+        if (!mapRef.current) {
+          mapRef.current = new maps.Map(containerRef.current, {
+            center: path[0],
+            zoom: 7,
+            disableDefaultUI: true,
+            gestureHandling: 'none',
+          });
+        }
+        if (polylineRef.current) {
+          polylineRef.current.setMap(null);
+        }
+        polylineRef.current = new maps.Polyline({
+          path,
+          geodesic: true,
+          strokeColor: '#087E83',
+          strokeOpacity: 0.9,
+          strokeWeight: 4,
+          map: mapRef.current,
+        });
+        const bounds = new maps.LatLngBounds();
+        path.forEach((pt) => bounds.extend(pt));
+        mapRef.current.fitBounds(bounds, 14);
+      })
+      .catch(() => {});
 
     return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
+      cancelled = true;
+      if (polylineRef.current) {
+        polylineRef.current.setMap(null);
+        polylineRef.current = null;
       }
+      mapRef.current = null;
     };
-  }, [points]);
+  }, [keyConfigured, points]);
 
-  if (!Array.isArray(points) || points.length < 2) return null;
+  if (!keyConfigured || !Array.isArray(points) || points.length < 2) return null;
   return (
     <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-      <div ref={containerRef} className="h-32 w-full" aria-label="OSRM road route geometry preview" />
+      <div ref={containerRef} className="h-32 w-full" aria-label="Google Maps road route preview" />
     </div>
   );
 }
@@ -1127,7 +1151,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
             </label>
           </div>
           <div className="flex items-center justify-between gap-2 pt-1">
-            <p className="text-[10px] text-slate-500">Uses OSRM road distance ÷ mileage × price + tolls.</p>
+            <p className="text-[10px] text-slate-500">Uses road distance ÷ mileage × fuel price + tolls.</p>
             <button
               type="submit"
               disabled={savingVehicle}
@@ -1143,7 +1167,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
       {loading && !isReady ? (
         <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
           <Loader2 className="h-4 w-4 animate-spin text-[#087E83]" />
-          Searching train, bus GTFS, and OSRM road options...
+          Searching train, bus, and road travel options...
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -1151,9 +1175,9 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
             <div className="space-y-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
               <p className="font-semibold text-[#172B4D]">
                 {modeFilter === 'train'
-                  ? 'No direct or nearby train schedules returned for this route.'
+                  ? 'No suitable train options found for this journey.'
                   : modeFilter === 'bus'
-                  ? 'No verified GTFS bus schedule available between these stops.'
+                  ? 'No suitable bus options found for this route.'
                   : 'No routes returned for this filter.'}
               </p>
               <a

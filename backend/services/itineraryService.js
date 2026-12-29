@@ -1,11 +1,19 @@
 const crypto = require('crypto');
 const Trip = require('../models/Trip');
-const { ResearchError, geocodeDestination, fetchDestinationResearch, estimateTravelRoutes, validateCandidate } = require('./itineraryResearchService');
+const { GoogleMapsError, isValidCoordinates } = require('./googleMapsService');
+const { geocodeDestination, discoverDestinationPlaces } = require('./googlePlacesService');
+const { estimateTravelRoutes } = require('./googleRoutesService');
+const {
+  isPlaceWithinDestination,
+  scorePlaceForGroup,
+  selectDiverseCandidates,
+  findVerifiedReplacement,
+} = require('./itineraryLocationValidator');
 const { enrichPlacesWithMedia } = require('./placeMediaService');
-const { selectDiverseStateCandidates, findCuratedCityLandmarks } = require('../data/indiaDestinations');
 const { appendTripNotifications } = require('./notificationService');
 const {
   parseOpeningHours,
+  parseGoogleOpeningHours,
   formatMinutes12h,
   getWeekdayName,
   isOpenOnDate,
@@ -49,7 +57,7 @@ class BudgetExceededError extends ItineraryError {
       recommendedBudgetINR: Math.max(perPersonBudget, recommendation),
       durationDays,
       breakdownPerPersonINR: breakdown,
-      explanation: `The most affordable itinerary generated still estimates ₹${estimate.toLocaleString('en-IN')} per person across ${durationDays} days. This includes accommodation, food, transport, activities, and miscellaneous costs. Estimates are indicative and may change with live prices.`,
+      explanation: `The most affordable itinerary generated still estimates ₹${estimate.toLocaleString('en-IN')} per person across ${durationDays} days across food, local transport, activities, and incidentals. Estimates are indicative and do not include accommodation or live menu prices.`,
     };
   }
 }
@@ -239,97 +247,7 @@ function escapeRegex(value) {
  *    outrank weaker pop<=8 non-mustVisit matches and all non-matching stops).
  */
 function scoreCandidateForPreferences(place, memberProfiles) {
-  const categoryList = Array.isArray(place.categories) ? place.categories : [];
-  const haystack = [
-    place.name,
-    place.city,
-    place.category,
-    ...categoryList,
-    place.description,
-    place.cuisine,
-    ...(place.dietary || []),
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-
-  let score = 0;
-
-  // FAMOUS / ICONIC / MUST-VISIT BASE — never penalize distance from center.
-  if (Number.isFinite(Number(place.popularityScore))) {
-    score += Number(place.popularityScore) * 3;
-  }
-  if (place.mustVisit) {
-    score += 6;
-  }
-
-  for (const member of memberProfiles) {
-    const tokens = [...new Set(
-      [
-        member.travelVibe,
-        ...(member.interests || []),
-        ...(member.foodPreferences || []),
-        ...(member.activityPreferences || []),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .split(/[\s,/&]+/)
-        .filter((t) => t.length >= 3 && !PREFERENCE_STOPWORDS.has(t))
-    )];
-
-    let tokenBonus = 0;
-    for (const token of tokens) {
-      if (new RegExp(`\\b${escapeRegex(token)}\\b`).test(haystack)) {
-        tokenBonus += 3;
-        if (tokenBonus >= 6) break;
-      }
-    }
-    score += tokenBonus;
-
-    const vibeLower = String(member.travelVibe || '').toLowerCase();
-    const interestJoined = [
-      ...(member.interests || []),
-      ...(member.activityPreferences || []),
-    ].join(' ').toLowerCase();
-    const combined = `${vibeLower} ${interestJoined}`;
-
-    if (/\b(nature|hill|hills|mountain|scenic|eco|waterfall|valley|backwater|backwaters)\b/.test(combined) &&
-        /\b(park|garden|waterfall|peak|valley|nature|viewpoint|hill|hills|backwater|backwaters|lake|hill stations)\b/.test(haystack)) {
-      score += 8;
-    }
-    if (/\b(cultur\w*|food|heritage|histor\w*|museum|art|architect\w*)\b/.test(combined) &&
-        /\b(museum|monument|fort|palace|heritage|gallery|archaeological|historical|restaurant|cafe|food|culture)\b/.test(haystack)) {
-      score += 8;
-    }
-    if (/\b(adventure|trek\w*|hike|hiking|raft\w*|paragliding|camp\w*|thrill)\b/.test(combined) &&
-        /\b(peak|waterfall|cliff|fort|trail|cave|adventure|pass|trek\w*|rafting)\b/.test(haystack)) {
-      score += 8;
-    }
-    if (/\b(wildlife|safari|animal|bird|jungle|forest|national)\b/.test(combined) &&
-        /\b(wildlife|national park|sanctuary|tiger|rhino|lion|elephant|bird|safari)\b/.test(haystack)) {
-      score += 8;
-    }
-    if (/\b(beach\w*|coast\w*|sea|island\w*|ocean|sun)\b/.test(combined) &&
-        /\b(beach\w*|coast\w*|island\w*|lagoon|bay|cliff|shore|atoll)\b/.test(haystack)) {
-      score += 8;
-    }
-    if (/\b(shop\w*|market\w*|bazaar\w*|craft\w*|souvenir|handloom\w*)\b/.test(combined) &&
-        /\b(shopping|market\w*|bazaar\w*|craft\w*|handloom\w*|flea)\b/.test(haystack)) {
-      score += 8;
-    }
-    if (/\b(religio\w*|spirit\w*|pilgrim\w*|temple\w*|church\w*|monaster\w*|ashram\w*|mosque\w*|shrine\w*)\b/.test(combined) &&
-        /\b(religious|temple\w*|monaster\w*|church\w*|shrine\w*|ashram\w*|ghat\w*|stupa\w*|mosque\w*|gurudwara)\b/.test(haystack)) {
-      score += 8;
-    }
-    if (/\b(relax\w*|wellness|yoga|ayurveda|spa|calm|peace)\b/.test(combined) &&
-        /\b(park|garden|beach\w*|lake|viewpoint|wellness|backwater\w*|ashram|yoga|ayurveda|relaxation)\b/.test(haystack)) {
-      score += 8;
-    }
-  }
-  if (place.wikipediaTag || place.wikidataTag) score += 2;
-  if (place.openingHoursVerified) score += 1;
-  return score;
+  return scorePlaceForGroup(place, memberProfiles);
 }
 
 function promptFor(trip, mode, preferences, research, optimizationFeedback = '') {
@@ -343,12 +261,10 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
     activityPreferences: member.activityPreferences || [],
   }));
 
-  const isStateWide = research.scope === 'state_wide';
+  const isRegionWide = research.scope === 'region_wide';
   const scoredAttractions = [...research.attractions]
     .sort((a, b) => scoreCandidateForPreferences(b, memberProfiles) - scoreCandidateForPreferences(a, memberProfiles));
-  const rankedAttractions = isStateWide
-    ? selectDiverseStateCandidates(scoredAttractions, 50)
-    : scoredAttractions.slice(0, 50);
+  const rankedAttractions = selectDiverseCandidates(scoredAttractions, 50, isRegionWide);
   const rankedFood = [...research.food]
     .sort((a, b) => scoreCandidateForPreferences(b, memberProfiles) - scoreCandidateForPreferences(a, memberProfiles))
     .slice(0, 25);
@@ -356,38 +272,38 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
   const candidates = [
     ...rankedAttractions.map((place) => ({
       id: place.id,
+      googlePlaceId: place.googlePlaceId || '',
       name: place.name,
       kind: place.kind,
       category: place.category,
-      ...(place.categories?.length ? { categories: place.categories } : {}),
       ...(place.city ? { city: place.city } : {}),
-      ...(place.popularityScore ? { popularityScore: place.popularityScore, mustVisit: Boolean(place.mustVisit) } : {}),
-      ...(isStateWide && place.description ? { description: place.description } : {}),
-      ...(isStateWide && place.visitDurationMinutes ? { typicalVisitMinutes: place.visitDurationMinutes } : {}),
-      ...(isStateWide && Number.isFinite(place.estimatedCostINR) ? { estimatedCostINR: place.estimatedCostINR } : {}),
+      ...(Number.isFinite(place.rating) ? { rating: place.rating, userRatingCount: place.userRatingCount || 0 } : {}),
+      ...(place.description ? { description: place.description } : {}),
+      ...(place.priceLevel ? { priceLevel: place.priceLevel, priceLevelNote: place.priceLevelLabel } : {}),
       location: place.location,
+      address: place.address || place.location,
       latitude: place.lat,
       longitude: place.lon,
       openingHours: place.openingHours || 'Hours not verified',
       operatingDays: place.operatingDays || '',
-      feeTag: place.feeTag || '',
-      chargeTag: place.chargeTag || '',
-      distanceFromCenterKm: isStateWide ? null : (place.distanceFromDestinationKm ?? null),
-      source: place.sourceUrl,
+      distanceFromCenterKm: isRegionWide ? null : (place.distanceFromDestinationKm ?? null),
+      source: place.googleMapsUri || place.sourceUrl,
     })),
     ...rankedFood.map((place) => ({
       id: place.id,
+      googlePlaceId: place.googlePlaceId || '',
       name: place.name,
       kind: place.kind,
       category: place.category,
       ...(place.city ? { city: place.city } : {}),
+      ...(Number.isFinite(place.rating) ? { rating: place.rating, userRatingCount: place.userRatingCount || 0 } : {}),
+      ...(place.priceLevel ? { priceLevel: place.priceLevel, priceLevelNote: place.priceLevelLabel } : {}),
       location: place.location,
-      cuisine: place.cuisine || '',
-      dietary: place.dietary || [],
+      address: place.address || place.location,
       openingHours: place.openingHours || 'Hours not verified',
       latitude: place.lat,
       longitude: place.lon,
-      source: place.sourceUrl,
+      source: place.googleMapsUri || place.sourceUrl,
     })),
   ];
 
@@ -406,22 +322,22 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
   });
   const relaxedMode = memberProfiles.some((m) => /relax/i.test(String(m.travelVibe || '')));
 
-  const selectionInstruction = isStateWide
-    ? `THIS IS A STATE-WIDE TRIP ACROSS ${research.regionName || trip.destination}. Prioritize FAMOUS, ICONIC, MUST-VISIT tourist destinations (especially popularityScore=10 / mustVisit=true flagship icons) spread ACROSS DIFFERENT CITIES of ${research.regionName || trip.destination} — DO NOT recommend places just because they are close to one point or hotel. Route optimization comes SECOND: once you select the famous destinations matching the user preferences, group stops in the same city onto the same day when practical and match each day's food venue to that city when available. Use ${rankedAttractions.length >= duration * 3 ? 'three distinct attraction candidates per day (Morning, Afternoon, Evening) and NEVER repeat an attraction across different days' : 'up to three distinct attraction candidates per day without inventing places when candidates are limited'}. Name each day after the featured city/region (e.g., "Munnar Tea Hills" or "Alleppey Backwaters").`
-    : `Use ${rankedAttractions.length >= duration * 3 ? 'three distinct attraction candidates per day (Morning, Afternoon, Evening) and NEVER repeat an attraction across different days' : 'up to three distinct attraction candidates per day without inventing places when candidates are limited'}. Prioritize flagship iconic must-visit landmarks (popularityScore=10 / mustVisit=true, e.g., Charminar in Hyderabad) when present in the candidate list. Choose nearby places on the same day. Respect each place's openingHours and operatingDays for the exact weekday of that date—never schedule a place on a day it is closed. Keep total planned visit time plus travel within about ${relaxedMode ? '7–8' : '9–10'} hours/day, accounting for arrival on Day 1 and departure on the final day. Use 1 to 2 verified food venues per day matching foodPreferences when available.`;
+  const selectionInstruction = isRegionWide
+    ? `THIS IS A REGION-WIDE TRIP ACROSS ${research.regionName || trip.destination}. Prioritize top-rated, iconic tourist destinations spread across different areas of ${research.regionName || trip.destination}. Group geographically nearby stops on the same day and match dining venues to the same area when available. Use ${rankedAttractions.length >= duration * 3 ? 'three distinct attraction candidates per day (Morning, Afternoon, Evening) and NEVER repeat an attraction across different days' : 'up to three distinct attraction candidates per day without inventing places when candidates are limited'}.`
+    : `Use ${rankedAttractions.length >= duration * 3 ? 'three distinct attraction candidates per day (Morning, Afternoon, Evening) and NEVER repeat an attraction across different days' : 'up to three distinct attraction candidates per day without inventing places when candidates are limited'}. Prioritize highly rated landmarks matching group interests and vibes, clustering nearby places on the same day to avoid unnecessary backtracking. Respect each place's openingHours and operatingDays for that weekday—never schedule a closed place. Keep planned visit + travel time within about ${relaxedMode ? '7–8' : '9–10'} hours/day, accounting for arrival on Day 1 and departure on the final day. Use 1 to 2 verified food venues per day matching foodPreferences and budget tier.`;
 
   return [
     'Create a realistic, source-constrained, day-wise travel itinerary as JSON.',
-    `Attractions and food venues MUST be selected only by exact id from the supplied ${isStateWide ? 'verified curated Indian tourism' : 'OpenStreetMap'} candidate list. Never invent, rename, or add any attraction or venue. Do not return coordinates or locations; the server will attach source data.`,
+    'Attractions and food venues MUST be selected only by exact `id` from the supplied Google Maps Places candidate list. Never invent, rename, or add any unverified attraction or restaurant. Do not return coordinates or addresses; the server attaches verified Google Maps details.',
     selectionInstruction,
-    'The per-person budget is a hard maximum for the complete trip, not a per-day budget. Estimate the full trip total across every date and keep its sum at or below perPersonBudgetINR. Daily allocations are planning targets that sum to the whole-trip budget; costs may be higher on some days and lower on others as long as the complete trip total stays within the cap.',
-    'Include per-person estimates in Indian Rupees for accommodation, food, local in-destination transport only, activity fees, and miscellaneous expenses. Do not include travel from the starting location to the destination, airport/station transfers for that main journey, or the return journey; those costs are planned separately by Wanderly transportation options. Divide shared group expenses by accepted group size. These are estimates, not live prices. Prefer free attractions (feeTag="no"), affordable local food, and public transport when needed to fit the whole-trip cap.',
-    'For group plans balance all supplied members\' interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description and weather summary when provided. Consider only the supplied member profiles; do not infer preferences for other accepted members or invitees.',
-    'Return exactly one day for every date, in order, from the trip start through end date. Use short, useful activity descriptions and meal guidance. No markdown.',
+    'The per-person budget is a hard maximum for the complete trip. Keep the sum of all days at or below perPersonBudgetINR.',
+    'Include realistic per-person estimates in Indian Rupees for food (using Google priceLevel tier as an approximate budget guide—never claim exact dish/menu prices), local in-destination transport, activity entry estimates (use 0 for free parks/monuments/public places or when unknown), and miscellaneous costs. Set accommodationCostPerPersonINR to 0 because accommodation is booked separately. Do not include intercity arrival/return journey fares; Wanderly plans those in the Transportation tab.',
+    'For group plans balance all supplied members\' interests, travel vibes, foodPreferences, accommodationPreferences, and activityPreferences, as well as the trip description and weather summary when provided. Consider only the supplied member profiles.',
+    'Return exactly one day for every date, in order, from trip start through end date. Keep descriptions concise and helpful. No markdown.',
     JSON.stringify({
       trip: {
         destination: trip.destination,
-        ...(isStateWide ? { scope: 'state_wide', regionName: research.regionName, planningPriority: 'famous_destinations_across_entire_state_first_route_second' } : {}),
+        ...(isRegionWide ? { scope: 'region_wide', regionName: research.regionName } : {}),
         startingLocation: trip.startingLocation || trip.destination,
         description: trip.description || '',
         weatherSummary: trip.weatherSummary || '',
@@ -437,7 +353,7 @@ function promptFor(trip, mode, preferences, research, optimizationFeedback = '')
         dailyBudgetTargetsINR: dailyCaps,
       },
       consideredMemberPreferences: memberProfiles,
-      [isStateWide ? 'verifiedFamousDestinationsAcrossState' : 'verifiedOpenStreetMapCandidates']: candidates,
+      verifiedGooglePlacesCandidates: candidates,
       optimizationFeedback,
     }),
   ].join('\n\n');
@@ -733,27 +649,27 @@ function geographicDistanceKm(from, to) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function isVerifiedResearchPlace(place, destinationPoint, research = null) {
+function isVerifiedResearchPlace(place, destinationPoint) {
   if (!place) return false;
-  // Curated famous Indian state-wide destinations do NOT get filtered by a small center radius.
-  if (
-    /^curated\/[a-z0-9-]+$/.test(place.id || '') &&
-    (place.source === 'curated_india' || research?.scope === 'state_wide')
-  ) {
-    let curatedUrl;
-    try { curatedUrl = new URL(place.sourceUrl); } catch { return false; }
-    if (curatedUrl.protocol !== 'https:') return false;
-    return Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon)) &&
-      Number(place.lat) >= -90 && Number(place.lat) <= 90 &&
-      Number(place.lon) >= -180 && Number(place.lon) <= 180;
-  }
-  if (!/^(node|way|relation)\/[1-9]\d*$/.test(place.id || '')) return false;
+  if (!place.id || (!String(place.id).startsWith('gplace_') && !place.googlePlaceId)) return false;
   let sourceUrl;
-  try { sourceUrl = new URL(place.sourceUrl); } catch { return false; }
-  if (sourceUrl.protocol !== 'https:' || sourceUrl.hostname !== 'www.openstreetmap.org') return false;
-  const configuredRadius = Number(process.env.OSM_SEARCH_RADIUS_METERS);
-  const radiusMeters = Math.min(35000, Math.max(12000, Number.isFinite(configuredRadius) && configuredRadius > 0 ? configuredRadius : 25000));
-  return validateCandidate(place, destinationPoint, radiusMeters, place.countryBoundaryVerified === true).ok;
+  try {
+    sourceUrl = new URL(place.googleMapsUri || place.sourceUrl);
+  } catch {
+    return false;
+  }
+  if (sourceUrl.protocol !== 'https:') return false;
+  return isPlaceWithinDestination(place, destinationPoint).ok;
+}
+
+function resolvePriceMeta(place, cost) {
+  if (place?.priceLevel === 'PRICE_LEVEL_FREE' && cost === 0) {
+    return { priceStatus: 'verified', priceNote: 'Free entry (Google Places)' };
+  }
+  if (cost > 0) {
+    return { priceStatus: 'estimated', priceNote: 'Estimated per-person cost (not live pricing)' };
+  }
+  return { priceStatus: 'unavailable', priceNote: 'Entry fee unavailable; verify locally' };
 }
 
 function buildMealBreaks(dayActivities, isRelaxed) {
@@ -782,16 +698,6 @@ function buildMealBreaks(dayActivities, isRelaxed) {
   ];
 }
 
-function resolvePriceMeta(place, cost) {
-  if (place?.feeTag === 'no' && cost === 0) {
-    return { priceStatus: 'verified', priceNote: 'Free entry (OpenStreetMap)' };
-  }
-  if (cost > 0) {
-    return { priceStatus: 'estimated', priceNote: 'Estimated per-person cost (not live)' };
-  }
-  return { priceStatus: 'unavailable', priceNote: 'Entry fee not published; check locally' };
-}
-
 function validateAndNormalize(plan, trip, mode, preferences, research, routeTimes) {
   const durationDays = Math.round((Date.parse(`${trip.endDate}T00:00:00Z`) - Date.parse(`${trip.startDate}T00:00:00Z`)) / 86400000) + 1;
   if (!plan || !Array.isArray(plan.days) || plan.days.length !== durationDays) {
@@ -809,9 +715,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
   const enforceUniqueAcrossTrip = research.attractions.length >= durationDays * 3;
   const isRelaxedVibe = (preferences.considered || []).some((m) => /relax/i.test(String(m.vibe || '')));
   const limitedAttractionsNotice = !enforceUniqueAcrossTrip && durationDays > 1
-    ? (research.scope === 'state_wide'
-      ? `Wanderly curated ${research.attractions.length} iconic destination${research.attractions.length === 1 ? '' : 's'} across ${research.regionName || trip.destination}. Wanderly paced the trip without inventing unverified places.`
-      : `OpenStreetMap verified ${research.attractions.length} distinct attraction${research.attractions.length === 1 ? '' : 's'} near ${trip.destination}. Wanderly paced the trip without inventing unverified places.`)
+    ? `Google Maps verified ${research.attractions.length} distinct attraction${research.attractions.length === 1 ? '' : 's'} near ${trip.destination}. Wanderly paced the trip without inventing unverified places.`
     : '';
 
   plan.days.forEach((plannedDay, index) => {
@@ -877,24 +781,38 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       if (enforceUniqueAcrossTrip && tripUsedPlaceIds.has(place.id)) {
         throw new ItineraryError(`Gemini repeated an attraction across multiple days (${place.name}). No changes were saved; try again.`, 502);
       }
-      const parsedHours = parseOpeningHours(place.openingHoursRaw || place.openingHours);
+      let effectivePlace = place;
+      let parsedHours = effectivePlace.parsedOpeningHours || parseOpeningHours(effectivePlace.openingHoursRaw || effectivePlace.openingHours);
       if (parsedHours.verified && !isOpenOnDate(parsedHours, expectedDate)) {
-        throw new ItineraryError(`${place.name} appears closed on ${expectedDate} (${getWeekdayName(expectedDate)}). Regenerating with open stops.`, 502);
+        const replacement = findVerifiedReplacement(
+          research.attractions,
+          new Set([...tripUsedPlaceIds, ...dayPlaceIds, effectivePlace.id]),
+          expectedDate,
+          research.destinationPoint
+        );
+        if (!replacement) {
+          throw new ItineraryValidationError(
+            `${effectivePlace.name} appears closed on ${expectedDate} (${getWeekdayName(expectedDate)}). Regenerating with open stops.`,
+            { reason: 'closed_on_visit_date', dayNumber, placeId: effectivePlace.id }
+          );
+        }
+        effectivePlace = replacement;
+        parsedHours = effectivePlace.parsedOpeningHours || parseOpeningHours(effectivePlace.openingHoursRaw || effectivePlace.openingHours);
       }
       if (typeof activity.description !== 'string' || activity.description.trim().length < 8 ||
           activity.description.length > 400 || !Number.isInteger(activity.visitDurationMinutes) ||
           activity.visitDurationMinutes < 30 || activity.visitDurationMinutes > 300) {
         throw new ItineraryValidationError(
           `Gemini returned invalid activity details for day ${dayNumber}. No changes were saved.`,
-          { reason: 'invalid_activity_details', dayNumber, placeId: place.id, slot: activity.slot }
+          { reason: 'invalid_activity_details', dayNumber, placeId: effectivePlace.id, slot: activity.slot }
         );
       }
       const cost = ensureNonNegativeWhole(activity.estimatedCostPerPersonINR, 'activity cost');
       activitySlots.add(activity.slot);
-      dayPlaceIds.add(place.id);
-      tripUsedPlaceIds.add(place.id);
+      dayPlaceIds.add(effectivePlace.id);
+      tripUsedPlaceIds.add(effectivePlace.id);
       dayActivitiesCost += cost;
-      dayAttractions.push({ source: activity, place, cost, parsedHours });
+      dayAttractions.push({ source: activity, place: effectivePlace, cost, parsedHours });
     }
     if (enforceUniqueAcrossTrip && activitySlots.size !== 3) {
       throw new ItineraryValidationError(
@@ -939,18 +857,26 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       dayFoodIds.add(place.id);
       return {
         name: place.name,
-        location: place.address || place.location || trip.destination,
-        cuisine: place.cuisine || '',
+        location: place.location || trip.destination,
+        address: place.address || place.location || trip.destination,
+        cuisine: place.category || '',
         openingHours: place.openingHours || 'Hours not verified',
         recommendation: item.recommendation.trim(),
+        rating: Number.isFinite(place.rating) ? place.rating : null,
+        userRatingCount: Number(place.userRatingCount) || 0,
+        priceLevel: place.priceLevel || '',
+        priceLevelLabel: place.priceLevelLabel || 'Estimated dining tier (not live menu prices)',
+        googlePlaceId: place.googlePlaceId || '',
+        googleMapsUri: place.googleMapsUri || place.sourceUrl || '',
         sourceId: place.id,
-        sourceUrl: place.sourceUrl,
+        sourceUrl: place.googleMapsUri || place.sourceUrl,
         coords: [place.lat, place.lon],
       };
     });
 
+    ensureNonNegativeWhole(plannedDay.accommodationCostPerPersonINR, 'accommodation');
     const categoryCosts = {
-      accommodation: ensureNonNegativeWhole(plannedDay.accommodationCostPerPersonINR, 'accommodation'),
+      accommodation: 0,
       food: ensureNonNegativeWhole(plannedDay.foodCostPerPersonINR, 'food'),
       transport: ensureNonNegativeWhole(plannedDay.transportCostPerPersonINR, 'transport'),
       activities: dayActivitiesCost,
@@ -982,7 +908,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       activities: dayAttractions.map(({ source, place, cost, parsedHours }) => {
         const priceMeta = resolvePriceMeta(place, cost);
         return {
-          id: place.source === 'curated_india' ? `curated-${crypto.randomUUID()}` : `osm-${crypto.randomUUID()}`,
+          id: `gplace-${crypto.randomUUID()}`,
           slot: source.slot,
           title: place.name,
           location: place.location || trip.destination,
@@ -1008,8 +934,14 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
           imageSourceUrl: '',
           coords: [place.lat, place.lon],
           sourceId: place.id,
-          sourceUrl: place.sourceUrl,
+          sourceUrl: place.googleMapsUri || place.sourceUrl,
           googlePlaceId: place.googlePlaceId || '',
+          googleMapsUri: place.googleMapsUri || place.sourceUrl || '',
+          category: place.category || '',
+          rating: Number.isFinite(place.rating) ? place.rating : null,
+          userRatingCount: Number(place.userRatingCount) || 0,
+          priceLevel: place.priceLevel || '',
+          priceLevelLabel: place.priceLevelLabel || '',
           _parsedHours: parsedHours,
         };
       }),
@@ -1041,7 +973,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       return {
         durationMinutes: routed,
         distanceKm: Number((geographicDistanceKm(from, to) * 1.3).toFixed(1)),
-        source: 'osrm',
+        source: 'google_routes',
       };
     }
     const km = geographicDistanceKm(from, to);
@@ -1060,8 +992,8 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     }));
     const isArrivalDay = durationDays > 1 && dayIdx === 0 && Boolean(trip.startingLocation && trip.startingLocation.toLowerCase() !== trip.destination.toLowerCase());
     let cursorMinutes = (isArrivalDay || isRelaxedVibe) ? 9 * 60 + 30 : 9 * 60;
-    const isStateWideTrip = research.scope === 'state_wide';
-    let previous = isStateWideTrip ? null : center;
+    const isRegionWideTrip = research.scope === 'region_wide';
+    let previous = isRegionWideTrip ? null : center;
 
     while (pending.length) {
       if (previous) {
@@ -1070,7 +1002,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       const next = pending.shift();
       const leg = previous
         ? legMetric(previous, next.place)
-        : { durationMinutes: 0, distanceKm: 0, source: 'osrm' };
+        : { durationMinutes: 0, distanceKm: 0, source: 'google_routes' };
       const travelBuffer = ordered.length === 0 ? 10 : (ordered.length === 1 ? (isRelaxedVibe ? 75 : 60) : 20);
       const desiredStart = ordered.length === 0 ? cursorMinutes : cursorMinutes + leg.durationMinutes + travelBuffer;
       const visitMins = next.activity.visitDurationMinutes || 90;
@@ -1082,7 +1014,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
       next.activity.travelDistanceKm = leg.distanceKm;
       next.activity.travelEstimateSource = leg.source;
       next.activity.travelFrom = ordered.length === 0
-        ? (isStateWideTrip ? (next.place.city || trip.destination) : 'Destination center')
+        ? (next.place.city || trip.destination)
         : ordered[ordered.length - 1].title;
       next.activity.slot = DAY_SLOTS[ordered.length] || 'Evening';
       next.activity.startTime = formatMinutes12h(startMinutes);
@@ -1100,7 +1032,7 @@ function validateAndNormalize(plan, trip, mode, preferences, research, routeTime
     day.activities = ordered;
 
     const dayHours = ordered.reduce((sum, activity) => sum + activity.visitDurationMinutes + activity.travelTimeMinutes, 0);
-    const maxDayMinutes = isStateWideTrip ? 960 : 600;
+    const maxDayMinutes = isRegionWideTrip ? 960 : 600;
     if (dayHours > maxDayMinutes) {
       throw new ItineraryError(`The route for day ${day.day} is too long to be realistic. No changes were saved; try again.`, 422);
     }
@@ -1137,7 +1069,7 @@ function snapshotCurrent(trip, reason) {
     perPersonBudget: meta.perPersonBudget || 0,
     totalBudget: meta.totalBudget || 0,
     budgetBreakdown: meta.budgetBreakdown || {},
-    sourceAttribution: meta.sourceAttribution || 'OpenStreetMap contributors',
+    sourceAttribution: meta.sourceAttribution || 'Google Maps Platform',
     days: trip.itinerary.map((day) => day.toObject ? day.toObject() : day),
   });
   if (trip.itineraryVersions.length > MAX_VERSION_HISTORY) trip.itineraryVersions.shift();
@@ -1172,7 +1104,7 @@ function buildCorrectiveFeedback(error, research, preferences) {
   return [
     `CORRECTION REQUIRED: Your previous itinerary failed validation: ${error.message}`,
     'Regenerate the complete itinerary fixing this failure.',
-    'Rules: (1) Use ONLY exact placeId values from the verified OpenStreetMap lists below—never invent, alter, shorten, or mix attraction and food IDs. (2) Within every day, choose 3 distinct attraction placeIds and assign each of Morning, Afternoon, and Evening exactly once with no duplicate places and no duplicate slots. (3) Avoid repeating attractions across days when enough candidates exist. (4) Use 1 to 2 distinct verified food placeIds per day.',
+    'Rules: (1) Use ONLY exact placeId values from the verified Google Maps lists below—never invent, alter, shorten, or mix attraction and food IDs. (2) Within every day, choose 3 distinct attraction placeIds and assign each of Morning, Afternoon, and Evening exactly once with no duplicate places and no duplicate slots. (3) Avoid repeating attractions across days when enough candidates exist. (4) Use 1 to 2 distinct verified food placeIds per day.',
     `Verified attraction placeIds (activities ONLY): ${verifiedAttractions}.`,
     `Verified food placeIds (foodRecommendations ONLY): ${verifiedFood}.`,
   ].join(' ');
@@ -1206,35 +1138,19 @@ async function generateAndSaveItinerary(trip, {
   const preferenceData = selectPreferences(trip, mode);
   const startingFingerprint = generationFingerprint(trip, mode);
   const origin = trip.startingLocation || trip.destination;
+  const aggregatedPrefs = {
+    vibe: (preferenceData.considered || []).map((m) => m.vibe).filter(Boolean).join(', '),
+    interests: [...new Set((preferenceData.considered || []).flatMap((m) => m.interests || []))],
+    foodPreferences: [...new Set((preferenceData.considered || []).flatMap((m) => m.foodPreferences || []))],
+    activityPreferences: [...new Set((preferenceData.considered || []).flatMap((m) => m.activityPreferences || []))],
+  };
+
   let research;
   try {
     const destinationPoint = await geocodeDestination(trip.destination);
-    console.info(`[Itinerary research] Verified destination center=${destinationPoint.lat.toFixed(5)},${destinationPoint.lon.toFixed(5)} country=${destinationPoint.countryCode || 'unknown'}`);
-    research = await fetchDestinationResearch(trip.destination, origin, destinationPoint);
-    // For Indian city queries (e.g. "Hyderabad", "Jaipur", "Kochi"), ensure iconic curated
-    // landmarks like Charminar are always included alongside OSM venues without dropping OSM data.
-    if (research.scope !== 'state_wide' && research.destinationPoint?.countryCode === 'in') {
-      const cityIcons = findCuratedCityLandmarks(trip.destination);
-      if (cityIcons.length > 0) {
-        const existingNames = new Set(
-          (research.attractions || []).map((place) => String(place.name || '').toLowerCase().trim())
-        );
-        const missingIcons = cityIcons.filter((icon) => {
-          const iconLower = icon.name.toLowerCase();
-          const iconPrimary = iconLower.split(/\s*[&,(]/)[0].trim();
-          return !existingNames.has(iconLower) &&
-            ![...existingNames].some((name) => iconPrimary.length >= 4 && (name.includes(iconPrimary) || iconPrimary.includes(name)));
-        });
-        if (missingIcons.length > 0) {
-          research = {
-            ...research,
-            attractions: [...missingIcons, ...(research.attractions || [])],
-          };
-        }
-      }
-    }
+    research = await discoverDestinationPlaces(trip.destination, origin, destinationPoint, aggregatedPrefs);
   } catch (error) {
-    if (error instanceof ResearchError) throw new ItineraryError(error.message, error.statusCode);
+    if (error instanceof GoogleMapsError) throw new ItineraryError(error.message, error.statusCode);
     throw error;
   }
   const MAX_CORRECTIVE_ATTEMPTS = 2;
@@ -1268,10 +1184,10 @@ async function generateAndSaveItinerary(trip, {
     ]).filter(Boolean))];
     const selectedPlaces = selectedActivityIds.map((id) => research.attractions.find((place) => place.id === id)).filter(Boolean);
     const placeById = new Map([...research.attractions, ...research.food].map((place) => [place.id, place]));
-    console.info(`[Itinerary generation] Gemini selected OSM candidates=${JSON.stringify(selectedIds.map((id) => {
-      const place = placeById.get(id);
-      return { id, lat: place?.lat ?? null, lon: place?.lon ?? null, verified: Boolean(place) };
-    }))}`);
+    const selectedSummary = selectedIds.map((id) => ({ id, verified: placeById.has(id) }));
+    if (selectedSummary.some((s) => !s.verified)) {
+      console.warn('[Itinerary generation] AI selected unverified candidate IDs, triggering validation retry.');
+    }
     const destinationCenter = {
       id: 'destination-center',
       lat: research.destinationPoint.lat,
@@ -1367,9 +1283,7 @@ async function generateAndSaveItinerary(trip, {
     budgetBreakdown: normalized.budgetBreakdown,
     transportCostBasis: 'local_only',
     priceBasis: 'Estimated only; prices are not live.',
-    sourceAttribution: research.scope === 'state_wide'
-      ? `Curated famous destinations from Incredible India & ${research.regionName} Tourism (${research.tourismSource || 'official tourism'}).${(research.attractions || []).some((p) => p.enrichmentProvider === 'google_places') ? ' Place verification & Place IDs powered by Google Maps.' : (research.attractions || []).some((p) => p.enrichmentProvider === 'geoapify') ? ' Geocoding enriched via Geoapify.' : ''} Routes via OSRM. Images via Wikimedia Commons / Wikipedia.`
-      : 'Place names, locations, and coordinates from OpenStreetMap contributors. Attraction images via Wikimedia Commons / Wikipedia.',
+    sourceAttribution: 'Google Maps Platform (Places & Routes)',
     limitedAttractionsNotice: normalized.limitedAttractionsNotice || '',
     weatherNote: latestTrip.weatherSummary || '',
     version,

@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { estimateDrivingRoute } = require('../itineraryResearchService');
+const { estimateDrivingRoute } = require('../googleRoutesService');
 const {
   resolveNearbyRailwayStations,
   fetchRailCoreStationByCode,
@@ -557,9 +557,9 @@ async function searchRailCoreMultiStation({
           fareCurrency: 'INR',
           farePerPersonINR: accessTransfer.perPersonCostINR,
           fareStatus: 'estimated',
-          fareSource: `Estimated road transfer: ₹${accessTransfer.totalVehicleCostINR.toLocaleString('en-IN')} vehicle (${accessRoad.distanceKm} km via OSRM) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
-          source: 'OSRM + OpenStreetMap',
-          sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
+          fareSource: `Estimated road transfer: ₹${accessTransfer.totalVehicleCostINR.toLocaleString('en-IN')} vehicle (${accessRoad.distanceKm} km road) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
+          source: 'Google Routes API',
+          sourceUrl: 'https://developers.google.com/maps/documentation/routes/',
           departureAt: '',
           arrivalAt: '',
         });
@@ -601,9 +601,9 @@ async function searchRailCoreMultiStation({
           fareCurrency: 'INR',
           farePerPersonINR: egressTransfer.perPersonCostINR,
           fareStatus: 'estimated',
-          fareSource: `Estimated road transfer: ₹${egressTransfer.totalVehicleCostINR.toLocaleString('en-IN')} vehicle (${egressRoad.distanceKm} km via OSRM) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
-          source: 'OSRM + OpenStreetMap',
-          sourceUrl: 'https://project-osrm.org/docs/v26.5.0/http/',
+          fareSource: `Estimated road transfer: ₹${egressTransfer.totalVehicleCostINR.toLocaleString('en-IN')} vehicle (${egressRoad.distanceKm} km road) ÷ ${travelerCount} traveler${travelerCount === 1 ? '' : 's'}.`,
+          source: 'Google Routes API',
+          sourceUrl: 'https://developers.google.com/maps/documentation/routes/',
           departureAt: '',
           arrivalAt: '',
         });
@@ -671,7 +671,7 @@ async function searchRailCoreMultiStation({
         fareSource:
           ticketFare !== null
             ? hasTransfers
-              ? `Actual RailCore ticket ₹${ticketFare.toLocaleString('en-IN')} (${selectedClassCode})${classSummaryStr} + Est. road transfer ₹${transferCostPerPersonINR.toLocaleString('en-IN')}/person (${transferDistanceKm} km via OSRM, ₹${transferVehicleCostINR.toLocaleString('en-IN')} vehicle ÷ ${travelerCount}).`
+              ? `Actual RailCore ticket ₹${ticketFare.toLocaleString('en-IN')} (${selectedClassCode})${classSummaryStr} + Est. road transfer ₹${transferCostPerPersonINR.toLocaleString('en-IN')}/person (${transferDistanceKm} km road, ₹${transferVehicleCostINR.toLocaleString('en-IN')} vehicle ÷ ${travelerCount}).`
               : `RailCore API (${selectedClassCode || 'Standard'} class${classSummaryStr}).`
             : 'Schedule returned by RailCore API; fare unavailable.',
         fareIncludesTransfers: Boolean(ticketFare !== null && !hasTransfers),
