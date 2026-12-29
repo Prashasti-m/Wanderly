@@ -884,6 +884,7 @@ async function generateTransportationPlan(trip) {
     endDate: anchors.endDate,
     travelerCount: anchors.travelerCount,
     perPersonBudgetINR: anchors.perPersonBudgetINR,
+    usingPrivateVehicle: trip.transportationPlan?.usingPrivateVehicle ?? null,
     vehicleConfig: {
       fuelType: normalizedCfg.fuelType,
       mileage: normalizedCfg.mileage,

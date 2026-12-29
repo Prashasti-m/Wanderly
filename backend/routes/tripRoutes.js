@@ -45,6 +45,7 @@ const {
   searchTransportation,
   selectTransportationOption,
   updateVehicleSettings,
+  findFuelStations,
 } = require('../controllers/transportationController');
 const {
   addPackingItem,
@@ -79,6 +80,7 @@ router.post('/:tripId/itinerary/activities', addItineraryActivity);
 router.post('/:tripId/transportation/search', itineraryGenerationLimiter, searchTransportation);
 router.put('/:tripId/transportation/selection', selectTransportationOption);
 router.put('/:tripId/transportation/vehicle-settings', updateVehicleSettings);
+router.post('/:tripId/transportation/fuel-stations', itineraryGenerationLimiter, findFuelStations);
 router.post('/:tripId/voting-places', addVotingPlace);
 router.post('/:tripId/voting-places/:placeId/vote', voteOnPlace);
 router.post('/:tripId/packing', addPackingItem);

@@ -11,6 +11,7 @@ import {
   CircleAlert,
   Clock3,
   ExternalLink,
+  Flame,
   Footprints,
   Fuel,
   Loader2,
@@ -21,11 +22,14 @@ import {
   Route as RouteIcon,
   Settings2,
   TrainFront,
+  Truck,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { tripService } from '../../services/tripService';
 import { useTrips } from '../../context/TripContext';
 import { formatCurrency } from '../../utils/formatters';
+import SmartStationFinder from './SmartStationFinder';
 
 const FUEL_PRESETS = {
   petrol: { label: 'Petrol', mileage: 16, priceINR: 105, unit: 'L' },
@@ -33,6 +37,13 @@ const FUEL_PRESETS = {
   cng: { label: 'CNG', mileage: 24, priceINR: 85, unit: 'kg' },
   ev: { label: 'Electric (EV)', mileage: 6.5, priceINR: 10, unit: 'kWh' },
 };
+
+const VEHICLE_TYPE_OPTIONS = [
+  { id: 'petrol', label: 'Petrol', subtitle: 'Petrol pumps', Icon: Fuel, activeClass: 'border-orange-400 bg-orange-50 text-orange-800', iconClass: 'bg-orange-100 text-orange-600' },
+  { id: 'diesel', label: 'Diesel', subtitle: 'Diesel stations', Icon: Truck, activeClass: 'border-slate-500 bg-slate-100 text-slate-800', iconClass: 'bg-slate-200 text-slate-700' },
+  { id: 'ev', label: 'Electric Vehicle (EV)', subtitle: 'EV chargers', Icon: Zap, activeClass: 'border-emerald-500 bg-emerald-50 text-emerald-800', iconClass: 'bg-emerald-100 text-emerald-600' },
+  { id: 'cng', label: 'CNG', subtitle: 'CNG stations', Icon: Flame, activeClass: 'border-sky-500 bg-sky-50 text-sky-800', iconClass: 'bg-sky-100 text-sky-600' },
+];
 
 const BADGE_STYLES = {
   Fastest: 'border border-amber-200/70 bg-amber-50 text-amber-700',
@@ -701,6 +712,16 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
   const plan = trip.transportationPlan;
   const isReady = Boolean(trip.itinerary?.length && trip.startingLocation?.trim() && planMatchesTrip(plan, trip));
 
+  const [usingPrivateVehicle, setUsingPrivateVehicle] = useState(() =>
+    typeof plan?.usingPrivateVehicle === 'boolean' ? plan.usingPrivateVehicle : null
+  );
+
+  useEffect(() => {
+    if (typeof plan?.usingPrivateVehicle === 'boolean') {
+      setUsingPrivateVehicle(plan.usingPrivateVehicle);
+    }
+  }, [plan?.usingPrivateVehicle]);
+
   const [vehicleForm, setVehicleForm] = useState(() => ({
     fuelType: plan?.vehicleConfig?.fuelType || 'petrol',
     mileage: String(plan?.vehicleConfig?.mileage || FUEL_PRESETS.petrol.mileage),
@@ -760,6 +781,21 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
     }
   };
 
+  const handlePrivateVehicleChoice = async (nextChoice) => {
+    setUsingPrivateVehicle(nextChoice);
+    if (isReadOnly || !plan?.generatedAt) return;
+    setError('');
+    try {
+      const result = await tripService.updateTransportationVehicleSettings(trip.id, {
+        usingPrivateVehicle: nextChoice,
+      });
+      if (result.trip) updateTrip(trip.id, result.trip);
+      else if (result.transportationPlan) updateTrip(trip.id, { transportationPlan: result.transportationPlan });
+    } catch (err) {
+      setError(err.message || 'Unable to save private vehicle preference.');
+    }
+  };
+
   const handleFuelTypeChange = (nextType) => {
     const preset = FUEL_PRESETS[nextType] || FUEL_PRESETS.petrol;
     setVehicleForm((prev) => ({
@@ -770,6 +806,32 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
     }));
   };
 
+  const handleSelectVehicleTypeCard = async (nextType) => {
+    const preset = FUEL_PRESETS[nextType] || FUEL_PRESETS.petrol;
+    handleFuelTypeChange(nextType);
+    if (isReadOnly || !plan?.generatedAt) return;
+    setSavingVehicle(true);
+    setError('');
+    try {
+      const payload = {
+        usingPrivateVehicle: true,
+        fuelType: nextType,
+        mileage: preset.mileage,
+        fuelPriceINR: preset.priceINR,
+        tollChargesINR: vehicleForm.tollChargesINR === '' ? null : Number(vehicleForm.tollChargesINR),
+        otherCostsINR: Number(vehicleForm.otherCostsINR) || 0,
+        passengers: Math.max(1, Number(vehicleForm.passengers) || 1),
+      };
+      const result = await tripService.updateTransportationVehicleSettings(trip.id, payload);
+      if (result.trip) updateTrip(trip.id, result.trip);
+      else if (result.transportationPlan) updateTrip(trip.id, { transportationPlan: result.transportationPlan });
+    } catch (err) {
+      setError(err.message || 'Unable to recalculate private vehicle cost.');
+    } finally {
+      setSavingVehicle(false);
+    }
+  };
+
   const handleApplyVehicleSettings = async (e) => {
     e.preventDefault();
     if (isReadOnly) return;
@@ -777,6 +839,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
     setError('');
     try {
       const payload = {
+        ...(usingPrivateVehicle !== null ? { usingPrivateVehicle } : {}),
         fuelType: vehicleForm.fuelType,
         mileage: Number(vehicleForm.mileage) || FUEL_PRESETS[vehicleForm.fuelType]?.mileage || 16,
         fuelPriceINR: Number(vehicleForm.fuelPriceINR) || 0,
@@ -853,6 +916,108 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
   const manualLinks = manualRouteLinks(
     activeDirection === 'outbound' ? plan?.origin || trip.startingLocation : plan?.destination || trip.destination,
     activeDirection === 'outbound' ? plan?.destination || trip.destination : plan?.origin || trip.startingLocation
+  );
+
+  const privateVehicleOptions = activeOptions.filter((opt) => opt.mode === 'car' || opt.mode === 'taxi');
+
+  const vehicleCalculatorForm = (
+    <form
+      onSubmit={handleApplyVehicleSettings}
+      className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs"
+    >
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1.5 font-bold text-[#172B4D]">
+          <Fuel className="h-3.5 w-3.5 text-[#087E83]" /> Private Vehicle Calculator
+        </span>
+        <span className="text-[10px] text-slate-500">Shared per passenger</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <label className="space-y-1">
+          <span className="text-[10px] font-semibold text-slate-600">Fuel type</span>
+          <select
+            value={vehicleForm.fuelType}
+            onChange={(e) => handleFuelTypeChange(e.target.value)}
+            disabled={isReadOnly}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D] disabled:opacity-60"
+          >
+            {Object.entries(FUEL_PRESETS).map(([key, preset]) => (
+              <option key={key} value={key}>{preset.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="text-[10px] font-semibold text-slate-600">Passengers sharing</span>
+          <input
+            type="number"
+            min="1"
+            value={vehicleForm.passengers}
+            onChange={(e) => setVehicleForm((p) => ({ ...p, passengers: e.target.value }))}
+            disabled={isReadOnly}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D] disabled:opacity-60"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[10px] font-semibold text-slate-600">
+            Mileage (km/{FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})
+          </span>
+          <input
+            type="number"
+            step="0.5"
+            min="1"
+            value={vehicleForm.mileage}
+            onChange={(e) => setVehicleForm((p) => ({ ...p, mileage: e.target.value }))}
+            disabled={isReadOnly}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D] disabled:opacity-60"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[10px] font-semibold text-slate-600">
+            Fuel price (₹/{FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})
+          </span>
+          <input
+            type="number"
+            min="0"
+            value={vehicleForm.fuelPriceINR}
+            onChange={(e) => setVehicleForm((p) => ({ ...p, fuelPriceINR: e.target.value }))}
+            disabled={isReadOnly}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D] disabled:opacity-60"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[10px] font-semibold text-slate-600">Toll charges (optional ₹)</span>
+          <input
+            type="number"
+            min="0"
+            placeholder="Unavailable / Auto"
+            value={vehicleForm.tollChargesINR}
+            onChange={(e) => setVehicleForm((p) => ({ ...p, tollChargesINR: e.target.value }))}
+            disabled={isReadOnly}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D] disabled:opacity-60"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[10px] font-semibold text-slate-600">Parking / permit (₹)</span>
+          <input
+            type="number"
+            min="0"
+            value={vehicleForm.otherCostsINR}
+            onChange={(e) => setVehicleForm((p) => ({ ...p, otherCostsINR: e.target.value }))}
+            disabled={isReadOnly}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D] disabled:opacity-60"
+          />
+        </label>
+      </div>
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <p className="text-[10px] text-slate-500">Uses OSRM road distance ÷ mileage × price + tolls.</p>
+        <button
+          type="submit"
+          disabled={isReadOnly || savingVehicle}
+          className="rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] disabled:opacity-50"
+        >
+          {savingVehicle ? 'Updating...' : 'Recalculate'}
+        </button>
+      </div>
+    </form>
   );
 
   return (
@@ -981,219 +1146,280 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
         </div>
       )}
 
-      {/* Outbound / Return Independent Switcher */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
-        <button
-          type="button"
-          onClick={() => setActiveDirection('outbound')}
-          className={`rounded-xl px-2.5 py-2 text-left transition ${
-            activeDirection === 'outbound' ? 'bg-white shadow-sm' : 'hover:bg-white/60'
-          }`}
-        >
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#087E83]">Outbound</p>
-          <p className="truncate text-xs font-bold text-[#172B4D]">
-            {plan?.origin || trip.startingLocation} → {plan?.destination || trip.destination}
-          </p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveDirection('return')}
-          className={`rounded-xl px-2.5 py-2 text-left transition ${
-            activeDirection === 'return' ? 'bg-white shadow-sm' : 'hover:bg-white/60'
-          }`}
-        >
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#087E83]">Return</p>
-          <p className="truncate text-xs font-bold text-[#172B4D]">
-            {plan?.destination || trip.destination} → {plan?.origin || trip.startingLocation}
-          </p>
-        </button>
-      </div>
+      {/* Private Vehicle Yes / No Question */}
+      <div className="rounded-2xl border border-[#087E83]/20 bg-gradient-to-r from-[#F4FBFB] to-white p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#087E83]/10 text-[#087E83]">
+              <CarFront className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087E83]">Travel Preference</p>
+              <h4 className="text-sm font-bold text-[#172B4D]">Are you travelling using a private vehicle?</h4>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Choose Yes to pick your fuel type, estimate driving costs, and find EV, Petrol, Diesel &amp; CNG stations along your route.
+              </p>
+            </div>
+          </div>
 
-      {/* Mode Comparison Filter Tabs + Private Vehicle Settings Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'all', label: `All (${modeCounts.all})` },
-            { id: 'train', label: `Train (${modeCounts.train})` },
-            { id: 'bus', label: `Bus (${modeCounts.bus})` },
-            { id: 'car', label: `Vehicle (${modeCounts.car})` },
-          ].map((tab) => (
+          <div className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl bg-slate-100 p-1">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setModeFilter(tab.id)}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                modeFilter === tab.id
-                  ? 'bg-[#087E83] text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+              onClick={() => handlePrivateVehicleChoice(true)}
+              aria-pressed={usingPrivateVehicle === true}
+              className={`rounded-xl px-4 py-1.5 text-xs font-bold transition ${
+                usingPrivateVehicle === true
+                  ? 'bg-[#087E83] text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-white/80 hover:text-[#172B4D]'
               }`}
             >
-              {tab.label}
+              Yes
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => handlePrivateVehicleChoice(false)}
+              aria-pressed={usingPrivateVehicle === false}
+              className={`rounded-xl px-4 py-1.5 text-xs font-bold transition ${
+                usingPrivateVehicle === false
+                  ? 'bg-[#172B4D] text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-white/80 hover:text-[#172B4D]'
+              }`}
+            >
+              No
+            </button>
+          </div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => !isReadOnly && setShowVehicleCalc((v) => !v)}
-          disabled={isReadOnly}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 disabled:opacity-50"
-        >
-          <Settings2 className="h-3.5 w-3.5 text-[#087E83]" />
-          Fuel &amp; Tolls
-        </button>
       </div>
 
-      {/* Private Vehicle Fuel / Mileage / Toll Calculator */}
-      {showVehicleCalc && (
-        <form
-          onSubmit={handleApplyVehicleSettings}
-          className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs"
-        >
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-bold text-[#172B4D]">
-              <Fuel className="h-3.5 w-3.5 text-[#087E83]" /> Private Vehicle Calculator
-            </span>
-            <span className="text-[10px] text-slate-500">Shared per passenger</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Fuel type</span>
-              <select
-                value={vehicleForm.fuelType}
-                onChange={(e) => handleFuelTypeChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
+      {usingPrivateVehicle === true ? (
+        <div className="space-y-4">
+          {/* Vehicle Type Selection */}
+          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087E83]">Private Vehicle Planner</p>
+                <h4 className="text-sm font-bold text-[#172B4D]">Select your vehicle type</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowVehicleCalc((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50"
               >
-                {Object.entries(FUEL_PRESETS).map(([key, preset]) => (
-                  <option key={key} value={key}>{preset.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Passengers sharing</span>
-              <input
-                type="number"
-                min="1"
-                value={vehicleForm.passengers}
-                onChange={(e) => setVehicleForm((p) => ({ ...p, passengers: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">
-                Mileage (km/{FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})
-              </span>
-              <input
-                type="number"
-                step="0.5"
-                min="1"
-                value={vehicleForm.mileage}
-                onChange={(e) => setVehicleForm((p) => ({ ...p, mileage: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">
-                Fuel price (₹/{FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})
-              </span>
-              <input
-                type="number"
-                min="0"
-                value={vehicleForm.fuelPriceINR}
-                onChange={(e) => setVehicleForm((p) => ({ ...p, fuelPriceINR: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Toll charges (optional ₹)</span>
-              <input
-                type="number"
-                min="0"
-                placeholder="Unavailable / Auto"
-                value={vehicleForm.tollChargesINR}
-                onChange={(e) => setVehicleForm((p) => ({ ...p, tollChargesINR: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Parking / permit (₹)</span>
-              <input
-                type="number"
-                min="0"
-                value={vehicleForm.otherCostsINR}
-                onChange={(e) => setVehicleForm((p) => ({ ...p, otherCostsINR: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
-              />
-            </label>
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <p className="text-[10px] text-slate-500">Uses OSRM road distance ÷ mileage × price + tolls.</p>
-            <button
-              type="submit"
-              disabled={savingVehicle}
-              className="rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] disabled:opacity-50"
-            >
-              {savingVehicle ? 'Updating...' : 'Recalculate'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Results Area */}
-      {loading && !isReady ? (
-        <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
-          <Loader2 className="h-4 w-4 animate-spin text-[#087E83]" />
-          Searching train, bus GTFS, and OSRM road options...
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {filteredOptions.length === 0 ? (
-            <div className="space-y-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
-              <p className="font-semibold text-[#172B4D]">
-                {modeFilter === 'train'
-                  ? 'No direct or nearby train schedules returned for this route.'
-                  : modeFilter === 'bus'
-                  ? 'No verified GTFS bus schedule available between these stops.'
-                  : 'No routes returned for this filter.'}
-              </p>
-              <a
-                href={manualLinks.maps}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-[#087E83] hover:underline"
-              >
-                Check transit on Google Maps <ExternalLink className="h-3 w-3" />
-              </a>
+                <Settings2 className="h-3.5 w-3.5 text-[#087E83]" />
+                {showVehicleCalc ? 'Hide Cost Calculator' : 'Cost Calculator'}
+              </button>
             </div>
-          ) : (
-            filteredOptions.map((option) => {
-              const projectedTotal = budget
-                ? budget.baseTripEstimatePerPersonINR +
-                  (option.budgetImpactIncluded && hasAmount(option.farePerPersonINR)
-                    ? Number(option.farePerPersonINR)
-                    : 0) +
-                  otherDirectionCost
-                : null;
-              const budgetFits =
-                budget && option.budgetImpactIncluded && projectedTotal !== null
-                  ? projectedTotal <= budget.budgetCapPerPersonINR
-                  : null;
 
-              return (
-                <JourneyOption
-                  key={option.id}
-                  direction={activeDirection}
-                  option={option}
-                  options={activeOptions}
-                  selected={activeSelectedId === option.id}
-                  onSelect={handleSelectOption}
-                  selecting={isReadOnly || savingSelection}
-                  budgetFits={budgetFits}
-                />
-              );
-            })
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {VEHICLE_TYPE_OPTIONS.map(({ id, label, subtitle, Icon, activeClass, iconClass }) => {
+                const active = vehicleForm.fuelType === id;
+                const preset = FUEL_PRESETS[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSelectVehicleTypeCard(id)}
+                    disabled={savingVehicle}
+                    className={`flex flex-col items-start gap-2 rounded-2xl border p-3 text-left transition ${
+                      active
+                        ? `${activeClass} shadow-sm`
+                        : 'border-slate-200 bg-white text-[#172B4D] hover:border-slate-300'
+                    }`}
+                  >
+                    <span className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${iconClass}`}>
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold">{label}</p>
+                      <p className="text-[10px] opacity-80">
+                        {subtitle} · {preset?.mileage} km/{preset?.unit}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {showVehicleCalc && vehicleCalculatorForm}
+          </div>
+
+          {/* Smart Fuel & EV Station Finder */}
+          <SmartStationFinder
+            trip={trip}
+            vehicleType={vehicleForm.fuelType}
+            direction={activeDirection}
+            onDirectionChange={setActiveDirection}
+          />
+
+          {/* Existing Driving Route Cost Summary & Budget Selection */}
+          {privateVehicleOptions.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                  {activeDirection === 'outbound' ? 'Outbound' : 'Return'} Driving Route Cost Estimate
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setShowVehicleCalc(true)}
+                  className="text-[11px] font-semibold text-[#087E83] hover:underline"
+                >
+                  Adjust mileage / tolls
+                </button>
+              </div>
+              {privateVehicleOptions.map((option) => {
+                const projectedTotal = budget
+                  ? budget.baseTripEstimatePerPersonINR +
+                    (option.budgetImpactIncluded && hasAmount(option.farePerPersonINR)
+                      ? Number(option.farePerPersonINR)
+                      : 0) +
+                    otherDirectionCost
+                  : null;
+                const budgetFits =
+                  budget && option.budgetImpactIncluded && projectedTotal !== null
+                    ? projectedTotal <= budget.budgetCapPerPersonINR
+                    : null;
+
+                return (
+                  <JourneyOption
+                    key={option.id}
+                    direction={activeDirection}
+                    option={option}
+                    options={activeOptions}
+                    selected={activeSelectedId === option.id}
+                    onSelect={handleSelectOption}
+                    selecting={isReadOnly || savingSelection}
+                    budgetFits={budgetFits}
+                  />
+                );
+              })}
+            </div>
           )}
         </div>
+      ) : (
+        <>
+          {/* Outbound / Return Independent Switcher */}
+          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveDirection('outbound')}
+              className={`rounded-xl px-2.5 py-2 text-left transition ${
+                activeDirection === 'outbound' ? 'bg-white shadow-sm' : 'hover:bg-white/60'
+              }`}
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#087E83]">Outbound</p>
+              <p className="truncate text-xs font-bold text-[#172B4D]">
+                {plan?.origin || trip.startingLocation} → {plan?.destination || trip.destination}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDirection('return')}
+              className={`rounded-xl px-2.5 py-2 text-left transition ${
+                activeDirection === 'return' ? 'bg-white shadow-sm' : 'hover:bg-white/60'
+              }`}
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#087E83]">Return</p>
+              <p className="truncate text-xs font-bold text-[#172B4D]">
+                {plan?.destination || trip.destination} → {plan?.origin || trip.startingLocation}
+              </p>
+            </button>
+          </div>
+
+          {/* Mode Comparison Filter Tabs + Private Vehicle Settings Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: `All (${modeCounts.all})` },
+                { id: 'train', label: `Train (${modeCounts.train})` },
+                { id: 'bus', label: `Bus (${modeCounts.bus})` },
+                { id: 'car', label: `Vehicle (${modeCounts.car})` },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setModeFilter(tab.id)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    modeFilter === tab.id
+                      ? 'bg-[#087E83] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => !isReadOnly && setShowVehicleCalc((v) => !v)}
+              disabled={isReadOnly}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Settings2 className="h-3.5 w-3.5 text-[#087E83]" />
+              Fuel &amp; Tolls
+            </button>
+          </div>
+
+          {/* Private Vehicle Fuel / Mileage / Toll Calculator */}
+          {showVehicleCalc && vehicleCalculatorForm}
+
+          {/* Results Area */}
+          {loading && !isReady ? (
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+              <Loader2 className="h-4 w-4 animate-spin text-[#087E83]" />
+              Searching train, bus GTFS, and OSRM road options...
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredOptions.length === 0 ? (
+                <div className="space-y-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
+                  <p className="font-semibold text-[#172B4D]">
+                    {modeFilter === 'train'
+                      ? 'No direct or nearby train schedules returned for this route.'
+                      : modeFilter === 'bus'
+                      ? 'No verified GTFS bus schedule available between these stops.'
+                      : 'No routes returned for this filter.'}
+                  </p>
+                  <a
+                    href={manualLinks.maps}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#087E83] hover:underline"
+                  >
+                    Check transit on Google Maps <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              ) : (
+                filteredOptions.map((option) => {
+                  const projectedTotal = budget
+                    ? budget.baseTripEstimatePerPersonINR +
+                      (option.budgetImpactIncluded && hasAmount(option.farePerPersonINR)
+                        ? Number(option.farePerPersonINR)
+                        : 0) +
+                      otherDirectionCost
+                    : null;
+                  const budgetFits =
+                    budget && option.budgetImpactIncluded && projectedTotal !== null
+                      ? projectedTotal <= budget.budgetCapPerPersonINR
+                      : null;
+
+                  return (
+                    <JourneyOption
+                      key={option.id}
+                      direction={activeDirection}
+                      option={option}
+                      options={activeOptions}
+                      selected={activeSelectedId === option.id}
+                      onSelect={handleSelectOption}
+                      selecting={isReadOnly || savingSelection}
+                      budgetFits={budgetFits}
+                    />
+                  );
+                })
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );

@@ -108,6 +108,14 @@ export const tripService = {
     return { transportationPlan: data.transportationPlan, trip: data.trip };
   },
 
+  async findFuelStationsAlongRoute(tripId, direction = 'outbound', { signal } = {}) {
+    return request(`/trips/${tripId}/transportation/fuel-stations`, {
+      method: 'POST',
+      body: JSON.stringify({ direction }),
+      signal,
+    });
+  },
+
   async voteOnPlace(tripId, placeId, vote) {
     const data = await request(`/trips/${tripId}/voting-places/${encodeURIComponent(placeId)}/vote`, {
       method: 'POST',

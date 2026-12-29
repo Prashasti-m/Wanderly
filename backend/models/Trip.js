@@ -279,6 +279,7 @@ const transportationPlanSchema = new mongoose.Schema(
     endDate: { type: String, default: '' },
     travelerCount: { type: Number, default: 1, min: 1 },
     perPersonBudgetINR: { type: Number, default: 0, min: 0 },
+    usingPrivateVehicle: { type: Boolean, default: null },
     vehicleConfig: { type: vehicleConfigSchema, default: () => ({}) },
     outboundOptions: { type: [transportationOptionSchema], default: [] },
     returnOptions: { type: [transportationOptionSchema], default: [] },
