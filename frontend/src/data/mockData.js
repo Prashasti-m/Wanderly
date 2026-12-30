@@ -71,9 +71,9 @@ export const PACKING_CATEGORIES = [
 ];
 
 export const AVATAR_COLORS = [
-  '#397FC5',
-  '#397FC5',
-  '#397FC5',
+  '#0866E9',
+  '#0866E9',
+  '#0866E9',
   '#3B5998',
   '#6D597A',
   '#2A9D8F',

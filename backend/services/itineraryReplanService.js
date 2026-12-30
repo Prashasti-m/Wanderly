@@ -739,7 +739,7 @@ async function recalculateAffectedDayRoutes(day, destinationCenter) {
   }
 
   let prevNode = centerNode;
-  let prevTitle = 'Destination center';
+  let prevTitle = '';
   for (const stop of validStops) {
     const leg = routeTimes.get(`${prevNode.id}|${stop.routeNode.id}`);
     if (leg && Number.isFinite(leg.durationMinutes)) {
@@ -841,8 +841,12 @@ async function applyWeatherReplanChanges(trip, acceptedChanges = [], { actorUser
     }
   }
 
-  // Validate budget impact before mutating trip
-  const previousTotalBudget = Number(trip.itineraryMeta?.totalBudget) || 0;
+  // Validate budget impact before mutating trip (excluding any legacy accommodation values)
+  const previousTotalBudget = (trip.itinerary || []).reduce((sum, day) => {
+    const b = day?.budgetBreakdown || {};
+    const dayActs = (day?.activities || []).reduce((s, a) => s + (Number(a.cost) || 0), 0);
+    return sum + (Number(b.food) || 0) + (Number(b.transport) || 0) + dayActs + (Number(b.miscellaneous) || 0);
+  }, 0);
   const budgetCap = Number(trip.itineraryMeta?.perPersonBudget) || Number(trip.budgetPerPerson) || 0;
   let costDelta = 0;
   for (const change of verifiedChanges) {
@@ -887,30 +891,42 @@ async function applyWeatherReplanChanges(trip, acceptedChanges = [], { actorUser
     await recalculateAffectedDayRoutes(day, trip.centerCoords);
   }
 
+  let totalFoodCost = 0;
+  let totalTransportCost = 0;
   let totalActivitiesCost = 0;
+  let totalMiscCost = 0;
   let totalTripCost = 0;
   for (const day of trip.itinerary) {
     const dayActivitiesCost = (day.activities || []).reduce((sum, act) => sum + (Number(act.cost) || 0), 0);
-    if (!day.budgetBreakdown) day.budgetBreakdown = {};
-    day.budgetBreakdown.activities = dayActivitiesCost;
-    const dayTotal =
-      (Number(day.budgetBreakdown.accommodation) || 0) +
-      (Number(day.budgetBreakdown.food) || 0) +
-      (Number(day.budgetBreakdown.transport) || 0) +
-      dayActivitiesCost +
-      (Number(day.budgetBreakdown.miscellaneous) || 0);
-    day.budgetBreakdown.total = dayTotal;
+    const foodCost = Number(day.budgetBreakdown?.food) || 0;
+    const transportCost = Number(day.budgetBreakdown?.transport) || 0;
+    const miscCost = Number(day.budgetBreakdown?.miscellaneous) || 0;
+    const dayTotal = foodCost + transportCost + dayActivitiesCost + miscCost;
+    day.budgetBreakdown = {
+      food: foodCost,
+      transport: transportCost,
+      activities: dayActivitiesCost,
+      miscellaneous: miscCost,
+      total: dayTotal,
+    };
     day.aiNote = `Estimated per-person spend: ₹${dayTotal.toLocaleString('en-IN')}. Prices are estimates, not live rates.`;
+    totalFoodCost += foodCost;
+    totalTransportCost += transportCost;
     totalActivitiesCost += dayActivitiesCost;
+    totalMiscCost += miscCost;
     totalTripCost += dayTotal;
   }
 
   if (!trip.itineraryMeta) trip.itineraryMeta = {};
-  if (!trip.itineraryMeta.budgetBreakdown) trip.itineraryMeta.budgetBreakdown = {};
   const nextVersion = (Number(trip.itineraryMeta.version) || 0) + 1;
   trip.itineraryMeta.version = nextVersion;
-  trip.itineraryMeta.budgetBreakdown.activities = totalActivitiesCost;
-  trip.itineraryMeta.budgetBreakdown.total = totalTripCost;
+  trip.itineraryMeta.budgetBreakdown = {
+    food: totalFoodCost,
+    transport: totalTransportCost,
+    activities: totalActivitiesCost,
+    miscellaneous: totalMiscCost,
+    total: totalTripCost,
+  };
   trip.itineraryMeta.totalBudget = totalTripCost;
   trip.itineraryMeta.modifiedAt = new Date();
   trip.itineraryMeta.approvedBy = [];

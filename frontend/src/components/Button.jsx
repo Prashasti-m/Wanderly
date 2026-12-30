@@ -2,17 +2,17 @@ import React from 'react';
 
 const VARIANTS = {
   primary:
-    'bg-[#397FC5] text-white hover:bg-[#123B63] shadow-sm hover:shadow-glow focus-visible:ring-[#397FC5]',
+    'bg-[#0866E9] text-white hover:bg-[#102A50] shadow-sm hover:shadow-glow focus-visible:ring-[#0866E9]',
   secondary:
-    'bg-[#DCEEFF] text-[#123B63] hover:bg-[#78B8ED]/35 border border-[#78B8ED]/40 focus-visible:ring-[#397FC5]',
+    'bg-[#E4EEFC] text-[#102A50] hover:bg-[#AFCBF1]/35 border border-[#AFCBF1]/40 focus-visible:ring-[#0866E9]',
   accent:
-    'bg-[#087E8B] text-white hover:bg-[#123B63] shadow-sm focus-visible:ring-[#087E8B]',
+    'bg-[#0866E9] text-white hover:bg-[#102A50] shadow-sm focus-visible:ring-[#0866E9]',
   blue:
-    'bg-[#397FC5] text-white hover:bg-[#123B63] shadow-[0_8px_18px_rgba(57,127,197,0.18)] focus-visible:ring-[#397FC5]',
+    'bg-[#0866E9] text-white hover:bg-[#102A50] shadow-[0_8px_18px_rgba(8,102,233,0.18)] focus-visible:ring-[#0866E9]',
   outline:
-    'bg-white text-[#123B63] border border-[#DCE7F2] hover:border-[#397FC5]/50 hover:bg-[#F5F9FE] focus-visible:ring-[#397FC5]',
+    'bg-white text-[#102A50] border border-[#E2E8F0] hover:border-[#0866E9]/50 hover:bg-[#F2F6FC] focus-visible:ring-[#0866E9]',
   ghost:
-    'bg-transparent text-[#64748B] hover:bg-[#EDF4FB] hover:text-[#123B63] focus-visible:ring-[#78B8ED]',
+    'bg-transparent text-[#64748B] hover:bg-[#F8FAFD] hover:text-[#102A50] focus-visible:ring-[#AFCBF1]',
   danger:
     'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-600 hover:text-white focus-visible:ring-rose-500',
 };

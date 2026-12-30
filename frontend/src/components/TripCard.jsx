@@ -9,7 +9,7 @@ import { getGroupPreferences } from '../utils/preferences';
 const STATUS_STYLES = {
   Draft: 'bg-slate-100 text-slate-600 border-slate-200',
   Planning: 'bg-[#FFAA5C]/20 text-[#C96B16] border-[#FFAA5C]/30',
-  Confirmed: 'bg-[#087E83]/15 text-[#087E83] border-[#087E83]/25',
+  Confirmed: 'bg-[#0866E9]/15 text-[#0866E9] border-[#0866E9]/25',
   Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
@@ -36,14 +36,14 @@ export default function TripCard({ trip, onDuplicate }) {
             fallbackLabel={trip.destination}
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/80 via-[#172B4D]/25 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#102A50]/80 via-[#102A50]/25 to-transparent" />
 
           <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2">
             <span className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold backdrop-blur-sm bg-white/95 ${STATUS_STYLES.Completed}`}>
               <CheckCircle2 className="h-3.5 w-3.5" />
               Completed
             </span>
-            <span className="rounded-full bg-[#172B4D]/75 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-white">
+            <span className="rounded-full bg-[#102A50]/75 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-white">
               {durationDays} {durationDays === 1 ? 'day' : 'days'}
             </span>
           </div>
@@ -61,7 +61,7 @@ export default function TripCard({ trip, onDuplicate }) {
           <div className="space-y-2.5 text-sm text-slate-600">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                <Calendar className="h-4 w-4 text-[#087E83]" />
+                <Calendar className="h-4 w-4 text-[#0866E9]" />
                 {formatDateRange(trip.startDate, trip.endDate)}
               </span>
               <span className="text-[11px] font-semibold text-slate-400">
@@ -71,7 +71,7 @@ export default function TripCard({ trip, onDuplicate }) {
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                 <Receipt className="h-4 w-4 text-[#F08E35]" />
-                <strong className="font-semibold text-[#172B4D]">
+                <strong className="font-semibold text-[#102A50]">
                   {formatCurrency(totalExpenses)}
                 </strong>{' '}
                 total spent
@@ -88,7 +88,7 @@ export default function TripCard({ trip, onDuplicate }) {
               <button
                 type="button"
                 onClick={() => onDuplicate(trip)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#172B4D] transition-colors hover:border-[#087E83] hover:text-[#087E83]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#102A50] transition-colors hover:border-[#0866E9] hover:text-[#0866E9]"
               >
                 <Copy className="h-3.5 w-3.5" />
                 Plan Again
@@ -96,7 +96,7 @@ export default function TripCard({ trip, onDuplicate }) {
             )}
             <Link
               to={`/trips/${trip.id}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#087E83] hover:underline ml-auto"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0866E9] hover:underline ml-auto"
             >
               View Trip Details
               <ArrowRight className="h-3.5 w-3.5" />
@@ -119,7 +119,7 @@ export default function TripCard({ trip, onDuplicate }) {
           fallbackLabel={trip.destination}
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#123B63]/85 via-[#123B63]/20 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#102A50]/85 via-[#102A50]/20 to-transparent" />
 
         <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2">
           <span
@@ -129,7 +129,7 @@ export default function TripCard({ trip, onDuplicate }) {
           >
             {isGenerating ? 'Generating itinerary…' : generationFailed ? 'Generation failed – open to retry' : trip.status}
           </span>
-          <span className="rounded-full bg-[#123B63]/70 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-white">
+          <span className="rounded-full bg-[#102A50]/70 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-white">
             {groupPreferences.submittedCount}/{memberCount} preferences
           </span>
         </div>
@@ -137,7 +137,7 @@ export default function TripCard({ trip, onDuplicate }) {
         <div className="absolute bottom-3.5 left-4 right-4 text-white">
           <h3 className="font-display text-lg font-bold leading-snug line-clamp-1">{trip.name}</h3>
           <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-white/90">
-            <MapPin className="h-3.5 w-3.5 text-[#78B8ED] shrink-0" />
+            <MapPin className="h-3.5 w-3.5 text-[#AFCBF1] shrink-0" />
             <span className="truncate">{trip.destination}</span>
           </p>
         </div>
@@ -147,14 +147,14 @@ export default function TripCard({ trip, onDuplicate }) {
         <div className="space-y-2.5 text-sm text-slate-600">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-              <Calendar className="h-4 w-4 text-[#397FC5]" />
+              <Calendar className="h-4 w-4 text-[#0866E9]" />
               {formatDateRange(trip.startDate, trip.endDate)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-              <Wallet className="h-4 w-4 text-[#087E8B]" />
-              <strong className="font-semibold text-[#172B45]">
+              <Wallet className="h-4 w-4 text-[#0866E9]" />
+              <strong className="font-semibold text-[#102A50]">
                 {formatCurrency(groupPreferences.totalGroupBudget)}
               </strong>{' '}
               group budget
@@ -168,7 +168,7 @@ export default function TripCard({ trip, onDuplicate }) {
 
         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5">
           <MemberAvatarGroup members={trip.members || []} max={4} size="xs" />
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#397FC5] group-hover:translate-x-0.5 transition-transform">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0866E9] group-hover:translate-x-0.5 transition-transform">
             Open workspace
             <ArrowRight className="h-3.5 w-3.5" />
           </span>

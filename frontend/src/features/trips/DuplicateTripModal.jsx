@@ -77,12 +77,12 @@ export default function DuplicateTripModal({
       size="sm"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="rounded-2xl border border-[#087E83]/15 bg-[#F0F9FC] p-3.5 text-xs leading-relaxed text-[#42526E]">
+        <div className="rounded-2xl border border-[#0866E9]/15 bg-[#F0F9FC] p-3.5 text-xs leading-relaxed text-[#42526E]">
           Copies the destination, your preferences, and itinerary schedule into a separate <strong>Draft</strong> trip. Old expenses, members, and invitations are <strong>not</strong> copied, and the original completed trip stays unchanged.
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
+          <label className="mb-1 block text-xs font-semibold text-[#102A50]">
             New Trip Name
           </label>
           <input
@@ -93,13 +93,13 @@ export default function DuplicateTripModal({
               setError('');
             }}
             maxLength={120}
-            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
           />
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label className="mb-1 block text-xs font-semibold text-[#102A50]">
               Start Date
             </label>
             <input
@@ -112,11 +112,11 @@ export default function DuplicateTripModal({
                 }
                 setError('');
               }}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
+            <label className="mb-1 block text-xs font-semibold text-[#102A50]">
               End Date
             </label>
             <input
@@ -127,14 +127,14 @@ export default function DuplicateTripModal({
                 setEndDate(e.target.value);
                 setError('');
               }}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
             />
           </div>
         </div>
 
         {durationDays > 0 && (
           <p className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
-            <Calendar className="h-3.5 w-3.5 text-[#087E83]" />
+            <Calendar className="h-3.5 w-3.5 text-[#0866E9]" />
             {durationDays} {durationDays === 1 ? 'day' : 'days'} selected
           </p>
         )}

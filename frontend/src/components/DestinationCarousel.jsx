@@ -35,7 +35,7 @@ export default function DestinationCarousel({ destinations, onSelect }) {
   return (
     <section
       aria-label="Featured destinations"
-      className="overflow-hidden bg-gradient-to-br from-[#123B63] via-[#172B45] to-[#123B63] py-14 text-white sm:py-18"
+      className="overflow-hidden bg-gradient-to-br from-[#102A50] via-[#102A50] to-[#102A50] py-14 text-white sm:py-18"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onFocusCapture={() => setHasCarouselFocus(true)}
@@ -47,7 +47,7 @@ export default function DestinationCarousel({ destinations, onSelect }) {
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#78B8ED]">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#AFCBF1]">
             <Compass className="h-3.5 w-3.5" />
             Find your somewhere
           </span>
@@ -122,14 +122,14 @@ export default function DestinationCarousel({ destinations, onSelect }) {
                 >
                   {isActive ? (
                     <>
-                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#78B8ED]">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#AFCBF1]">
                         A place to remember
                       </span>
                       <h3 className="mt-2 font-display text-2xl font-bold leading-tight text-white sm:text-3xl">
                         {destination.name}
                       </h3>
                       <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-white/80">
-                        <MapPin className="h-3.5 w-3.5 text-[#78B8ED]" />
+                        <MapPin className="h-3.5 w-3.5 text-[#AFCBF1]" />
                         {destination.country}
                       </p>
                       <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-white/75 sm:text-sm">
@@ -138,7 +138,7 @@ export default function DestinationCarousel({ destinations, onSelect }) {
                       <button
                         type="button"
                         onClick={() => onSelect?.(destination)}
-                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#78B8ED] px-4 py-2.5 text-xs font-bold text-[#172B45] transition-colors hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#123B63]"
+                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#AFCBF1] px-4 py-2.5 text-xs font-bold text-[#102A50] transition-colors hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#102A50]"
                       >
                         Plan a trip here
                         <ArrowRight className="h-3.5 w-3.5" />
@@ -150,7 +150,7 @@ export default function DestinationCarousel({ destinations, onSelect }) {
                         {destination.name}
                       </h3>
                       <p className="mt-1 inline-flex items-center gap-1 text-xs text-white/75">
-                        <MapPin className="h-3.5 w-3.5 text-[#78B8ED]" />
+                        <MapPin className="h-3.5 w-3.5 text-[#AFCBF1]" />
                         {destination.country}
                       </p>
                     </>

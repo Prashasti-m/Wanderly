@@ -75,10 +75,10 @@ export default function WeatherImpactModal({
     >
       {loading ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#087E83]/10 text-[#087E83]">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0866E9]/10 text-[#0866E9]">
             <Loader2 className="h-6 w-6 animate-spin" />
           </div>
-          <p className="mt-4 font-display text-base font-bold text-[#172B4D]">
+          <p className="mt-4 font-display text-base font-bold text-[#102A50]">
             Fetching Open-Meteo forecasts &amp; analyzing activities...
           </p>
           <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
@@ -121,10 +121,10 @@ export default function WeatherImpactModal({
       ) : impactData ? (
         <div className="space-y-4">
           {/* Weather Overview & Daily Strip */}
-          <div className="space-y-3 rounded-2xl border border-[#087E83]/15 bg-[#F0F9FC] p-4">
+          <div className="space-y-3 rounded-2xl border border-[#0866E9]/15 bg-[#F0F9FC] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#087E83]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0866E9]">
                   <CloudSun className="h-4 w-4" />
                   {impactData.weatherBasisLabel || impactData.weather?.weatherMeta?.label || 'Open-Meteo Forecast'}
                 </span>
@@ -144,7 +144,7 @@ export default function WeatherImpactModal({
                     : 'Historical Seasonal Avg'}
                 </span>
               </div>
-              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#172B4D] border border-slate-200/80">
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#102A50] border border-slate-200/80">
                 {activities.length} activit{activities.length === 1 ? 'y' : 'ies'} analyzed
               </span>
             </div>
@@ -156,7 +156,7 @@ export default function WeatherImpactModal({
             )}
 
             {impactData.weather?.weatherSummary && (
-              <p className="text-xs font-semibold text-[#172B4D]">
+              <p className="text-xs font-semibold text-[#102A50]">
                 {impactData.weather.weatherSummary}
               </p>
             )}
@@ -168,7 +168,7 @@ export default function WeatherImpactModal({
                 {dailyForecasts.map((day) => (
                   <div
                     key={day.date}
-                    className="rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-[11px] text-[#172B4D]"
+                    className="rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-[11px] text-[#102A50]"
                   >
                     <span className="font-bold">{formatDate(day.date)}</span>{' '}
                     <span className={`ml-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
@@ -205,7 +205,7 @@ export default function WeatherImpactModal({
             {[...activitiesByDay.entries()].map(([dayNum, dayActivities]) => (
               <div key={dayNum} className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-display text-sm font-bold text-[#172B4D]">
+                  <h4 className="font-display text-sm font-bold text-[#102A50]">
                     Day {dayNum} · {formatDate(dayActivities[0]?.date)}
                   </h4>
                   {dayActivities[0]?.dayForecast?.condition && (
@@ -227,7 +227,7 @@ export default function WeatherImpactModal({
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="rounded-full bg-[#172B4D] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                              <span className="rounded-full bg-[#102A50] px-2.5 py-0.5 text-[10px] font-bold text-white">
                                 {item.slot}
                               </span>
                               {item.startTime && item.endTime && (
@@ -236,11 +236,11 @@ export default function WeatherImpactModal({
                                 </span>
                               )}
                             </div>
-                            <h5 className="mt-1.5 font-display text-sm font-bold text-[#172B4D]">
+                            <h5 className="mt-1.5 font-display text-sm font-bold text-[#102A50]">
                               {item.title}
                             </h5>
                             <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
-                              <MapPin className="h-3 w-3 shrink-0 text-[#087E83]" />
+                              <MapPin className="h-3 w-3 shrink-0 text-[#0866E9]" />
                               <span className="truncate">{item.location}</span>
                             </p>
                           </div>
@@ -256,7 +256,7 @@ export default function WeatherImpactModal({
                         <div className="mt-2.5 space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600 border border-slate-100">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p>
-                              <span className="font-semibold text-[#172B4D]">Weather:</span> {item.weatherCondition}
+                              <span className="font-semibold text-[#102A50]">Weather:</span> {item.weatherCondition}
                             </p>
                             {item.weatherSourceLabel && (
                               <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -269,10 +269,10 @@ export default function WeatherImpactModal({
                             )}
                           </div>
                           <p>
-                            <span className="font-semibold text-[#172B4D]">Analysis:</span> {item.explanation}
+                            <span className="font-semibold text-[#102A50]">Analysis:</span> {item.explanation}
                           </p>
                           <p>
-                            <span className="font-semibold text-[#087E83]">Recommended action:</span> {item.recommendedAction}
+                            <span className="font-semibold text-[#0866E9]">Recommended action:</span> {item.recommendedAction}
                           </p>
                         </div>
                       </div>

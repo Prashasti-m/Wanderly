@@ -168,7 +168,13 @@ async function addItineraryActivity(req, res, next) {
     }
     const day = trip.itinerary.find((entry) => entry.day === dayNumber);
     if (!day) return res.status(404).json({ message: 'Itinerary day not found.' });
-    const nextTotalBudget = (trip.itineraryMeta.totalBudget || 0) + cost;
+    const sumTripBudgetWithoutAccommodation = (days = []) =>
+      days.reduce((sum, entry) => {
+        const b = entry?.budgetBreakdown || {};
+        return sum + (Number(b.food) || 0) + (Number(b.transport) || 0) + (Number(b.activities) || 0) + (Number(b.miscellaneous) || 0);
+      }, 0);
+    const currentTotalWithoutAccommodation = sumTripBudgetWithoutAccommodation(trip.itinerary);
+    const nextTotalBudget = currentTotalWithoutAccommodation + cost;
     const budgetCap = Number(trip.itineraryMeta.perPersonBudget) || Number(trip.budgetPerPerson) || 0;
     if (budgetCap > 0 && nextTotalBudget > budgetCap) {
       return res.status(422).json({ message: 'This activity would exceed the itinerary per-person budget.' });
@@ -207,14 +213,26 @@ async function addItineraryActivity(req, res, next) {
     });
     trip.itineraryMeta.modifiedAt = new Date();
     trip.itineraryMeta.approvedBy = [];
-    const budget = trip.itineraryMeta.budgetBreakdown;
-    if (budget) {
-      budget.activities = (budget.activities || 0) + cost;
-      budget.total = (budget.total || 0) + cost;
-    }
-    day.budgetBreakdown.activities = (day.budgetBreakdown.activities || 0) + cost;
-    day.budgetBreakdown.total = (day.budgetBreakdown.total || 0) + cost;
-    day.aiNote = `Estimated per-person spend: ₹${day.budgetBreakdown.total.toLocaleString('en-IN')}. Prices are estimates, not live rates.`;
+    const dayFood = Number(day.budgetBreakdown?.food) || 0;
+    const dayTransport = Number(day.budgetBreakdown?.transport) || 0;
+    const dayActivities = (Number(day.budgetBreakdown?.activities) || 0) + cost;
+    const dayMisc = Number(day.budgetBreakdown?.miscellaneous) || 0;
+    const dayTotal = dayFood + dayTransport + dayActivities + dayMisc;
+    day.budgetBreakdown = {
+      food: dayFood,
+      transport: dayTransport,
+      activities: dayActivities,
+      miscellaneous: dayMisc,
+      total: dayTotal,
+    };
+    day.aiNote = `Estimated per-person spend: ₹${dayTotal.toLocaleString('en-IN')}. Prices are estimates, not live rates.`;
+    trip.itineraryMeta.budgetBreakdown = {
+      food: trip.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.food) || 0), 0),
+      transport: trip.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.transport) || 0), 0),
+      activities: trip.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.activities) || 0), 0),
+      miscellaneous: trip.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.miscellaneous) || 0), 0),
+      total: nextTotalBudget,
+    };
     trip.itineraryMeta.totalBudget = nextTotalBudget;
     await trip.save();
     return res.status(200).json({ trip: serializeTrip(trip, req.user._id) });

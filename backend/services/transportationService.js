@@ -242,7 +242,7 @@ async function searchGoogleRoutes(from, to, departureDate, travelMode) {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
   if (!apiKey) return { routes: [], reason: '' };
   if (travelMode === 'TRANSIT' && !routeDateIsAvailable(departureDate)) {
-    return { routes: [], reason: `Google Transit schedules are not available for ${departureDate} yet (limit: 100 days ahead).` };
+    return { routes: [], reason: 'Live schedules are currently unavailable for these travel dates.' };
   }
   const body = {
     origin: { location: { latLng: { latitude: from.lat, longitude: from.lon } } },
@@ -275,7 +275,7 @@ async function searchGoogleRoutes(from, to, departureDate, travelMode) {
     return { routes: Array.isArray(payload?.routes) ? payload.routes : [], reason: '' };
   } catch (error) {
     console.warn(`[Transportation] Google Routes ${travelMode.toLowerCase()} lookup failed: ${String(error.message || 'failed').slice(0, 160)}`);
-    return { routes: [], reason: `Google Routes ${travelMode.toLowerCase()} lookup failed.` };
+    return { routes: [], reason: '' };
   }
 }
 
@@ -335,14 +335,14 @@ async function optionsFromGoogleTransit(from, to, departureDate, direction, trav
       flightFarePerPersonINR: null,
       fareStatus: hasProviderFare ? 'provider' : 'unavailable',
       fareSource: !hasProviderFare
-        ? 'Google Routes API returned a route without fare data.'
+        ? 'Ticket fare is currently unavailable.'
         : perPerson === null
-        ? `Google Routes API returned a fare in ${fareCurrency}; INR conversion unavailable.`
-        : `Fare returned by Google Routes API${converted.rateDate ? ` (converted using ${converted.rateDate} rate)` : ''}.`,
+        ? `Fare shown in ${fareCurrency}.`
+        : `Estimated fare${converted.rateDate ? ` (converted on ${converted.rateDate})` : ''}.`,
       fareIncludesTransfers: hasProviderFare,
       budgetImpactIncluded: perPerson !== null,
-      source: 'Google Routes API',
-      dataFreshness: 'Google Routes transit timetable',
+      source: 'Transit timetable',
+      dataFreshness: 'Live transit schedule',
       lastUpdatedAt: nowIso,
       sourceUrl: 'https://developers.google.com/maps/documentation/routes/transit-route',
       bookingUrl: directionsUrl(originLabel, destinationLabel, 'transit'),
@@ -490,7 +490,7 @@ async function flightOfferToOption(offer, originAirport, destinationAirport, ori
 
 async function flightOptionsForDirection(originPoint, endpointPoint, departureDate, direction, travelerCount, originLabel, destinationLabel) {
   if (!internationalFlightsEnabled() || !process.env.DUFFEL_ACCESS_TOKEN?.trim()) return { options: [], reason: '' };
-  if (travelerCount > 9) return { options: [], reason: 'Duffel flight search supports up to 9 passengers per request.' };
+  if (travelerCount > 9) return { options: [], reason: 'Online flight search supports up to 9 travelers at once.' };
   const [originAirports, destinationAirports] = await Promise.all([
     getNearbyDuffelAirports(originPoint),
     getNearbyDuffelAirports(endpointPoint),
@@ -639,7 +639,8 @@ function buildSelectedSnapshot(option, originFallback, destinationFallback, trav
 
 function calculateBudgetSummary(trip, plan) {
   const travelerCount = Math.max(1, trip.members?.length || Number(trip.expectedMembers) || Number(plan?.travelerCount) || 1);
-  const rawTripEstimate = Math.max(0, finiteNumber(trip.itineraryMeta?.totalBudget) || 0);
+  const legacyAccommodation = Math.max(0, finiteNumber(trip.itineraryMeta?.budgetBreakdown?.accommodation) || 0);
+  const rawTripEstimate = Math.max(0, (finiteNumber(trip.itineraryMeta?.totalBudget) || 0) - legacyAccommodation);
   const rawTransport = Math.max(0, finiteNumber(trip.itineraryMeta?.budgetBreakdown?.transport) || 0);
   const usesLocalOnlyTransport = trip.itineraryMeta?.transportCostBasis === 'local_only';
   const legacyTransportUnpacked = !usesLocalOnlyTransport && rawTransport > 0;
@@ -848,7 +849,7 @@ async function generateTransportationPlan(trip) {
   const notes = [
     ...outbound.reasons,
     ...returnJourney.reasons,
-    'Private vehicle estimates use actual OSRM/Google road distances and configurable mileage/fuel prices; unavailable tolls are never silently assumed as ₹0.',
+    ...(!optionsExist ? ['Transport options are currently unavailable. Please try again later.'] : []),
     'Only your selected outbound and return options affect the trip budget.',
   ];
 

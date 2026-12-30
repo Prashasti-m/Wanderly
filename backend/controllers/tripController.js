@@ -447,9 +447,100 @@ function buildGroupPreferences(trip) {
   };
 }
 
+function stripAccommodationBreakdown(breakdown) {
+  if (!breakdown || typeof breakdown !== 'object') return undefined;
+  const food = Number(breakdown.food) || 0;
+  const transport = Number(breakdown.transport) || 0;
+  const activities = Number(breakdown.activities) || 0;
+  const miscellaneous = Number(breakdown.miscellaneous) || 0;
+  return {
+    food,
+    transport,
+    activities,
+    miscellaneous,
+    total: food + transport + activities + miscellaneous,
+  };
+}
+
+function normalizeItineraryDaysForResponse(days) {
+  if (!Array.isArray(days)) return [];
+  return days.map((day) => {
+    const cleanBreakdown = stripAccommodationBreakdown(day?.budgetBreakdown);
+    const activities = Array.isArray(day?.activities)
+      ? day.activities.map((act) => ({
+          ...act,
+          travelFrom:
+            String(act?.travelFrom || '').trim().toLowerCase() === 'destination center'
+              ? ''
+              : act?.travelFrom || '',
+        }))
+      : [];
+    const updatedDay = {
+      ...day,
+      activities,
+      ...(cleanBreakdown ? { budgetBreakdown: cleanBreakdown } : {}),
+    };
+    if (cleanBreakdown && typeof day?.aiNote === 'string' && /Estimated per-person spend:/i.test(day.aiNote)) {
+      updatedDay.aiNote = `Estimated per-person spend: ₹${cleanBreakdown.total.toLocaleString('en-IN')}. Prices are estimates, not live rates.`;
+    }
+    return updatedDay;
+  });
+}
+
 function serializeTrip(trip, currentUserId = null) {
   const result = trip.toJSON();
   result.status = dateBasedTripStatus(trip);
+  const origMetaAccommodation = Number(result.itineraryMeta?.budgetBreakdown?.accommodation) || 0;
+  if (Array.isArray(result.itinerary) && result.itinerary.length > 0) {
+    result.itinerary = normalizeItineraryDaysForResponse(result.itinerary);
+    const hasDayBreakdown = result.itinerary.some((d) => {
+      const b = d?.budgetBreakdown;
+      return b && (b.food > 0 || b.transport > 0 || b.activities > 0 || b.miscellaneous > 0 || b.total > 0);
+    });
+    if (hasDayBreakdown) {
+      const metaBreakdown = {
+        food: result.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.food) || 0), 0),
+        transport: result.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.transport) || 0), 0),
+        activities: result.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.activities) || 0), 0),
+        miscellaneous: result.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.miscellaneous) || 0), 0),
+        total: result.itinerary.reduce((s, d) => s + (Number(d.budgetBreakdown?.total) || 0), 0),
+      };
+      if (!result.itineraryMeta) result.itineraryMeta = {};
+      result.itineraryMeta.budgetBreakdown = metaBreakdown;
+      result.itineraryMeta.totalBudget = metaBreakdown.total;
+    } else if (result.itineraryMeta?.budgetBreakdown) {
+      const cleanMeta = stripAccommodationBreakdown(result.itineraryMeta.budgetBreakdown);
+      result.itineraryMeta.budgetBreakdown = cleanMeta;
+      if (origMetaAccommodation > 0) {
+        result.itineraryMeta.totalBudget = Math.max(0, (Number(result.itineraryMeta.totalBudget) || 0) - origMetaAccommodation);
+      }
+    }
+  } else if (result.itineraryMeta?.budgetBreakdown) {
+    const cleanMeta = stripAccommodationBreakdown(result.itineraryMeta.budgetBreakdown);
+    result.itineraryMeta.budgetBreakdown = cleanMeta;
+    if (origMetaAccommodation > 0) {
+      result.itineraryMeta.totalBudget = Math.max(0, (Number(result.itineraryMeta.totalBudget) || 0) - origMetaAccommodation);
+    }
+  }
+  if (Array.isArray(result.itineraryVersions) && result.itineraryVersions.length > 0) {
+    result.itineraryVersions = result.itineraryVersions.map((ver) => {
+      const cleanVerDays = normalizeItineraryDaysForResponse(ver.days);
+      const cleanVerBreakdown = cleanVerDays.length
+        ? {
+            food: cleanVerDays.reduce((s, d) => s + (Number(d.budgetBreakdown?.food) || 0), 0),
+            transport: cleanVerDays.reduce((s, d) => s + (Number(d.budgetBreakdown?.transport) || 0), 0),
+            activities: cleanVerDays.reduce((s, d) => s + (Number(d.budgetBreakdown?.activities) || 0), 0),
+            miscellaneous: cleanVerDays.reduce((s, d) => s + (Number(d.budgetBreakdown?.miscellaneous) || 0), 0),
+            total: cleanVerDays.reduce((s, d) => s + (Number(d.budgetBreakdown?.total) || 0), 0),
+          }
+        : stripAccommodationBreakdown(ver.budgetBreakdown);
+      return {
+        ...ver,
+        days: cleanVerDays,
+        ...(cleanVerBreakdown ? { budgetBreakdown: cleanVerBreakdown, totalBudget: cleanVerBreakdown.total } : {}),
+      };
+    });
+  }
   const currentUserStr = currentUserId ? currentUserId.toString() : '';
   result.members = (result.members || []).map((member, index) => {
     const submitted = hasSubmittedPreferences(trip.members[index], trip);

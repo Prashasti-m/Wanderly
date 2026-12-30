@@ -311,7 +311,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       const prefs = { considered: [{ name: 'User', budget: 950 }], perPersonBudget: 950, groupSize: 1 };
 
       const overBudget = validGeminiPlan();
-      overBudget.days[0].accommodationCostPerPersonINR = 500; // total becomes 1200 > 950
+      overBudget.days[0].foodCostPerPersonINR = 850; // total becomes 1200 > 950 without accommodation
       assert.throws(
         () => itineraryInternals.validateAndNormalize(overBudget, trip, 'group', prefs, research, new Map()),
         (error) => error instanceof ItineraryError && error.statusCode === 422 &&
@@ -322,13 +322,14 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       );
 
       const unevenPlan = validGeminiPlan();
+      unevenPlan.days[0].foodCostPerPersonINR = 750; // Day 1 total = 1100 (ignores accommodationCostPerPersonINR)
       unevenPlan.days[0].accommodationCostPerPersonINR = 400;
       unevenPlan.days.push({
         ...JSON.parse(JSON.stringify(unevenPlan.days[0])),
         dayNumber: 2,
         date: '2027-03-11',
         title: 'Low-cost local day',
-        foodCostPerPersonINR: 100,
+        foodCostPerPersonINR: 200,
         accommodationCostPerPersonINR: 100,
         transportCostPerPersonINR: 50,
         miscellaneousCostPerPersonINR: 50,
@@ -343,6 +344,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
         new Map()
       );
       assert.ok(unevenResult.days[0].budgetBreakdown.total > 1000);
+      assert.equal(unevenResult.budgetBreakdown.accommodation, undefined);
       assert.equal(unevenResult.budgetBreakdown.total, 1600);
       assert.equal(
         unevenResult.days.reduce((sum, day) => sum + day.budgetBreakdown.total, 0),
@@ -422,7 +424,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
           const prompt = JSON.parse(options.body).contents[0].parts[0].text;
           if (geminiCalls === 2) retryPrompt = prompt;
           const plan = validGeminiPlan();
-          if (geminiCalls === 1) plan.days[0].accommodationCostPerPersonINR = 800;
+          if (geminiCalls === 1) plan.days[0].foodCostPerPersonINR = 950;
           return jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] } }] });
         }
         throw new Error(`Unexpected test request: ${url.hostname}`);
@@ -431,7 +433,8 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
       const generated = await generateAndSaveItinerary(tripDoc, { mode: 'preliminary' });
       assert.equal(geminiCalls, 2);
       assert.match(retryPrompt, /prior plan estimated/i);
-      assert.equal(generated.trip.itineraryMeta.totalBudget, 950);
+      assert.equal(generated.trip.itineraryMeta.totalBudget, 700);
+      assert.equal(generated.trip.itineraryMeta.budgetBreakdown.accommodation, undefined);
       assert.ok(generated.trip.itineraryMeta.totalBudget <= 1000);
     });
 
@@ -491,7 +494,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
           status: 'Group Personalized',
           perPersonBudget: 1500,
           totalBudget: 950,
-          budgetBreakdown: { accommodation: 250, food: 350, transport: 100, activities: 200, miscellaneous: 50, total: 950 },
+          budgetBreakdown: { food: 600, transport: 100, activities: 200, miscellaneous: 50, total: 950 },
           version: 1,
           approvedBy: [],
         },
@@ -501,7 +504,7 @@ test('itinerary generation, Nominatim fallback, Gemini errors, budget, approvals
           title: 'Day 1: Heritage',
           activities: [{ id: 'a1', slot: 'Morning', title: 'Museum', location: 'Center', cost: 200, visitDurationMinutes: 120 }],
           foodRecommendations: [],
-          budgetBreakdown: { accommodation: 250, food: 350, transport: 100, activities: 200, miscellaneous: 50, total: 950 },
+          budgetBreakdown: { food: 600, transport: 100, activities: 200, miscellaneous: 50, total: 950 },
         }],
       });
       tripDoc.save = async () => tripDoc;

@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext';
 export default function Footer() {
   const { isAuthenticated, isLoading } = useAuth();
   return (
-    <footer className="bg-[#123B63] text-white">
+    <footer className="bg-[#102A50] text-white">
       <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
           <div className="lg:col-span-1">
@@ -19,7 +19,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#78B8ED]">
+            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#AFCBF1]">
               Platform
             </h4>
             <ul className="mt-4 space-y-2.5 text-sm text-slate-300">
@@ -47,7 +47,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#78B8ED]">
+            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#AFCBF1]">
               Capabilities
             </h4>
             <ul className="mt-4 space-y-2.5 text-sm text-slate-300">
@@ -60,7 +60,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#78B8ED]">
+            <h4 className="font-display text-sm font-bold uppercase tracking-wider text-[#AFCBF1]">
               {isAuthenticated ? 'Your Workspace' : 'Get Started'}
             </h4>
             <p className="mt-4 text-sm text-slate-300">
@@ -72,7 +72,7 @@ export default function Footer() {
               isAuthenticated ? (
                 <Link
                   to="/dashboard"
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#78B8ED] px-4 py-2.5 text-xs font-bold text-[#172B45] transition-colors hover:bg-[#397FC5] hover:text-white"
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#AFCBF1] px-4 py-2.5 text-xs font-bold text-[#102A50] transition-colors hover:bg-[#0866E9] hover:text-white"
                 >
                   <LayoutDashboard className="h-3.5 w-3.5" />
                   Go to Dashboard
@@ -80,7 +80,7 @@ export default function Footer() {
               ) : (
                 <Link
                   to="/signup"
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#78B8ED] px-4 py-2.5 text-xs font-bold text-[#172B45] transition-colors hover:bg-[#397FC5] hover:text-white"
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#AFCBF1] px-4 py-2.5 text-xs font-bold text-[#102A50] transition-colors hover:bg-[#0866E9] hover:text-white"
                 >
                   <Mail className="h-3.5 w-3.5" />
                   Create Free Account

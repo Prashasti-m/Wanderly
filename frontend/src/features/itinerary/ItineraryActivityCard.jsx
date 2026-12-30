@@ -35,15 +35,15 @@ function formatTravelMinutes(minutes) {
 }
 
 function formatEntryCost(activity) {
-  const cost = Number(activity.cost) || 0;
+  const cost = Number(activity.cost);
+  if (activity.priceStatus === 'unavailable') {
+    return 'Price unavailable';
+  }
   if (activity.priceStatus === 'verified' && cost === 0) {
     return 'Free entry';
   }
-  if (activity.priceStatus === 'unavailable' && cost === 0) {
+  if (!Number.isFinite(cost) || cost <= 0) {
     return 'Price unavailable';
-  }
-  if (cost === 0 && !activity.priceStatus) {
-    return 'Free / Unverified';
   }
   return `Est. ${formatCurrency(cost)} / person`;
 }
@@ -61,11 +61,11 @@ export default function ItineraryActivityCard({
   const timeText = hasScheduleWindow
     ? `${activity.startTime} – ${activity.endTime}`
     : activity.startTime || '';
-  const hasValidCoords =
-    Array.isArray(activity.coords) &&
-    activity.coords.length === 2 &&
-    Number.isFinite(Number(activity.coords[0])) &&
-    Number.isFinite(Number(activity.coords[1]));
+  const hasRealPrevStop = Boolean(
+    activity.travelFrom &&
+    activity.travelFrom.trim() &&
+    activity.travelFrom.trim().toLowerCase() !== 'destination center'
+  );
   const hasRating = Number.isFinite(Number(activity.rating)) && Number(activity.rating) > 0;
 
   return (
@@ -75,8 +75,8 @@ export default function ItineraryActivityCard({
         onSelect ? 'cursor-pointer' : ''
       } ${
         isSelected
-          ? 'border-[#147D78] shadow-[0_8px_24px_-12px_rgba(20,125,120,0.42)] ring-1 ring-[#147D78]/25'
-          : 'border-[#E5E7EB] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:border-[#147D78]/45 hover:shadow-md'
+          ? 'border-[#0866E9] shadow-[0_8px_24px_-12px_rgba(20,125,120,0.42)] ring-1 ring-[#0866E9]/25'
+          : 'border-[#E5E7EB] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:border-[#0866E9]/45 hover:shadow-md'
       }`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
@@ -111,7 +111,7 @@ export default function ItineraryActivityCard({
                 {activity.aiRecommended && (
                   <>
                     <span>·</span>
-                    <span className="normal-case font-semibold text-[#147D78]">AI Recommended</span>
+                    <span className="normal-case font-semibold text-[#0866E9]">AI Recommended</span>
                   </>
                 )}
               </p>
@@ -134,7 +134,7 @@ export default function ItineraryActivityCard({
                   href={activity.sourceUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1F2937] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1F2937] transition-colors hover:border-[#0866E9]/40 hover:text-[#0866E9]"
                 >
                   <span>Source</span>
                   <ExternalLink className="h-3 w-3" />
@@ -143,7 +143,7 @@ export default function ItineraryActivityCard({
               <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6B7280] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6B7280] transition-colors hover:border-[#0866E9]/40 hover:text-[#0866E9]"
               >
                 <span>{expanded ? 'Less' : 'Details'}</span>
                 {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
@@ -174,7 +174,7 @@ export default function ItineraryActivityCard({
               </span>
             )}
             <span className="inline-flex items-center gap-1 font-medium text-[#1F2937]">
-              <Ticket className="h-3 w-3 text-[#147D78]" />
+              <Ticket className="h-3 w-3 text-[#0866E9]" />
               {costText}
             </span>
           </div>
@@ -206,26 +206,23 @@ export default function ItineraryActivityCard({
           )}
           {activity.travelTimeMinutes > 0 && (
             <p className="flex items-start gap-1.5">
-              <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-[#147D78]" />
+              <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-[#0866E9]" />
               <span>
-                From <strong className="text-[#1F2937]">{activity.travelFrom || 'previous stop'}</strong>:{' '}
+                {hasRealPrevStop ? (
+                  <>
+                    From <strong className="text-[#1F2937]">{activity.travelFrom}</strong>:{' '}
+                  </>
+                ) : (
+                  <>Travel time: </>
+                )}
                 {formatTravelMinutes(activity.travelTimeMinutes)}
-                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''} ·{' '}
-                {activity.travelEstimateSource === 'geographic'
-                  ? 'geographic estimate (no live traffic)'
-                  : 'OSRM road routing estimate (no live traffic)'}
+                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''}
               </span>
             </p>
           )}
           {activity.priceNote && (
             <p>
               <strong className="text-[#1F2937]">Price note:</strong> {activity.priceNote}
-            </p>
-          )}
-          {hasValidCoords && (
-            <p>
-              <strong className="text-[#1F2937]">Coordinates:</strong> {Number(activity.coords[0]).toFixed(5)},{' '}
-              {Number(activity.coords[1]).toFixed(5)}
             </p>
           )}
           {activity.imageAttribution && (
@@ -239,7 +236,7 @@ export default function ItineraryActivityCard({
                   href={activity.imageSourceUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[#147D78] hover:underline"
+                  className="inline-flex items-center gap-1 font-semibold text-[#0866E9] hover:underline"
                 >
                   Image source
                   <ExternalLink className="h-3 w-3" />

@@ -47,7 +47,6 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthFormShell
-      centeredTravel
       title="Forgot password?"
       subtitle="Enter your account email and we’ll send you a secure reset link."
       footerText="Remembered your password?"

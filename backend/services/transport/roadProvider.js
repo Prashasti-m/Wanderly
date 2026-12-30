@@ -223,9 +223,10 @@ async function fetchGoogleDrivingRoutesWithTolls(from, to, convertToINR) {
       }),
     });
     if (!response.ok) {
+      console.warn(`[RoadProvider] Google Routes drive lookup returned HTTP ${response.status}`);
       return {
         routes: [],
-        reason: `Google Routes drive lookup failed (HTTP ${response.status}); OSRM road routes remain available.`,
+        reason: '',
       };
     }
     const payload = await response.json().catch(() => null);
@@ -266,9 +267,10 @@ async function fetchGoogleDrivingRoutesWithTolls(from, to, convertToINR) {
     }
     return { routes: mapped, reason: '' };
   } catch (error) {
+    console.warn(`[RoadProvider] Google Routes drive lookup failed: ${String(error.message || 'network').slice(0, 140)}`);
     return {
       routes: [],
-      reason: `Google Routes drive lookup failed (${String(error.message || 'network').slice(0, 100)}); OSRM road routes remain available.`,
+      reason: '',
     };
   } finally {
     clearTimeout(timer);
@@ -361,8 +363,8 @@ async function searchRoadOptions({
       vehicleCostDetails: costDetails || undefined,
       source: route.source,
       dataFreshness: route.source.includes('Google')
-        ? 'OSRM road network + Google Routes toll check'
-        : 'OSRM + OpenStreetMap road network (no live traffic)',
+        ? 'Estimated driving route & tolls'
+        : 'Estimated driving route',
       lastUpdatedAt: nowIso,
       sourceUrl: route.source.includes('Google')
         ? 'https://developers.google.com/maps/documentation/routes/'
