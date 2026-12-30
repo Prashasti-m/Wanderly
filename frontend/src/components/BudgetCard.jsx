@@ -17,9 +17,9 @@ const TONES = {
     watermark: 'text-[#F8D09E]',
   },
   navy: {
-    iconWrap: 'bg-[#EBE8FF] text-[#6E5BE0]',
-    border: 'hover:border-[#D4CEFF]',
-    watermark: 'text-[#D0C8FF]',
+    iconWrap: 'bg-[#F1F5F9] text-[#64748B]',
+    border: 'hover:border-[#CBD5E1]',
+    watermark: 'text-[#CBD5E1]',
   },
 };
 
@@ -78,12 +78,10 @@ function CardWatermark({ tone }) {
         className="pointer-events-none absolute bottom-1 right-1.5 z-0 h-14 w-16 object-contain opacity-60"
         fill="none"
       >
-        <g transform="rotate(-9 52 38)">
-          <rect x="20" y="14" width="60" height="46" rx="7" fill="#E3E0FB" stroke="#CFC8F7" strokeWidth="2" />
-          <rect x="26" y="20" width="48" height="26" rx="3.5" fill="#F2F0FE" />
-          <path d="M26 42L40 29L51 39L59 32L74 46V46H26V42Z" fill="#CBC3F7" />
-          <circle cx="60" cy="27" r="4" fill="#DCD6FB" />
-        </g>
+        <rect x="20" y="26" width="60" height="37" rx="6" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="2" />
+        <path d="M36 26v-5a5 5 0 0 1 5-5h18a5 5 0 0 1 5 5v5" stroke="#CBD5E1" strokeWidth="2.5" />
+        <path d="M20 39h60M40 39v24M60 39v24" stroke="#CBD5E1" strokeWidth="2" />
+        <rect x="44" y="35" width="12" height="8" rx="2" fill="#E2E8F0" />
       </svg>
     );
   }
@@ -114,7 +112,7 @@ export default function BudgetCard({
 
   return (
     <div
-      className={`relative min-h-[124px] overflow-hidden rounded-[20px] border border-[#E4ECF6] bg-white px-4 py-4 shadow-[0_10px_28px_-20px_rgba(21,84,199,0.28)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-20px_rgba(21,84,199,0.34)] sm:px-5 sm:py-4.5 ${styles.border}`}
+      className={`relative min-h-[124px] overflow-hidden rounded-[20px] border border-[#E2E8F0] bg-white px-4 py-4 shadow-[0_10px_28px_-20px_rgba(21,84,199,0.28)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-20px_rgba(21,84,199,0.34)] sm:px-5 sm:py-4.5 ${styles.border}`}
     >
       <div className="relative z-10 flex h-full items-start gap-3.5">
         {Icon && (
@@ -143,7 +141,7 @@ export default function BudgetCard({
         <div className="relative z-10 mt-4">
           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#2573EC] to-[#78B8ED] transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-r from-[#0866E9] to-[#AFCBF1] transition-all duration-500"
               style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
             />
           </div>

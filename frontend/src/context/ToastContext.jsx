@@ -24,19 +24,19 @@ export function ToastProvider({ children }) {
   );
 
   const iconMap = {
-    success: <CheckCircle2 className="h-5 w-5 text-[#397FC5] shrink-0" />,
+    success: <CheckCircle2 className="h-5 w-5 text-[#0866E9] shrink-0" />,
     error: <AlertCircle className="h-5 w-5 text-rose-500 shrink-0" />,
-    info: <Info className="h-5 w-5 text-[#78B8ED] shrink-0" />,
+    info: <Info className="h-5 w-5 text-[#AFCBF1] shrink-0" />,
   };
 
   return (
     <ToastContext.Provider value={{ showToast, clearToasts }}>
       {children}
-      <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+      <div className="fixed bottom-5 left-1/2 z-[100] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 flex-col gap-2.5 pointer-events-none sm:left-auto sm:right-5 sm:translate-x-0">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-card text-sm font-medium text-[#172B45] animate-[fadeIn_0.2s_ease-out]"
+            className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-card text-sm font-medium text-[#102A50] animate-[fadeIn_0.2s_ease-out]"
           >
             {iconMap[toast.type] || iconMap.info}
             <span className="flex-1">{toast.message}</span>

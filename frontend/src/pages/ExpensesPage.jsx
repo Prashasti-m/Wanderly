@@ -118,7 +118,7 @@ export default function ExpensesPage() {
               <Receipt className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#397FC5]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0866E9]">
                 Shared trip spending
               </p>
               <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#102A50] sm:text-[28px]">
@@ -290,7 +290,7 @@ export default function ExpensesPage() {
                     <Link
                       to={getTripExpensesPath(trip)}
                       aria-label={`Open expenses for ${trip.name}`}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#DCE7F2] bg-white text-[#397FC5] transition-colors hover:bg-[#F2F6FC]"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0866E9] transition-colors hover:bg-[#F2F6FC]"
                     >
                       <ArrowUpRight className="h-4 w-4" />
                     </Link>

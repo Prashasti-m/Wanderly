@@ -40,7 +40,7 @@ function createProfileForm(user) {
     foodPreferences: (user?.foodPreferences || []).join(', '),
     emergencyContactName: user?.emergencyContactName || '',
     emergencyContactPhone: user?.emergencyContactPhone || '',
-    avatarColor: user?.avatarColor || '#087E83',
+    avatarColor: user?.avatarColor || '#0866E9',
   };
 }
 
@@ -240,16 +240,27 @@ export default function AccountSettingsPage() {
   return (
     <DashboardLayout>
       <div className="mx-auto max-w-5xl space-y-6 sm:space-y-7">
-        <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:p-6">
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#397FC5]">
-            Your account
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#102A50] sm:text-[28px]">
-            Settings &amp; profile
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            Update your personal details, travel preferences, and account security.
-          </p>
+        <section className="flex flex-col justify-between gap-4 rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:flex-row sm:items-center sm:p-6">
+          <div className="flex items-center gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#E4EEFC] text-[#0866E9]">
+              <User className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0866E9]">
+                Your account
+              </p>
+              <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#102A50] sm:text-[28px]">
+                Settings &amp; profile
+              </h1>
+              <p className="mt-1 text-sm text-[#64748B]">
+                Manage your personal details, email, and account security.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex w-fit items-center gap-2 rounded-full border border-[#E2E8F0] bg-[#F8FAFD] px-3.5 py-2 text-xs font-semibold text-[#526780]">
+            <ShieldCheck className="h-4 w-4 text-[#0866E9]" />
+            Account controls
+          </span>
         </section>
 
         {profileLoadError && (
@@ -258,18 +269,38 @@ export default function AccountSettingsPage() {
           </div>
         )}
 
+        <nav
+          aria-label="Account settings sections"
+          className="flex flex-wrap gap-2 rounded-2xl border border-[#E2E8F0] bg-white p-2 shadow-[0_8px_24px_-20px_rgba(16,42,80,0.3)]"
+        >
+          {[
+            { href: '#personal-profile', label: 'Personal profile', icon: User },
+            { href: '#email-settings', label: 'Email address', icon: Mail },
+            { href: '#security-settings', label: 'Security', icon: ShieldCheck },
+          ].map(({ href, label, icon: Icon }) => (
+            <a
+              key={href}
+              href={href}
+              className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#526780] transition-colors hover:bg-[#F2F6FC] hover:text-[#0866E9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866E9]"
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </a>
+          ))}
+        </nav>
+
         {/* Profile Overview */}
-        <section className="rounded-3xl border border-[#DCE7F2] bg-white p-6 shadow-sm sm:p-7">
+        <section className="scroll-mt-24 rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:p-7">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4 min-w-0">
               <MemberAvatar name={profileForm.name || user?.name} color={profileForm.avatarColor} size="lg" />
               <div className="min-w-0">
-                <h2 className="truncate font-display text-xl font-bold text-[#172B45]">
+                <h2 className="truncate font-display text-xl font-bold text-[#102A50]">
                   {user?.name}
                 </h2>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                   <span className="inline-flex items-center gap-1.5 truncate">
-                    <Mail className="h-3.5 w-3.5 text-[#397FC5]" />
+                    <Mail className="h-3.5 w-3.5 text-[#0866E9]" />
                     {user?.email}
                   </span>
                   {user?.isEmailVerified ? (
@@ -288,8 +319,8 @@ export default function AccountSettingsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5F9FE] px-3 py-1.5 text-xs font-semibold text-[#172B45] ring-1 ring-[#DCE7F2]">
-                <KeyRound className="h-3.5 w-3.5 text-[#397FC5]" />
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#F2F6FC] px-3 py-1.5 text-xs font-semibold text-[#102A50] ring-1 ring-[#E2E8F0]">
+                <KeyRound className="h-3.5 w-3.5 text-[#0866E9]" />
                 {user?.hasGoogleLinked
                   ? hasLocalPassword
                     ? 'Email + Google Linked'
@@ -315,13 +346,13 @@ export default function AccountSettingsPage() {
                 {isResendingVerify ? 'Sending...' : 'Resend Verification Email'}
               </Button>
               {verifyFeedback && (
-                <p className="w-full text-[11px] font-medium text-[#172B45]">{verifyFeedback}</p>
+                <p className="w-full text-[11px] font-medium text-[#102A50]">{verifyFeedback}</p>
               )}
             </div>
           )}
         </section>
 
-        <section className="rounded-3xl border border-[#DCE7F2] bg-white p-6 shadow-sm sm:p-8">
+        <section id="personal-profile" className="scroll-mt-24 rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:p-8">
           <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0866E9]/10 text-[#0866E9]">
               <User className="h-5 w-5" />
@@ -346,7 +377,7 @@ export default function AccountSettingsPage() {
               </div>
             )}
 
-            <label className="block max-w-xs text-xs font-semibold text-[#172B45]" htmlFor="profile-avatar-color">
+            <label className="block max-w-xs text-xs font-semibold text-[#102A50]" htmlFor="profile-avatar-color">
               Profile avatar color
               <div className="mt-1.5 flex items-center gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFD] px-3 py-2">
                 <input
@@ -362,7 +393,7 @@ export default function AccountSettingsPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="profile-name" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-name" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Full name
                 </label>
                 <input
@@ -378,7 +409,7 @@ export default function AccountSettingsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="profile-home-city" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-home-city" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Home city
                 </label>
                 <div className="relative">
@@ -396,7 +427,7 @@ export default function AccountSettingsPage() {
                 </div>
               </div>
               <div>
-                <label htmlFor="profile-phone" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-phone" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Phone number
                 </label>
                 <div className="relative">
@@ -414,7 +445,7 @@ export default function AccountSettingsPage() {
                 </div>
               </div>
               <div>
-                <label htmlFor="profile-pronouns" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-pronouns" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Pronouns
                 </label>
                 <input
@@ -428,7 +459,7 @@ export default function AccountSettingsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="profile-birthday" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-birthday" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Date of birth
                 </label>
                 <div className="relative">
@@ -444,7 +475,7 @@ export default function AccountSettingsPage() {
                 </div>
               </div>
               <div>
-                <label htmlFor="profile-bio" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-bio" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Short bio
                 </label>
                 <textarea
@@ -461,7 +492,7 @@ export default function AccountSettingsPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="profile-travel-interests" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-travel-interests" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Travel interests
                 </label>
                 <textarea
@@ -475,7 +506,7 @@ export default function AccountSettingsPage() {
                 <p className="mt-1 text-[11px] text-[#8393A8]">Separate items with commas or new lines.</p>
               </div>
               <div>
-                <label htmlFor="profile-food-preferences" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                <label htmlFor="profile-food-preferences" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                   Food preferences
                 </label>
                 <textarea
@@ -497,7 +528,7 @@ export default function AccountSettingsPage() {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="profile-emergency-name" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  <label htmlFor="profile-emergency-name" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                     Contact name
                   </label>
                   <input
@@ -512,7 +543,7 @@ export default function AccountSettingsPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="profile-emergency-phone" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+                  <label htmlFor="profile-emergency-phone" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                     Contact phone
                   </label>
                   <input
@@ -537,7 +568,7 @@ export default function AccountSettingsPage() {
           </form>
         </section>
 
-        <section className="rounded-3xl border border-[#DCE7F2] bg-white p-6 shadow-sm sm:p-8">
+        <section id="email-settings" className="scroll-mt-24 rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:p-8">
           <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0866E9]/10 text-[#0866E9]">
               <Mail className="h-5 w-5" />
@@ -568,7 +599,7 @@ export default function AccountSettingsPage() {
 
           <form onSubmit={handleEmailChange} className="mt-5 max-w-xl space-y-3" noValidate>
             <div>
-              <label htmlFor="settings-new-email" className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+              <label htmlFor="settings-new-email" className="mb-1.5 block text-xs font-semibold text-[#102A50]">
                 New email address
               </label>
               <input
@@ -599,13 +630,13 @@ export default function AccountSettingsPage() {
         </section>
 
         {/* Password Security */}
-        <section className="rounded-3xl border border-[#DCE7F2] bg-white p-6 shadow-sm sm:p-8">
+        <section id="security-settings" className="scroll-mt-24 rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:p-8">
           <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#397FC5]/10 text-[#397FC5]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0866E9]/10 text-[#0866E9]">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-display text-lg font-bold text-[#172B45]">Change Password</h2>
+              <h2 className="font-display text-lg font-bold text-[#102A50]">Change Password</h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 Updating your password automatically signs out all other active sessions for security.
               </p>
@@ -613,7 +644,7 @@ export default function AccountSettingsPage() {
           </div>
 
           {!hasLocalPassword ? (
-            <div className="mt-5 space-y-4 rounded-2xl border border-slate-200 bg-[#F5F9FE] p-5 text-sm text-[#172B45]">
+            <div className="mt-5 space-y-4 rounded-2xl border border-slate-200 bg-[#F2F6FC] p-5 text-sm text-[#102A50]">
               <p className="font-semibold">This account uses Google Sign-In.</p>
               <p className="text-xs leading-relaxed text-slate-600">
                 You don’t currently have a local Wanderly password configured. If you’d also like to sign in with your email and password, request a password setup link from the Forgot Password page.
@@ -648,7 +679,7 @@ export default function AccountSettingsPage() {
               <div>
                 <label
                   htmlFor="settings-current-password"
-                  className="mb-1.5 block text-xs font-semibold text-[#172B45]"
+                  className="mb-1.5 block text-xs font-semibold text-[#102A50]"
                 >
                   Current Password
                 </label>
@@ -666,12 +697,12 @@ export default function AccountSettingsPage() {
                       setSuccessMessage('');
                     }}
                     placeholder="Enter your current password"
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-11 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
                   />
                   <button
                     type="button"
                     onClick={() => setShowCurrent((v) => !v)}
-                    className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+                    className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#102A50]"
                     aria-label={showCurrent ? 'Hide current password' : 'Show current password'}
                   >
                     {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -685,7 +716,7 @@ export default function AccountSettingsPage() {
               <div>
                 <label
                   htmlFor="settings-new-password"
-                  className="mb-1.5 block text-xs font-semibold text-[#172B45]"
+                  className="mb-1.5 block text-xs font-semibold text-[#102A50]"
                 >
                   New Password
                 </label>
@@ -703,12 +734,12 @@ export default function AccountSettingsPage() {
                       setSuccessMessage('');
                     }}
                     placeholder="Enter a strong new password"
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-11 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
                   />
                   <button
                     type="button"
                     onClick={() => setShowNew((v) => !v)}
-                    className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+                    className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#102A50]"
                     aria-label={showNew ? 'Hide new password' : 'Show new password'}
                   >
                     {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -723,7 +754,7 @@ export default function AccountSettingsPage() {
               <div>
                 <label
                   htmlFor="settings-confirm-password"
-                  className="mb-1.5 block text-xs font-semibold text-[#172B45]"
+                  className="mb-1.5 block text-xs font-semibold text-[#102A50]"
                 >
                   Confirm New Password
                 </label>
@@ -741,12 +772,12 @@ export default function AccountSettingsPage() {
                       setSuccessMessage('');
                     }}
                     placeholder="Re-enter your new password"
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-11 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirm((v) => !v)}
-                    className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+                    className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#102A50]"
                     aria-label={showConfirm ? 'Hide confirm new password' : 'Show confirm new password'}
                   >
                     {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

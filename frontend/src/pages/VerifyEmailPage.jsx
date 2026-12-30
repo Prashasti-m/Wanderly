@@ -97,7 +97,6 @@ export default function VerifyEmailPage() {
 
   return (
     <AuthFormShell
-      centeredTravel
       title={isEmailChangeFlow ? 'Email change confirmation' : 'Email verification'}
       subtitle={isEmailChangeFlow
         ? 'Confirm both email addresses to safely update your Wanderly account.'
@@ -108,7 +107,7 @@ export default function VerifyEmailPage() {
     >
       {status === 'verifying' && (
         <div className="flex flex-col items-center gap-3 py-8 text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#0866E9] border-t-transparent" />
           <p className="text-sm font-medium text-[#174E9C]">Verifying your email link...</p>
         </div>
       )}
@@ -180,7 +179,7 @@ export default function VerifyEmailPage() {
                     setResendError('');
                   }}
                   placeholder="Enter your email address"
-                  className="h-11 w-full rounded-xl border border-white/70 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#172B45] focus:border-[#82AFE4] focus:bg-white focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-white/70 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#102A50] focus:border-[#82AFE4] focus:bg-white focus:outline-none"
                 />
               </div>
               {resendError && <p className="mt-1 text-xs text-rose-600">{resendError}</p>}

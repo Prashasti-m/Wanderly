@@ -58,10 +58,10 @@ export default function ItineraryReplanModal({
     >
       {loading ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#087E83]/10 text-[#087E83]">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0866E9]/10 text-[#0866E9]">
             <Loader2 className="h-6 w-6 animate-spin" />
           </div>
-          <p className="mt-4 font-display text-base font-bold text-[#172B4D]">
+          <p className="mt-4 font-display text-base font-bold text-[#102A50]">
             Checking weather forecast &amp; analyzing activities...
           </p>
           <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
@@ -104,8 +104,8 @@ export default function ItineraryReplanModal({
       ) : replanData && suggestions.length === 0 ? (
         <div className="space-y-4">
           {replanData.weather?.weatherSummary && (
-            <div className="flex items-center gap-2 rounded-2xl bg-[#F0F9FC] px-4 py-3 text-xs font-medium text-[#172B4D]">
-              <CloudSun className="h-4 w-4 shrink-0 text-[#087E83]" />
+            <div className="flex items-center gap-2 rounded-2xl bg-[#F0F9FC] px-4 py-3 text-xs font-medium text-[#102A50]">
+              <CloudSun className="h-4 w-4 shrink-0 text-[#0866E9]" />
               <span>{replanData.weather.weatherSummary}</span>
             </div>
           )}
@@ -127,10 +127,10 @@ export default function ItineraryReplanModal({
       ) : replanData ? (
         <div className="space-y-4">
           {/* Weather & AI Summary Banner */}
-          <div className="space-y-2 rounded-2xl border border-[#087E83]/15 bg-[#F0F9FC] p-4">
+          <div className="space-y-2 rounded-2xl border border-[#0866E9]/15 bg-[#F0F9FC] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#087E83]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0866E9]">
                   <CloudSun className="h-4 w-4" />
                   {replanData.weatherBasisLabel || replanData.weather?.weatherMeta?.label || 'Weather Forecast'}
                 </span>
@@ -150,7 +150,7 @@ export default function ItineraryReplanModal({
                     : 'Historical Seasonal Avg'}
                 </span>
               </div>
-              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#172B4D] border border-slate-200/80">
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#102A50] border border-slate-200/80">
                 {suggestions.length} suggested update{suggestions.length === 1 ? '' : 's'}
               </span>
             </div>
@@ -160,7 +160,7 @@ export default function ItineraryReplanModal({
               </div>
             )}
             {replanData.weather?.weatherSummary && (
-              <p className="text-xs font-medium text-[#172B4D]">{replanData.weather.weatherSummary}</p>
+              <p className="text-xs font-medium text-[#102A50]">{replanData.weather.weatherSummary}</p>
             )}
             <p className="text-xs leading-relaxed text-slate-600">{replanData.summary}</p>
           </div>
@@ -176,13 +176,13 @@ export default function ItineraryReplanModal({
                   key={item.activityId}
                   className={`rounded-2xl border p-4 transition-all ${
                     isSelected
-                      ? 'border-[#087E83]/40 bg-white shadow-soft'
+                      ? 'border-[#0866E9]/40 bg-white shadow-soft'
                       : 'border-slate-200 bg-slate-50/70 opacity-85'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-[#172B4D] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                      <span className="rounded-full bg-[#102A50] px-2.5 py-0.5 text-[11px] font-bold text-white">
                         Day {item.day} · {item.slot}
                       </span>
                       <span className="text-xs font-medium text-slate-500">
@@ -209,8 +209,8 @@ export default function ItineraryReplanModal({
                       onClick={() => toggleSuggestion(item.activityId)}
                       className={`rounded-xl px-3 py-1 text-xs font-semibold transition-colors ${
                         isSelected
-                          ? 'bg-[#087E83]/10 text-[#087E83] hover:bg-slate-100 hover:text-slate-700'
-                          : 'bg-slate-200 text-slate-700 hover:bg-[#087E83] hover:text-white'
+                          ? 'bg-[#0866E9]/10 text-[#0866E9] hover:bg-slate-100 hover:text-slate-700'
+                          : 'bg-slate-200 text-slate-700 hover:bg-[#0866E9] hover:text-white'
                       }`}
                     >
                       {isSelected ? 'Keeping Alternative (Click to Keep Original)' : 'Keeping Original (Click to Accept)'}
@@ -218,7 +218,7 @@ export default function ItineraryReplanModal({
                   </div>
 
                   <p className="mt-2 text-xs text-slate-600">
-                    <span className="font-semibold text-[#172B4D]">Weather impact:</span> {item.reasonForChange}
+                    <span className="font-semibold text-[#102A50]">Weather impact:</span> {item.reasonForChange}
                   </p>
 
                   <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch">
@@ -227,13 +227,13 @@ export default function ItineraryReplanModal({
                       className={`rounded-xl border p-3 ${
                         isSelected
                           ? 'border-slate-200 bg-slate-50 text-slate-500'
-                          : 'border-emerald-300 bg-emerald-50/50 text-[#172B4D]'
+                          : 'border-emerald-300 bg-emerald-50/50 text-[#102A50]'
                       }`}
                     >
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Original Activity
                       </p>
-                      <p className={`mt-1 text-sm font-bold ${isSelected ? 'line-through decoration-slate-400' : 'text-[#172B4D]'}`}>
+                      <p className={`mt-1 text-sm font-bold ${isSelected ? 'line-through decoration-slate-400' : 'text-[#102A50]'}`}>
                         {orig.title}
                       </p>
                       <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
@@ -245,7 +245,7 @@ export default function ItineraryReplanModal({
                       </p>
                     </div>
 
-                    <div className="hidden sm:flex items-center justify-center text-[#087E83]">
+                    <div className="hidden sm:flex items-center justify-center text-[#0866E9]">
                       <ArrowRight className="h-4 w-4" />
                     </div>
 
@@ -253,17 +253,17 @@ export default function ItineraryReplanModal({
                     <div
                       className={`rounded-xl border p-3 ${
                         isSelected
-                          ? 'border-[#087E83]/30 bg-[#F0F9FC]/60'
+                          ? 'border-[#0866E9]/30 bg-[#F0F9FC]/60'
                           : 'border-slate-200 bg-white opacity-60'
                       }`}
                     >
-                      <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#087E83]">
+                      <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#0866E9]">
                         <Sparkles className="h-3 w-3" />
                         Suggested Alternative
                       </p>
-                      <p className="mt-1 text-sm font-bold text-[#172B4D]">{alt.title}</p>
+                      <p className="mt-1 text-sm font-bold text-[#102A50]">{alt.title}</p>
                       <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
-                        <MapPin className="h-3 w-3 shrink-0 text-[#087E83]" />
+                        <MapPin className="h-3 w-3 shrink-0 text-[#0866E9]" />
                         <span className="truncate">{alt.location}</span>
                       </p>
                       {alt.description && (
@@ -271,7 +271,7 @@ export default function ItineraryReplanModal({
                           {alt.description}
                         </p>
                       )}
-                      <p className="mt-1.5 text-[11px] font-semibold text-[#087E83]">
+                      <p className="mt-1.5 text-[11px] font-semibold text-[#0866E9]">
                         Est. {formatCurrency(alt.estimatedCostPerPersonINR || 0)} · {alt.duration}
                       </p>
                       {alt.sourceUrl && (
@@ -279,7 +279,7 @@ export default function ItineraryReplanModal({
                           href={alt.sourceUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#087E83] hover:underline"
+                          className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#0866E9] hover:underline"
                         >
                           Verified on OpenStreetMap
                           <ExternalLink className="h-3 w-3" />
@@ -289,7 +289,7 @@ export default function ItineraryReplanModal({
                   </div>
 
                   <p className="mt-2.5 rounded-xl bg-[#F8FAFC] px-3 py-2 text-xs leading-relaxed text-slate-600">
-                    <span className="font-semibold text-[#172B4D]">Why this works:</span> {item.explanation}
+                    <span className="font-semibold text-[#102A50]">Why this works:</span> {item.explanation}
                   </p>
                 </div>
               );
