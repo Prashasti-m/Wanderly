@@ -55,10 +55,10 @@ function formatJourneyTime(raw) {
 
 function TicketStrip({ stubLabel, stubTone = 'teal', fields, highlightLabel, highlightValue, highlightSub }) {
   const stubBg = stubTone === 'dark'
-    ? 'bg-[#172B4D]'
+    ? 'bg-[#102A50]'
     : stubTone === 'navy'
       ? 'bg-[#0F4C5C]'
-      : 'bg-[#087E83]';
+      : 'bg-[#0866E9]';
 
   return (
     <div className="flex flex-col sm:flex-row overflow-hidden rounded-2xl border border-slate-300/80 bg-white">
@@ -76,7 +76,7 @@ function TicketStrip({ stubLabel, stubTone = 'teal', fields, highlightLabel, hig
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
               {field.label}
             </p>
-            <p className="mt-0.5 font-semibold text-[#172B4D] break-words">
+            <p className="mt-0.5 font-semibold text-[#102A50] break-words">
               {field.value || '—'}
             </p>
           </div>
@@ -88,7 +88,7 @@ function TicketStrip({ stubLabel, stubTone = 'teal', fields, highlightLabel, hig
         <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C6D1F]">
           {highlightLabel}
         </p>
-        <p className="mt-1 font-display text-base font-extrabold text-[#172B4D] break-words">
+        <p className="mt-1 font-display text-base font-extrabold text-[#102A50] break-words">
           {highlightValue}
         </p>
         {highlightSub && (
@@ -191,7 +191,7 @@ export default function CompletedTripSummaryView({
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link
           to="/dashboard"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#087E83] transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0866E9] transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Previous Trips
@@ -201,7 +201,7 @@ export default function CompletedTripSummaryView({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#102A50] hover:bg-slate-50 transition-colors"
           >
             <Printer className="h-3.5 w-3.5" />
             Print / PDF
@@ -231,7 +231,7 @@ export default function CompletedTripSummaryView({
       {/* Main Travel Dossier Sheet */}
       <article className="mx-auto max-w-5xl rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-8 shadow-card space-y-7 print:border-0 print:shadow-none print:p-0">
         {/* Signature Teal Header Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#087E83] px-5 py-4 sm:px-7 sm:py-5 text-white">
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#0866E9] px-5 py-4 sm:px-7 sm:py-5 text-white">
           <div className="flex flex-wrap items-center gap-4 min-w-0">
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/75">
@@ -269,13 +269,13 @@ export default function CompletedTripSummaryView({
             { label: 'Status', value: `Completed · ${totalStops} itinerary ${totalStops === 1 ? 'stop' : 'stops'}` },
           ].map((item) => (
             <div key={item.label} className="flex items-baseline gap-2.5 border-b border-slate-300/80 pb-1.5 min-w-0">
-              <span className="shrink-0 text-xs font-bold text-[#172B4D]">{item.label}:</span>
+              <span className="shrink-0 text-xs font-bold text-[#102A50]">{item.label}:</span>
               <span className="truncate text-xs font-medium text-slate-600">{item.value}</span>
             </div>
           ))}
           {trip.description && (
             <div className="sm:col-span-2 lg:col-span-3 flex items-baseline gap-2.5 border-b border-slate-300/80 pb-1.5">
-              <span className="shrink-0 text-xs font-bold text-[#172B4D]">Notes:</span>
+              <span className="shrink-0 text-xs font-bold text-[#102A50]">Notes:</span>
               <span className="text-xs text-slate-600">{trip.description}</span>
             </div>
           )}
@@ -283,7 +283,7 @@ export default function CompletedTripSummaryView({
 
         {/* Boarding-Pass Travel & Budget Strips */}
         <section className="space-y-3">
-          <h3 className="font-display text-sm font-extrabold text-[#087E83] tracking-wide">
+          <h3 className="font-display text-sm font-extrabold text-[#0866E9] tracking-wide">
             Travel &amp; Budget Summary
           </h3>
 
@@ -338,7 +338,7 @@ export default function CompletedTripSummaryView({
         {/* Day-by-Day 2-Column Structured Grid */}
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-extrabold text-[#087E83] tracking-wide">
+            <h3 className="font-display text-sm font-extrabold text-[#0866E9] tracking-wide">
               Day by day
             </h3>
             <span className="text-[11px] font-semibold text-slate-400">
@@ -363,11 +363,11 @@ export default function CompletedTripSummaryView({
                     {/* Card Header with circular teal day number */}
                     <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#087E83] font-display text-xs font-extrabold text-white">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0866E9] font-display text-xs font-extrabold text-white">
                           {day.day}
                         </span>
                         <div className="min-w-0">
-                          <p className="font-display text-sm font-bold text-[#172B4D] truncate">
+                          <p className="font-display text-sm font-bold text-[#102A50] truncate">
                             Day {day.day}{weekday ? ` · ${weekday}` : ''}
                           </p>
                           <p className="text-[11px] text-slate-500 truncate">{cleanTitle}</p>
@@ -391,7 +391,7 @@ export default function CompletedTripSummaryView({
                             className="grid grid-cols-[76px_1fr] gap-3 py-2.5 text-xs"
                           >
                             <div className="shrink-0">
-                              <p className="font-bold text-[#087E83]">
+                              <p className="font-bold text-[#0866E9]">
                                 {activity.startTime || activity.slot || 'Stop'}
                               </p>
                               {activity.startTime && activity.slot && (
@@ -399,7 +399,7 @@ export default function CompletedTripSummaryView({
                               )}
                             </div>
                             <div className="min-w-0">
-                              <p className="font-bold text-[#172B4D] leading-snug">
+                              <p className="font-bold text-[#102A50] leading-snug">
                                 {activity.title}
                               </p>
                               <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-slate-500">
@@ -435,7 +435,7 @@ export default function CompletedTripSummaryView({
 
         {/* Expense Log & Settlements Table */}
         <section className="space-y-3">
-          <h3 className="font-display text-sm font-extrabold text-[#087E83] tracking-wide">
+          <h3 className="font-display text-sm font-extrabold text-[#0866E9] tracking-wide">
             Expense Log &amp; Settlements
           </h3>
 
@@ -461,7 +461,7 @@ export default function CompletedTripSummaryView({
                       {trip.expenses.map((exp) => (
                         <tr key={exp.id}>
                           <td className="px-3.5 py-2.5">
-                            <p className="font-semibold text-[#172B4D]">{exp.title}</p>
+                            <p className="font-semibold text-[#102A50]">{exp.title}</p>
                             <p className="text-[10px] text-slate-400">{exp.category}</p>
                           </td>
                           <td className="px-3 py-2.5 text-slate-600">
@@ -470,7 +470,7 @@ export default function CompletedTripSummaryView({
                           <td className="px-3 py-2.5 text-slate-500 whitespace-nowrap">
                             {exp.date ? formatDate(exp.date) : '—'}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right font-bold text-[#172B4D] whitespace-nowrap">
+                          <td className="px-3.5 py-2.5 text-right font-bold text-[#102A50] whitespace-nowrap">
                             {formatCurrency(exp.amount)}
                           </td>
                         </tr>
@@ -499,12 +499,12 @@ export default function CompletedTripSummaryView({
                         key={s.id}
                         className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                       >
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#172B4D] min-w-0">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#102A50] min-w-0">
                           <span className="truncate">{s.from.name.split(' ')[0]}</span>
                           <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
                           <span className="truncate">{s.to.name.split(' ')[0]}</span>
                         </span>
-                        <span className="font-bold text-[#087E83] shrink-0">
+                        <span className="font-bold text-[#0866E9] shrink-0">
                           {formatCurrency(s.amount)}
                         </span>
                       </div>
@@ -521,9 +521,9 @@ export default function CompletedTripSummaryView({
                   <div className="space-y-1.5">
                     {memberBalances.map((m) => (
                       <div key={m.id} className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-[#172B4D] truncate pr-2">{m.name}</span>
+                        <span className="font-medium text-[#102A50] truncate pr-2">{m.name}</span>
                         <span className="text-slate-500 shrink-0">
-                          Paid <strong className="text-[#172B4D]">{formatCurrency(m.paid)}</strong> · Share {formatCurrency(m.fairShare)}
+                          Paid <strong className="text-[#102A50]">{formatCurrency(m.paid)}</strong> · Share {formatCurrency(m.fairShare)}
                         </span>
                       </div>
                     ))}
@@ -538,7 +538,7 @@ export default function CompletedTripSummaryView({
         <section className="grid gap-4 md:grid-cols-3 pt-2 border-t border-slate-200/80">
           {/* Travel Crew & Preferences */}
           <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4 space-y-2.5">
-            <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-[#087E83]">
+            <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-[#0866E9]">
               Travelers &amp; Preferences ({members.length})
             </h4>
             <div className="space-y-2.5">
@@ -547,9 +547,9 @@ export default function CompletedTripSummaryView({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <MemberAvatar name={member.name} color={member.avatarColor} size="xs" />
-                      <span className="font-bold text-[#172B4D] truncate">{member.name}</span>
+                      <span className="font-bold text-[#102A50] truncate">{member.name}</span>
                     </div>
-                    <span className="text-[10px] font-semibold text-[#087E83] shrink-0">
+                    <span className="text-[10px] font-semibold text-[#0866E9] shrink-0">
                       {member.role === 'Organizer' ? 'Organizer' : 'Member'}
                     </span>
                   </div>
@@ -566,7 +566,7 @@ export default function CompletedTripSummaryView({
 
           {/* Group Voting Highlights */}
           <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4 space-y-2.5">
-            <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-[#087E83]">
+            <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-[#0866E9]">
               Group Votes ({votingPlaces.length})
             </h4>
             {votingPlaces.length === 0 ? (
@@ -575,7 +575,7 @@ export default function CompletedTripSummaryView({
               <ul className="space-y-2 text-xs">
                 {votingPlaces.slice(0, 5).map((place, index) => (
                   <li key={place.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white px-3 py-2">
-                    <span className="flex items-center gap-1.5 min-w-0 font-semibold text-[#172B4D]">
+                    <span className="flex items-center gap-1.5 min-w-0 font-semibold text-[#102A50]">
                       {index === 0 && place.likes > 0 && (
                         <Trophy className="h-3.5 w-3.5 shrink-0 text-[#F08E35]" />
                       )}
@@ -592,7 +592,7 @@ export default function CompletedTripSummaryView({
 
           {/* Packing Summary */}
           <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4 space-y-2.5">
-            <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-[#087E83]">
+            <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-[#0866E9]">
               Packing Recap ({packingPct}%)
             </h4>
             {packingList.length === 0 ? (
@@ -600,7 +600,7 @@ export default function CompletedTripSummaryView({
             ) : (
               <>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                  <div className="h-full rounded-full bg-[#087E83]" style={{ width: `${packingPct}%` }} />
+                  <div className="h-full rounded-full bg-[#0866E9]" style={{ width: `${packingPct}%` }} />
                 </div>
                 <p className="text-[11px] text-slate-500">
                   {packedCount} of {packingList.length} items packed
@@ -609,7 +609,7 @@ export default function CompletedTripSummaryView({
                   {packingByCategory.map(([cat, stats]) => (
                     <div key={cat} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 border border-slate-200/60">
                       <span className="text-slate-600 truncate pr-2">{cat}</span>
-                      <span className="font-semibold text-[#172B4D] shrink-0">
+                      <span className="font-semibold text-[#102A50] shrink-0">
                         {stats.packed}/{stats.total}
                       </span>
                     </div>

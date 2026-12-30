@@ -27,9 +27,9 @@
 //   const isReadOnly = readOnly || trip.status === 'Completed';
 // =======
 // const SLOT_CONFIG = {
-//   Morning: { icon: Sun, badge: 'bg-[#78B8ED]/20 text-[#123B63]' },
-//   Afternoon: { icon: Sunset, badge: 'bg-[#78B8ED]/20 text-[#397FC5]' },
-//   Evening: { icon: Moon, badge: 'bg-[#172B45]/10 text-[#172B45]' },
+//   Morning: { icon: Sun, badge: 'bg-[#AFCBF1]/20 text-[#102A50]' },
+//   Afternoon: { icon: Sunset, badge: 'bg-[#AFCBF1]/20 text-[#0866E9]' },
+//   Evening: { icon: Moon, badge: 'bg-[#102A50]/10 text-[#102A50]' },
 // };
 
 // export default function TripItineraryTab({ trip }) {
@@ -376,12 +376,12 @@
 //       {/* AI-Powered Day-Wise Itinerary Summary */}
 //       <section className="min-w-0 space-y-4 rounded-3xl border border-slate-100 bg-white p-5 sm:p-6 shadow-soft">
 //           <div className="flex items-start gap-3.5">
-//             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
+//             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0866E9] to-[#65B9D2] text-white">
 //               <Bot className="h-5 w-5" />
 //             </div>
 //             <div className="min-w-0 flex-1">
 //               <div className="flex flex-wrap items-center gap-2">
-//                 <h3 className="font-display text-lg font-bold text-[#172B4D]">
+//                 <h3 className="font-display text-lg font-bold text-[#102A50]">
 //                   AI-Powered Day-Wise Itinerary
 //                 </h3>
 //                 <span
@@ -389,7 +389,7 @@
 //                     displayedMeta.status === 'Finalized'
 //                       ? 'bg-emerald-50 text-emerald-700'
 //                       : displayedMeta.status === 'Group Personalized'
-//                       ? 'bg-[#087E83]/10 text-[#087E83]'
+//                       ? 'bg-[#0866E9]/10 text-[#0866E9]'
 //                       : 'bg-amber-50 text-amber-700'
 //                   }`}
 //                 >
@@ -403,19 +403,19 @@
 //       {/* Top Action Bar */}
 //       <div className="flex flex-col gap-4 rounded-3xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between shadow-soft">
 //         <div className="flex items-start gap-3">
-//           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#397FC5] to-[#78B8ED] text-white">
+//           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0866E9] to-[#AFCBF1] text-white">
 //             <Bot className="h-5 w-5" />
 //           </div>
 //           <div>
 //             <div className="flex flex-wrap items-center gap-2">
-//               <h3 className="font-display text-lg font-bold text-[#172B45]">
+//               <h3 className="font-display text-lg font-bold text-[#102A50]">
 //                 AI-Powered Day-Wise Itinerary
 //               </h3>
 //               <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
 //                 displayedMeta.status === 'Finalized'
 //                   ? 'bg-emerald-50 text-emerald-700'
 //                   : displayedMeta.status === 'Group Personalized'
-//                   ? 'bg-[#397FC5]/10 text-[#397FC5]'
+//                   ? 'bg-[#0866E9]/10 text-[#0866E9]'
 //                   : 'bg-amber-50 text-amber-700'
 //               }`}>
 //                 {displayedMeta.status === 'Preliminary'
@@ -431,7 +431,7 @@
 //                 : `A preliminary itinerary will use ${trip.startingLocation || 'your starting location'} and the creator’s preferences.`}
 //             </p>
 //             {displayedMeta.perPersonBudget > 0 && (
-//               <p className="mt-1 text-xs font-medium text-[#397FC5]">
+//               <p className="mt-1 text-xs font-medium text-[#0866E9]">
 //                 Estimated total: {formatCurrency(displayedMeta.totalBudget)} / person · {formatCurrency((displayedMeta.totalBudget || 0) * displayedGroupSize)} for {displayedGroupSize} accepted · Cap: {formatCurrency(displayedMeta.perPersonBudget)} / person
 //               </p>
 //             )}
@@ -463,7 +463,7 @@
 //                 <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
 //                   Est. Total / Person
 //                 </p>
-//                 <p className="mt-0.5 font-display text-base font-extrabold text-[#087E83]">
+//                 <p className="mt-0.5 font-display text-base font-extrabold text-[#0866E9]">
 //                   {formatCurrency(displayedMeta.totalBudget || 0)}
 //                 </p>
 //               </div>
@@ -471,7 +471,7 @@
 //                 <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
 //                   Total Group ({displayedGroupSize})
 //                 </p>
-//                 <p className="mt-0.5 font-display text-base font-extrabold text-[#172B4D]">
+//                 <p className="mt-0.5 font-display text-base font-extrabold text-[#102A50]">
 //                   {formatCurrency((displayedMeta.totalBudget || 0) * displayedGroupSize)}
 //                 </p>
 //               </div>
@@ -479,7 +479,7 @@
 //                 <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
 //                   Per-Person Budget Cap
 //                 </p>
-//                 <p className="mt-0.5 font-display text-base font-extrabold text-[#172B4D]">
+//                 <p className="mt-0.5 font-display text-base font-extrabold text-[#102A50]">
 //                   {formatCurrency(displayedMeta.perPersonBudget)}
 //                 </p>
 //               </div>
@@ -500,7 +500,7 @@
 //                   <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-400">
 //                     {label}
 //                   </p>
-//                   <p className="mt-0.5 text-xs font-bold text-[#172B4D]">
+//                   <p className="mt-0.5 text-xs font-bold text-[#102A50]">
 //                     {formatCurrency(amount || 0)}
 //                   </p>
 //                 </div>
@@ -519,7 +519,7 @@
 //                     setSelectedVersion(event.target.value);
 //                     setSelectedDay(1);
 //                   }}
-//                   className="max-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#087E83] focus:outline-none"
+//                   className="max-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#0866E9] focus:outline-none"
 //                 >
 //                   <option value="current">Current itinerary</option>
 //                   {versionHistory.slice().reverse().map((version) => (
@@ -553,7 +553,7 @@
 //                   impactLoading ? (
 //                     <Loader2 className="h-4 w-4 animate-spin" />
 //                   ) : (
-//                     <CloudSun className="h-4 w-4 text-[#087E83]" />
+//                     <CloudSun className="h-4 w-4 text-[#0866E9]" />
 //                   )
 //                 }
 //               >
@@ -623,8 +623,8 @@
 
 // <<<<<<< HEAD
 //           {trip.weatherSummary && (
-//             <p className="flex items-center gap-2 rounded-xl bg-[#F0F9FC] px-3.5 py-2 text-xs text-[#172B4D]">
-//               <CloudSun className="h-4 w-4 shrink-0 text-[#087E83]" />
+//             <p className="flex items-center gap-2 rounded-xl bg-[#F0F9FC] px-3.5 py-2 text-xs text-[#102A50]">
+//               <CloudSun className="h-4 w-4 shrink-0 text-[#0866E9]" />
 //               <span>{trip.weatherSummary}</span>
 //             </p>
 // =======
@@ -638,7 +638,7 @@
 //                   setSelectedVersion(event.target.value);
 //                   setSelectedDay(1);
 //                 }}
-//                 className="max-w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#397FC5] focus:outline-none"
+//                 className="max-w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#0866E9] focus:outline-none"
 //               >
 //                 <option value="current">Current itinerary</option>
 //                 {versionHistory.slice().reverse().map((version) => (
@@ -696,14 +696,14 @@
 //                   onClick={() => setSelectedDay(day.day)}
 //                   className={`shrink-0 text-left rounded-2xl border p-4 transition-all min-w-[170px] lg:min-w-0 ${
 //                     isSelected
-//                       ? 'border-[#397FC5] bg-[#397FC5] text-white shadow-sm'
-//                       : 'border-slate-100 bg-white text-[#172B45] hover:border-[#397FC5]/40'
+//                       ? 'border-[#0866E9] bg-[#0866E9] text-white shadow-sm'
+//                       : 'border-slate-100 bg-white text-[#102A50] hover:border-[#0866E9]/40'
 //                   }`}
 //                 >
 //                   <div className="flex items-center justify-between gap-2">
 //                     <span
 //                       className={`text-xs font-bold uppercase tracking-wider ${
-//                         isSelected ? 'text-[#78B8ED]' : 'text-[#397FC5]'
+//                         isSelected ? 'text-[#AFCBF1]' : 'text-[#0866E9]'
 //                       }`}
 //                     >
 //                       Day {day.day}
@@ -736,27 +736,27 @@
 //             {activeDay && (
 //               <>
 // <<<<<<< HEAD
-//                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-gradient-to-r from-[#087E83]/10 via-[#65B9D2]/10 to-white border border-[#087E83]/15 px-5 py-4">
+//                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-gradient-to-r from-[#0866E9]/10 via-[#65B9D2]/10 to-white border border-[#0866E9]/15 px-5 py-4">
 //                   <div className="min-w-0">
 //                     <div className="flex flex-wrap items-center gap-2">
-//                       <h4 className="font-display text-lg font-bold text-[#172B4D]">
+//                       <h4 className="font-display text-lg font-bold text-[#102A50]">
 //                         {activeDay.title}
 //                       </h4>
-//                       <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-[#087E83] border border-[#087E83]/20">
+//                       <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-[#0866E9] border border-[#0866E9]/20">
 //                         {formatDate(activeDay.date)}
 //                       </span>
 //                     </div>
 //                     <p className="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
-//                       <Sparkles className="h-3.5 w-3.5 text-[#087E83] shrink-0" />
+//                       <Sparkles className="h-3.5 w-3.5 text-[#0866E9] shrink-0" />
 //                       <span>{activeDay.paceNote ? `${activeDay.paceNote} · ` : ''}{activeDay.aiNote}</span>
 // =======
-//                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#397FC5]/10 via-[#78B8ED]/10 to-white border border-[#397FC5]/15 px-5 py-4">
+//                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#0866E9]/10 via-[#AFCBF1]/10 to-white border border-[#0866E9]/15 px-5 py-4">
 //                   <div>
-//                     <h4 className="font-display text-base font-bold text-[#172B45]">
+//                     <h4 className="font-display text-base font-bold text-[#102A50]">
 //                       Day {activeDay.day} — {activeDay.title}
 //                     </h4>
 //                     <p className="mt-0.5 text-xs text-slate-600 flex items-center gap-1.5">
-//                       <Sparkles className="h-3.5 w-3.5 text-[#397FC5] shrink-0" />
+//                       <Sparkles className="h-3.5 w-3.5 text-[#0866E9] shrink-0" />
 //                       {activeDay.aiNote}
 // >>>>>>> origin/wanderly-ui-redesign
 //                     </p>
@@ -766,9 +766,9 @@
 //                       Est. Daily Cost
 //                     </span>
 // <<<<<<< HEAD
-//                     <span className="font-display text-base font-extrabold text-[#087E83]">
+//                     <span className="font-display text-base font-extrabold text-[#0866E9]">
 // =======
-//                     <span className="font-display text-sm font-bold text-[#397FC5]">
+//                     <span className="font-display text-sm font-bold text-[#0866E9]">
 // >>>>>>> origin/wanderly-ui-redesign
 //                       {formatCurrency(dayEstimatedTotal)} / person
 //                     </span>
@@ -787,9 +787,9 @@
 //                       <div key={label}>
 //                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
 // <<<<<<< HEAD
-//                         <p className="mt-1 text-sm font-bold text-[#172B4D]">{formatCurrency(amount || 0)}</p>
+//                         <p className="mt-1 text-sm font-bold text-[#102A50]">{formatCurrency(amount || 0)}</p>
 // =======
-//                         <p className="mt-1 text-xs font-bold text-[#172B45]">{formatCurrency(amount || 0)}</p>
+//                         <p className="mt-1 text-xs font-bold text-[#102A50]">{formatCurrency(amount || 0)}</p>
 // >>>>>>> origin/wanderly-ui-redesign
 //                       </div>
 //                     ))}
@@ -806,7 +806,7 @@
 // <<<<<<< HEAD
 //                         <Utensils className="mt-0.5 h-4 w-4 shrink-0 text-[#C96B16]" />
 //                         <div className="min-w-0">
-//                           <p className="text-xs font-bold text-[#172B4D]">
+//                           <p className="text-xs font-bold text-[#102A50]">
 //                             {brk.meal} · <span className="font-semibold text-[#C96B16]">{brk.timeWindow}</span>
 //                           </p>
 //                           <p className="mt-0.5 text-[11px] text-slate-600 line-clamp-2">{brk.note}</p>
@@ -829,18 +829,18 @@
 //                                 {activity.slot}
 //                               </span>
 //                               {activity.aiRecommended && (
-//                                 <span className="inline-flex items-center gap-1 rounded-full bg-[#397FC5]/10 px-2.5 py-1 text-[11px] font-semibold text-[#397FC5]">
+//                                 <span className="inline-flex items-center gap-1 rounded-full bg-[#0866E9]/10 px-2.5 py-1 text-[11px] font-semibold text-[#0866E9]">
 //                                   <Sparkles className="h-3 w-3" />
 //                                   AI Recommended
 //                                 </span>
 //                               )}
 //                             </div>
 
-//                             <h5 className="mt-3 font-display text-base font-bold text-[#172B45]">
+//                             <h5 className="mt-3 font-display text-base font-bold text-[#102A50]">
 //                               {activity.title}
 //                             </h5>
 //                             <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500">
-//                               <MapPin className="h-3.5 w-3.5 text-[#397FC5]" />
+//                               <MapPin className="h-3.5 w-3.5 text-[#0866E9]" />
 //                               {activity.location}
 //                             </p>
 //                             {activity.description && (
@@ -850,7 +850,7 @@
 
 //                           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
 //                             <span className="inline-flex items-center gap-1.5 text-slate-500">
-//                               <Clock className="h-3.5 w-3.5 text-[#78B8ED]" />
+//                               <Clock className="h-3.5 w-3.5 text-[#AFCBF1]" />
 //                               {activity.duration}
 //                             </span>
 //                             {activity.travelTimeMinutes > 0 && (
@@ -864,7 +864,7 @@
 //                                 {activity.travelEstimateSource === 'geographic' ? 'geographic estimate, no live traffic' : 'routing estimate, no live traffic'}
 //                               </span>
 //                             )}
-//                             <span className="font-display text-sm font-bold text-[#172B45]">
+//                             <span className="font-display text-sm font-bold text-[#102A50]">
 //                               Est. {formatCurrency(activity.cost)}
 //                               <span className="font-sans text-xs font-normal text-slate-400">
 //                                 {' '}
@@ -872,7 +872,7 @@
 //                               </span>
 //                             </span>
 //                             {activity.sourceUrl && (
-//                               <a href={activity.sourceUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#397FC5] hover:underline">
+//                               <a href={activity.sourceUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#0866E9] hover:underline">
 //                                 OpenStreetMap source
 //                               </a>
 //                             )}
@@ -901,14 +901,14 @@
 //                 {activeDay.foodRecommendations?.length > 0 && (
 // <<<<<<< HEAD
 //                   <section className="rounded-3xl border border-[#FFAA5C]/30 bg-[#FFF9F2] p-4 sm:p-5">
-//                     <h5 className="font-display text-sm font-bold text-[#172B4D]">
+//                     <h5 className="font-display text-sm font-bold text-[#102A50]">
 //                       Verified Food &amp; Dining Picks
 //                     </h5>
 //                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
 //                       {activeDay.foodRecommendations.map((food) => (
 //                         <div key={food.sourceId || food.name} className="rounded-2xl border border-white bg-white p-4 shadow-soft">
 //                           <div className="flex flex-wrap items-center justify-between gap-2">
-//                             <p className="text-sm font-bold text-[#172B4D]">{food.name}</p>
+//                             <p className="text-sm font-bold text-[#102A50]">{food.name}</p>
 //                             {food.cuisine && (
 //                               <span className="rounded-full bg-[#FFAA5C]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#C96B16]">
 //                                 {food.cuisine}
@@ -931,21 +931,21 @@
 //                               href={food.sourceUrl}
 //                               target="_blank"
 //                               rel="noreferrer"
-//                               className="mt-2 inline-block text-xs font-semibold text-[#087E83] hover:underline"
+//                               className="mt-2 inline-block text-xs font-semibold text-[#0866E9] hover:underline"
 //                             >
 //                               OpenStreetMap source
 //                             </a>
 //                           )}
 // =======
-//                   <section className="rounded-2xl border border-[#78B8ED]/30 bg-[#FFF9F2] p-4 sm:p-5">
-//                     <h5 className="font-display text-sm font-bold text-[#172B45]">Food recommendations</h5>
+//                   <section className="rounded-2xl border border-[#AFCBF1]/30 bg-[#FFF9F2] p-4 sm:p-5">
+//                     <h5 className="font-display text-sm font-bold text-[#102A50]">Food recommendations</h5>
 //                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
 //                       {activeDay.foodRecommendations.map((food) => (
 //                         <div key={food.sourceId || food.name} className="rounded-xl border border-white bg-white p-3.5">
-//                           <p className="text-sm font-semibold text-[#172B45]">{food.name}</p>
+//                           <p className="text-sm font-semibold text-[#102A50]">{food.name}</p>
 //                           <p className="mt-1 text-xs text-slate-500">{food.location}</p>
 //                           {food.recommendation && <p className="mt-2 text-xs leading-relaxed text-slate-600">{food.recommendation}</p>}
-//                           {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-[#397FC5] hover:underline">OpenStreetMap source</a>}
+//                           {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-[#0866E9] hover:underline">OpenStreetMap source</a>}
 // >>>>>>> origin/wanderly-ui-redesign
 //                         </div>
 //                       ))}
@@ -969,8 +969,8 @@
 //         subtitle="This generation uses preferences already submitted by accepted trip members."
 //       >
 //         <div className="space-y-4">
-//           <div className="rounded-2xl border border-[#397FC5]/15 bg-[#397FC5]/5 p-4 text-sm text-[#64748B]">
-//             <p className="font-semibold text-[#172B45]">
+//           <div className="rounded-2xl border border-[#0866E9]/15 bg-[#0866E9]/5 p-4 text-sm text-[#64748B]">
+//             <p className="font-semibold text-[#102A50]">
 //               {previewPreferences.submittedCount} of {previewAcceptedCount} accepted members’ preferences will be considered.
 //             </p>
 //             <p className="mt-1 text-xs leading-relaxed">
@@ -981,7 +981,7 @@
 //             {previewPreferences.members.map((member) => (
 //               <div key={member.userId} className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-white p-3">
 //                 <div className="min-w-0">
-//                   <p className="truncate text-sm font-semibold text-[#172B45]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
+//                   <p className="truncate text-sm font-semibold text-[#102A50]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
 //                   {member.submitted ? (
 //                     <>
 //                       <p className="mt-1 text-xs text-slate-500">{formatCurrency(member.budget)} / person · {member.travelVibe} · {(member.interests || []).join(', ')}</p>
@@ -1034,11 +1034,11 @@
 //         <form onSubmit={handleAddActivity} className="space-y-4">
 //           <div className="grid grid-cols-2 gap-3">
 //             <div>
-//               <label className="block text-xs font-semibold text-[#172B45] mb-1">Day</label>
+//               <label className="block text-xs font-semibold text-[#102A50] mb-1">Day</label>
 //               <select
 //                 value={form.day}
 //                 onChange={(e) => setForm({ ...form, day: Number(e.target.value) })}
-//                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+//                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
 //               >
 //                 {displayedItinerary.map((d) => (
 //                   <option key={d.day} value={d.day}>
@@ -1048,11 +1048,11 @@
 //               </select>
 //             </div>
 //             <div>
-//               <label className="block text-xs font-semibold text-[#172B45] mb-1">Time Slot</label>
+//               <label className="block text-xs font-semibold text-[#102A50] mb-1">Time Slot</label>
 //               <select
 //                 value={form.slot}
 //                 onChange={(e) => setForm({ ...form, slot: e.target.value })}
-//                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+//                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
 //               >
 //                 <option value="Morning">Morning</option>
 //                 <option value="Afternoon">Afternoon</option>
@@ -1062,7 +1062,7 @@
 //           </div>
 
 //           <div>
-//             <label className="block text-xs font-semibold text-[#172B45] mb-1">
+//             <label className="block text-xs font-semibold text-[#102A50] mb-1">
 //               Activity Title
 //             </label>
 //             <input
@@ -1073,12 +1073,12 @@
 //                 setFormError('');
 //               }}
 //               placeholder="e.g., Sunset Kayak Tour"
-//               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+//               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
 //             />
 //           </div>
 
 //           <div>
-//             <label className="block text-xs font-semibold text-[#172B45] mb-1">Location</label>
+//             <label className="block text-xs font-semibold text-[#102A50] mb-1">Location</label>
 //             <input
 //               type="text"
 //               value={form.location}
@@ -1087,24 +1087,24 @@
 //                 setFormError('');
 //               }}
 //               placeholder="e.g., Harbor Pier 4"
-//               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+//               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
 //             />
 //           </div>
 
 //           <div>
-//             <label className="block text-xs font-semibold text-[#172B45] mb-1">Description (optional)</label>
+//             <label className="block text-xs font-semibold text-[#102A50] mb-1">Description (optional)</label>
 //             <textarea
 //               rows={2}
 //               value={form.description}
 //               onChange={(e) => setForm({ ...form, description: e.target.value })}
 //               placeholder="What does the group plan to do here?"
-//               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+//               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
 //             />
 //           </div>
 
 //           <div className="grid grid-cols-2 gap-3">
 //             <div>
-//               <label className="block text-xs font-semibold text-[#172B45] mb-1">
+//               <label className="block text-xs font-semibold text-[#102A50] mb-1">
 //                 Est. Cost (₹ / person)
 //               </label>
 //               <input
@@ -1113,18 +1113,18 @@
 //                 step="1"
 //                 value={form.cost}
 //                 onChange={(e) => setForm({ ...form, cost: e.target.value })}
-//                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+//                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
 //               />
 //             </div>
 //             <div>
-//               <label className="block text-xs font-semibold text-[#172B45] mb-1">Duration (minutes)</label>
+//               <label className="block text-xs font-semibold text-[#102A50] mb-1">Duration (minutes)</label>
 //               <input
 //                 type="number"
 //                 min="15"
 //                 max="600"
 //                 value={form.visitDurationMinutes}
 //                 onChange={(e) => setForm({ ...form, visitDurationMinutes: e.target.value })}
-//                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+//                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
 //               />
 //             </div>
 //           </div>
@@ -1598,12 +1598,12 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
       <section className="min-w-0 space-y-4 rounded-3xl border border-slate-100 bg-white p-5 sm:p-6 shadow-soft">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 flex-1 items-start gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#087E83] to-[#65B9D2] text-white">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0866E9] to-[#65B9D2] text-white">
                 <Bot className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-lg font-bold text-[#172B4D]">
+                  <h3 className="font-display text-lg font-bold text-[#102A50]">
                     AI-Powered Day-Wise Itinerary
                   </h3>
                   <span
@@ -1611,7 +1611,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                       displayedMeta.status === 'Finalized'
                         ? 'bg-emerald-50 text-emerald-700'
                         : displayedMeta.status === 'Group Personalized'
-                        ? 'bg-[#087E83]/10 text-[#087E83]'
+                        ? 'bg-[#0866E9]/10 text-[#0866E9]'
                         : 'bg-amber-50 text-amber-700'
                     }`}
                   >
@@ -1631,22 +1631,27 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
             </div>
 
             {displayedItinerary.length > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="self-start shrink-0"
-                disabled={downloadingPdf}
-                onClick={handleDownloadPdf}
-                iconLeft={
-                  downloadingPdf ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#087E83]" />
-                  ) : (
-                    <Download className="h-4 w-4 text-[#087E83]" />
-                  )
-                }
-              >
-                {downloadingPdf ? 'Generating PDF...' : 'Download PDF'}
-              </Button>
+              <div className="flex shrink-0 flex-col gap-1.5 sm:items-end">
+                <Button
+                  variant="blue"
+                  size="sm"
+                  className="w-full shadow-sm sm:w-auto"
+                  disabled={downloadingPdf}
+                  onClick={handleDownloadPdf}
+                  iconLeft={
+                    downloadingPdf ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Download className="h-4 w-4" />
+                    )
+                  }
+                >
+                  {downloadingPdf ? 'Preparing PDF...' : 'Download itinerary PDF'}
+                </Button>
+                <p className="text-[10px] text-slate-500">
+                  Save a shareable copy of this itinerary.
+                </p>
+              </div>
             )}
           </div>
 
@@ -1657,7 +1662,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Est. Total / Person
                 </p>
-                <p className="mt-0.5 font-display text-base font-extrabold text-[#087E83]">
+                <p className="mt-0.5 font-display text-base font-extrabold text-[#0866E9]">
                   {formatCurrency(summaryEstimatedTotal)}
                 </p>
               </div>
@@ -1665,7 +1670,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Total Group ({displayedGroupSize})
                 </p>
-                <p className="mt-0.5 font-display text-base font-extrabold text-[#172B4D]">
+                <p className="mt-0.5 font-display text-base font-extrabold text-[#102A50]">
                   {formatCurrency(summaryEstimatedTotal * displayedGroupSize)}
                 </p>
               </div>
@@ -1673,7 +1678,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Per-Person Budget Cap
                 </p>
-                <p className="mt-0.5 font-display text-base font-extrabold text-[#172B4D]">
+                <p className="mt-0.5 font-display text-base font-extrabold text-[#102A50]">
                   {formatCurrency(displayedMeta.perPersonBudget)}
                 </p>
               </div>
@@ -1693,7 +1698,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     {label}
                   </p>
-                  <p className="mt-0.5 text-xs font-bold text-[#172B4D]">
+                  <p className="mt-0.5 text-xs font-bold text-[#102A50]">
                     {formatCurrency(amount || 0)}
                   </p>
                 </div>
@@ -1712,7 +1717,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                     setSelectedVersion(event.target.value);
                     setSelectedDay(1);
                   }}
-                  className="max-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#087E83] focus:outline-none"
+                  className="max-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#0866E9] focus:outline-none"
                 >
                   <option value="current">Current itinerary</option>
                   {versionHistory.slice().reverse().map((version) => (
@@ -1746,7 +1751,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   impactLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <CloudSun className="h-4 w-4 text-[#087E83]" />
+                    <CloudSun className="h-4 w-4 text-[#0866E9]" />
                   )
                 }
               >
@@ -1815,8 +1820,8 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
           </div>
 
           {trip.weatherSummary && (
-            <p className="flex items-center gap-2 rounded-xl bg-[#F0F9FC] px-3.5 py-2 text-xs text-[#172B4D]">
-              <CloudSun className="h-4 w-4 shrink-0 text-[#087E83]" />
+            <p className="flex items-center gap-2 rounded-xl bg-[#F0F9FC] px-3.5 py-2 text-xs text-[#102A50]">
+              <CloudSun className="h-4 w-4 shrink-0 text-[#0866E9]" />
               <span>{trip.weatherSummary}</span>
             </p>
           )}
@@ -1876,8 +1881,8 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                   }}
                   className={`shrink-0 rounded-xl border px-4 py-2 text-left transition-all ${
                     isSelected
-                      ? 'border-[#147D78] bg-[#147D78] text-white shadow-[0_6px_16px_-6px_rgba(20,125,120,0.55)]'
-                      : 'border-[#E5E7EB] bg-white text-[#1F2937] hover:border-[#147D78]/45'
+                      ? 'border-[#0866E9] bg-[#0866E9] text-white shadow-[0_6px_16px_-6px_rgba(20,125,120,0.55)]'
+                      : 'border-[#E5E7EB] bg-white text-[#1F2937] hover:border-[#0866E9]/45'
                   }`}
                 >
                   <span
@@ -1906,7 +1911,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
               {/* LEFT COLUMN (~67%): Scenic Banner + Vertical Timestamp Timeline */}
               <div className="min-w-0 space-y-4 lg:col-span-8">
                 {/* Compact Wide Scenic Destination Banner */}
-                <section className="relative overflow-hidden rounded-2xl bg-[#0F5F5B] text-white shadow-sm">
+                <section className="relative overflow-hidden rounded-2xl bg-[#075BD8] text-white shadow-sm">
                   <div className="absolute inset-0">
                     <SmartImage
                       src={activeDayBannerImage}
@@ -1972,8 +1977,8 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                             aria-label={`Focus stop ${idx + 1}: ${activity.title}`}
                             className={`relative z-10 mt-4 h-3 w-3 rounded-full border-2 transition-transform ${
                               isSelected
-                                ? 'scale-125 border-[#0F5F5B] bg-[#147D78]'
-                                : 'border-[#147D78] bg-white hover:scale-110'
+                                ? 'scale-125 border-[#075BD8] bg-[#0866E9]'
+                                : 'border-[#0866E9] bg-white hover:scale-110'
                             }`}
                           />
                         </div>
@@ -2039,7 +2044,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                               href={food.sourceUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="mt-2 inline-block text-xs font-semibold text-[#147D78] hover:underline"
+                              className="mt-2 inline-block text-xs font-semibold text-[#0866E9] hover:underline"
                             >
                               OpenStreetMap source
                             </a>
@@ -2062,7 +2067,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                     <h5 className="font-display text-sm font-bold text-[#1F2937]">
                       Day {activeDay.day} Expenses &amp; Breakdown
                     </h5>
-                    <span className="rounded-full bg-[#147D78]/10 px-2 py-0.5 text-[10px] font-semibold text-[#147D78]">
+                    <span className="rounded-full bg-[#0866E9]/10 px-2 py-0.5 text-[10px] font-semibold text-[#0866E9]">
                       Estimated
                     </span>
                   </div>
@@ -2083,7 +2088,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                         <strong className="font-bold text-[#1F2937]">{formatCurrency(amount)}</strong>
                       </span>
                     ))}
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-[#147D78]/25 bg-[#147D78]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#0F5F5B]">
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-[#0866E9]/25 bg-[#0866E9]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#075BD8]">
                       <Wallet className="h-3 w-3" />
                       <span>Total: {formatCurrency(dayEstimatedTotal)} / person</span>
                     </span>
@@ -2091,7 +2096,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
 
                   <p className="mt-2.5 flex items-center justify-between border-t border-[#E5E7EB]/80 pt-2 text-[10.5px] text-[#6B7280]">
                     <span className="inline-flex items-center gap-1">
-                      <Receipt className="h-3 w-3 text-[#147D78]" />
+                      <Receipt className="h-3 w-3 text-[#0866E9]" />
                       Actual recorded (trip)
                     </span>
                     <strong className="text-[#1F2937]">
@@ -2121,8 +2126,8 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
         subtitle="This generation uses preferences already submitted by accepted trip members."
       >
         <div className="space-y-4">
-          <div className="rounded-2xl border border-[#087E83]/15 bg-[#087E83]/5 p-4 text-sm text-[#42526E]">
-            <p className="font-semibold text-[#172B4D]">
+          <div className="rounded-2xl border border-[#0866E9]/15 bg-[#0866E9]/5 p-4 text-sm text-[#42526E]">
+            <p className="font-semibold text-[#102A50]">
               {previewPreferences.submittedCount} of {previewAcceptedCount} accepted members’ preferences will be considered.
             </p>
             <p className="mt-1 text-xs leading-relaxed">
@@ -2133,7 +2138,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
             {previewPreferences.members.map((member) => (
               <div key={member.userId} className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-white p-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[#172B4D]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
+                  <p className="truncate text-sm font-semibold text-[#102A50]">{member.name}{String(member.userId) === currentUserId ? ' (you)' : ''}</p>
                   {member.submitted ? (
                     <>
                       <p className="mt-1 text-xs text-slate-500">{formatCurrency(member.budget)} / person · {member.travelVibe} · {(member.interests || []).join(', ')}</p>
@@ -2186,11 +2191,11 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
         <form onSubmit={handleAddActivity} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Day</label>
+              <label className="block text-xs font-semibold text-[#102A50] mb-1">Day</label>
               <select
                 value={form.day}
                 onChange={(e) => setForm({ ...form, day: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
               >
                 {displayedItinerary.map((d) => (
                   <option key={d.day} value={d.day}>
@@ -2200,11 +2205,11 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Time Slot</label>
+              <label className="block text-xs font-semibold text-[#102A50] mb-1">Time Slot</label>
               <select
                 value={form.slot}
                 onChange={(e) => setForm({ ...form, slot: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
               >
                 <option value="Morning">Morning</option>
                 <option value="Afternoon">Afternoon</option>
@@ -2214,7 +2219,7 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+            <label className="block text-xs font-semibold text-[#102A50] mb-1">
               Activity Title
             </label>
             <input
@@ -2225,12 +2230,12 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                 setFormError('');
               }}
               placeholder="e.g., Sunset Kayak Tour"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Location</label>
+            <label className="block text-xs font-semibold text-[#102A50] mb-1">Location</label>
             <input
               type="text"
               value={form.location}
@@ -2239,24 +2244,24 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                 setFormError('');
               }}
               placeholder="e.g., Harbor Pier 4"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Description (optional)</label>
+            <label className="block text-xs font-semibold text-[#102A50] mb-1">Description (optional)</label>
             <textarea
               rows={2}
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="What does the group plan to do here?"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+              <label className="block text-xs font-semibold text-[#102A50] mb-1">
                 Est. Cost (₹ / person)
               </label>
               <input
@@ -2265,18 +2270,18 @@ export default function TripItineraryTab({ trip, readOnly = false, replanTrigger
                 step="1"
                 value={form.cost}
                 onChange={(e) => setForm({ ...form, cost: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1">Duration (minutes)</label>
+              <label className="block text-xs font-semibold text-[#102A50] mb-1">Duration (minutes)</label>
               <input
                 type="number"
                 min="15"
                 max="600"
                 value={form.visitDurationMinutes}
                 onChange={(e) => setForm({ ...form, visitDurationMinutes: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
               />
             </div>
           </div>

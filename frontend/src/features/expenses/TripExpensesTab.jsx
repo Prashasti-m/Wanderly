@@ -33,7 +33,7 @@ import { calculateExpenseSplits } from '../../utils/splitCalculator';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getGroupPreferences } from '../../utils/preferences';
 
-const CHART_COLORS = ['#397FC5', '#78B8ED', '#78B8ED', '#172B45', '#2A9D8F', '#8E9AAF'];
+const CHART_COLORS = ['#0866E9', '#AFCBF1', '#AFCBF1', '#102A50', '#2A9D8F', '#8E9AAF'];
 
 export default function TripExpensesTab({ trip, readOnly = false }) {
   const { addExpense, updateExpense, deleteExpense } = useTrips();
@@ -204,7 +204,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
       {/* Top Action Bar */}
       <div className="flex flex-col gap-4 rounded-3xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between shadow-soft">
         <div>
-          <h3 className="font-display text-lg font-bold text-[#172B45]">
+          <h3 className="font-display text-lg font-bold text-[#102A50]">
             Group Budget &amp; Smart Cost Split
           </h3>
           <p className="text-xs text-slate-500">
@@ -277,7 +277,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
         {/* Who Owes Whom & Individual Contributions */}
         <div className="lg:col-span-6 space-y-5">
           <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-            <h4 className="font-display text-base font-bold text-[#172B45]">
+            <h4 className="font-display text-base font-bold text-[#102A50]">
               Who Owes Whom (Auto-Split)
             </h4>
 
@@ -286,7 +286,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
             </p>
 
             {settlements.length === 0 ? (
-              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#EDF4FB] p-4 text-sm font-medium text-[#397FC5]">
+              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#F8FAFD] p-4 text-sm font-medium text-[#0866E9]">
                 <CheckCircle2 className="h-5 w-5 shrink-0" />
                 <span>
                   Everyone is settled up! No pending transfers.
@@ -297,7 +297,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                 {settlements.map((s) => (
                   <div
                     key={s.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F5F9FE] p-3.5"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F2F6FC] p-3.5"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MemberAvatar
@@ -306,7 +306,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                         size="sm"
                       />
 
-                      <span className="truncate text-sm font-semibold text-[#172B45]">
+                      <span className="truncate text-sm font-semibold text-[#102A50]">
                         {s.from.name.split(' ')[0]}
                       </span>
 
@@ -318,12 +318,12 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                         size="sm"
                       />
 
-                      <span className="truncate text-sm font-semibold text-[#172B45]">
+                      <span className="truncate text-sm font-semibold text-[#102A50]">
                         {s.to.name.split(' ')[0]}
                       </span>
                     </div>
 
-                    <span className="rounded-xl bg-[#397FC5]/10 px-3 py-1 font-display text-sm font-bold text-[#397FC5] shrink-0">
+                    <span className="rounded-xl bg-[#0866E9]/10 px-3 py-1 font-display text-sm font-bold text-[#0866E9] shrink-0">
                       {formatCurrency(s.amount)}
                     </span>
                   </div>
@@ -334,7 +334,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
 
           {/* Individual Contributions */}
           <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-            <h4 className="font-display text-base font-bold text-[#172B45]">
+            <h4 className="font-display text-base font-bold text-[#102A50]">
               Individual Contributions
             </h4>
 
@@ -352,7 +352,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                     />
 
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#172B45]">
+                      <p className="truncate text-sm font-bold text-[#102A50]">
                         {m.name}
                       </p>
 
@@ -386,7 +386,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
 
         {/* Spending Chart */}
         <div className="lg:col-span-6 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft flex flex-col">
-          <h4 className="font-display text-base font-bold text-[#172B45]">
+          <h4 className="font-display text-base font-bold text-[#102A50]">
             Spending by Category
           </h4>
 
@@ -463,13 +463,13 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
 
       {/* Expense History */}
       <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-        <h4 className="font-display text-base font-bold text-[#172B45]">
+        <h4 className="font-display text-base font-bold text-[#102A50]">
           Expense History
         </h4>
 
         {!trip.expenses || trip.expenses.length === 0 ? (
           <EmptyState
-            className="mt-4 border-0 bg-[#F5F9FE]"
+            className="mt-4 border-0 bg-[#F2F6FC]"
             icon={Receipt}
             title="No expenses logged yet"
             description={
@@ -514,7 +514,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                       className="hover:bg-[#F8FAFC]/80"
                     >
                       <td className="py-3.5 pr-4">
-                        <p className="font-semibold text-[#172B4D]">
+                        <p className="font-semibold text-[#102A50]">
                           {exp.title}
                         </p>
 
@@ -525,7 +525,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                       </td>
 
                       <td className="py-3.5 pr-4">
-                        <span className="rounded-full bg-[#F5F9FE] border border-slate-200 px-2.5 py-1 text-xs font-medium text-[#64748B]">
+                        <span className="rounded-full bg-[#F2F6FC] border border-slate-200 px-2.5 py-1 text-xs font-medium text-[#64748B]">
                           {exp.category}
                         </span>
                       </td>
@@ -549,7 +549,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                       </td>
 
                       <td
-                        className={`py-3.5 text-right font-display font-bold text-[#172B4D] ${
+                        className={`py-3.5 text-right font-display font-bold text-[#102A50] ${
                           isReadOnly ? '' : 'pr-4'
                         }`}
                       >
@@ -563,7 +563,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                               type="button"
                               disabled={deletingId === exp.id}
                               onClick={() => openEditModal(exp)}
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#087E83]/10 hover:text-[#087E83] transition-colors disabled:opacity-40"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#0866E9]/10 hover:text-[#0866E9] transition-colors disabled:opacity-40"
                               aria-label="Edit expense"
                               title="Edit expense"
                             >
@@ -606,7 +606,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
         >
           <form onSubmit={handleSaveExpense} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#172B45] mb-1">
+              <label className="block text-xs font-semibold text-[#102A50] mb-1">
                 Expense Title
               </label>
 
@@ -618,13 +618,13 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                   setError('');
                 }}
                 placeholder="e.g., Shinkansen Bullet Train Tickets"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
+                <label className="block text-xs font-semibold text-[#102A50] mb-1">
                   Amount (₹)
                 </label>
 
@@ -638,12 +638,12 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                     setError('');
                   }}
                   placeholder="1200"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
+                <label className="block text-xs font-semibold text-[#102A50] mb-1">
                   Category
                 </label>
 
@@ -652,7 +652,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                   onChange={(e) =>
                     setForm({ ...form, category: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
                 >
                   {EXPENSE_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -665,7 +665,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
+                <label className="block text-xs font-semibold text-[#102A50] mb-1">
                   Paid By
                 </label>
 
@@ -674,7 +674,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                   onChange={(e) =>
                     setForm({ ...form, paidById: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
                 >
                   {trip.members.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -685,7 +685,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
+                <label className="block text-xs font-semibold text-[#102A50] mb-1">
                   Date
                 </label>
 
@@ -695,13 +695,13 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                   onChange={(e) =>
                     setForm({ ...form, date: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#172B45] mb-2">
+              <label className="block text-xs font-semibold text-[#102A50] mb-2">
                 Split Equally Among
               </label>
 
@@ -716,7 +716,7 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                       onClick={() => toggleSplitMember(m.id)}
                       className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
                         checked
-                          ? 'border-[#397FC5] bg-[#397FC5]/10 text-[#397FC5]'
+                          ? 'border-[#0866E9] bg-[#0866E9]/10 text-[#0866E9]'
                           : 'border-slate-200 bg-white text-slate-500'
                       }`}
                     >

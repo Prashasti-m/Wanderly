@@ -40,8 +40,8 @@ export default function SignUpPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F9FE] text-[#172B45]">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
+      <div className="flex min-h-screen items-center justify-center bg-[#F2F6FC] text-[#102A50]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#0866E9] border-t-transparent" />
       </div>
     );
   }
@@ -110,7 +110,6 @@ export default function SignUpPage() {
 
   return (
     <AuthFormShell
-      centeredTravel
       title="Create your Wanderly account"
       subtitle="Start planning smarter group trips in under two minutes."
       footerText="Already have an account?"
@@ -142,7 +141,7 @@ export default function SignUpPage() {
         )}
 
         <div>
-          <label htmlFor="signup-name" className="mb-1 block text-xs font-semibold text-[#172B45]">
+          <label htmlFor="signup-name" className="mb-1 block text-xs font-semibold text-[#102A50]">
             Full Name
           </label>
           <div className="relative">
@@ -158,14 +157,14 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your name"
-              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
             />
           </div>
           {errors.name && <p className="mt-1 text-xs text-rose-600">{errors.name}</p>}
         </div>
 
         <div>
-          <label htmlFor="signup-email" className="mb-1 block text-xs font-semibold text-[#172B45]">
+          <label htmlFor="signup-email" className="mb-1 block text-xs font-semibold text-[#102A50]">
             Email Address
           </label>
           <div className="relative">
@@ -181,14 +180,14 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="name@example.com"
-              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-3.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
             />
           </div>
           {errors.email && <p className="mt-1 text-xs text-rose-600">{errors.email}</p>}
         </div>
 
         <div>
-          <label htmlFor="signup-password" className="mb-1 block text-xs font-semibold text-[#172B45]">
+          <label htmlFor="signup-password" className="mb-1 block text-xs font-semibold text-[#102A50]">
             Password
           </label>
           <div className="relative">
@@ -204,12 +203,12 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Create a strong password"
-              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#102A50] focus:border-[#0866E9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
             />
             <button
               type="button"
               onClick={() => setShowPassword((visible) => !visible)}
-              className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+              className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#102A50]"
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -220,7 +219,7 @@ export default function SignUpPage() {
         </div>
 
         <div>
-          <label htmlFor="signup-confirm-password" className="mb-1 block text-xs font-semibold text-[#172B45]">
+          <label htmlFor="signup-confirm-password" className="mb-1 block text-xs font-semibold text-[#102A50]">
             Confirm Password
           </label>
           <div className="relative">
@@ -236,12 +235,12 @@ export default function SignUpPage() {
                 setSubmitError('');
               }}
               placeholder="Confirm your password"
-              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#102A50] focus:border-[#0866E9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
             />
             <button
               type="button"
               onClick={() => setShowConfirmPassword((visible) => !visible)}
-              className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+              className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#102A50]"
               aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
             >
               {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

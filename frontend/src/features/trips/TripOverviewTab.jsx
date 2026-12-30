@@ -252,7 +252,7 @@ export default function TripOverviewTab({
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="font-display text-lg font-bold text-[#172B45]">
+                <h3 className="font-display text-lg font-bold text-[#102A50]">
                   Travel Crew ({memberCount})
                 </h3>
 
@@ -279,7 +279,7 @@ export default function TripOverviewTab({
               {trip.members.map((member) => (
                 <div
                   key={member.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F5F9FE] p-3.5"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F2F6FC] p-3.5"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <MemberAvatar
@@ -289,7 +289,7 @@ export default function TripOverviewTab({
                     />
 
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#172B45]">
+                      <p className="truncate text-sm font-bold text-[#102A50]">
                         {member.name}
                       </p>
 
@@ -313,7 +313,7 @@ export default function TripOverviewTab({
                     </span>
 
                     {member.preferencesSubmitted && (
-                      <p className="mt-1 text-[11px] font-semibold text-[#397FC5]">
+                      <p className="mt-1 text-[11px] font-semibold text-[#0866E9]">
                         {formatCurrency(member.budget)}
                       </p>
                     )}
@@ -322,7 +322,7 @@ export default function TripOverviewTab({
                   {member.preferencesSubmitted && (
                     <div className="basis-full border-t border-slate-200/70 pt-2.5 text-xs text-slate-600 sm:ml-12">
                       <p>
-                        <span className="font-semibold text-[#172B45]">
+                        <span className="font-semibold text-[#102A50]">
                           Vibe:
                         </span>{' '}
                         {member.vibe}
@@ -355,7 +355,7 @@ export default function TripOverviewTab({
 
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <h4 className="text-sm font-bold text-[#172B45]">
+                    <h4 className="text-sm font-bold text-[#102A50]">
                       Invited Members
                     </h4>
 
@@ -376,7 +376,7 @@ export default function TripOverviewTab({
                 {invitationsLoading ? (
                   <p
                     role="status"
-                    className="mt-3 rounded-xl bg-[#F5F9FE] px-3.5 py-3 text-xs text-slate-500"
+                    className="mt-3 rounded-xl bg-[#F2F6FC] px-3.5 py-3 text-xs text-slate-500"
                   >
                     Loading invitations...
                   </p>
@@ -392,10 +392,10 @@ export default function TripOverviewTab({
                     {trip.invitations.map((invitation) => (
                       <div
                         key={invitation.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#F5F9FE] px-3.5 py-3"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#F2F6FC] px-3.5 py-3"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[#172B45]">
+                          <p className="truncate text-sm font-semibold text-[#102A50]">
                             {invitation.email}
                           </p>
 
@@ -443,7 +443,7 @@ export default function TripOverviewTab({
                                 onClick={() =>
                                   handleResendInvitation(invitation)
                                 }
-                                className="rounded-lg p-2 text-[#087E83] hover:bg-white disabled:opacity-50"
+                                className="rounded-lg p-2 text-[#0866E9] hover:bg-white disabled:opacity-50"
                                 aria-label={`Resend invitation to ${invitation.email}`}
                                 title="Resend invitation"
                               >
@@ -474,7 +474,7 @@ export default function TripOverviewTab({
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-3 rounded-xl bg-[#F5F9FE] px-3.5 py-3 text-xs text-slate-500">
+                  <p className="mt-3 rounded-xl bg-[#F2F6FC] px-3.5 py-3 text-xs text-slate-500">
                     No invitations yet.
                   </p>
                 )}
@@ -485,7 +485,7 @@ export default function TripOverviewTab({
           {/* Quick Jump Modules */}
           <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
 
-            <h3 className="font-display text-lg font-bold text-[#172B45]">
+            <h3 className="font-display text-lg font-bold text-[#102A50]">
               Plan Together Faster
             </h3>
 
@@ -500,28 +500,28 @@ export default function TripOverviewTab({
                   title: 'AI Day-Wise Itinerary',
                   desc: `${trip.itinerary?.length || 0} days mapped with morning to evening stops`,
                   icon: Sparkles,
-                  color: 'text-[#397FC5] bg-[#397FC5]/10',
+                  color: 'text-[#0866E9] bg-[#0866E9]/10',
                 },
                 {
                   tab: 'voting',
                   title: 'Group Place Voting',
                   desc: `${trip.votingPlaces?.length || 0} spots open for team likes & votes`,
                   icon: ThumbsUp,
-                  color: 'text-[#397FC5] bg-[#78B8ED]/15',
+                  color: 'text-[#0866E9] bg-[#AFCBF1]/15',
                 },
                 {
                   tab: 'map',
                   title: 'Interactive Route Map',
                   desc: 'Explore pins across OpenStreetMap & Leaflet',
                   icon: MapIcon,
-                  color: 'text-[#397FC5] bg-[#78B8ED]/20',
+                  color: 'text-[#0866E9] bg-[#AFCBF1]/20',
                 },
                 {
                   tab: 'expenses',
                   title: 'Expense Split Ledger',
                   desc: 'Track receipts and see who owes whom',
                   icon: Receipt,
-                  color: 'text-[#172B45] bg-slate-100',
+                  color: 'text-[#102A50] bg-slate-100',
                 },
               ].map((card) => {
                 const Icon = card.icon;
@@ -531,7 +531,7 @@ export default function TripOverviewTab({
                     key={card.tab}
                     type="button"
                     onClick={() => onSwitchTab(card.tab)}
-                    className="flex items-start gap-3.5 rounded-2xl border border-slate-100 bg-[#F5F9FE] p-4 text-left transition-all hover:border-[#397FC5]/30 hover:bg-white hover:shadow-soft"
+                    className="flex items-start gap-3.5 rounded-2xl border border-slate-100 bg-[#F2F6FC] p-4 text-left transition-all hover:border-[#0866E9]/30 hover:bg-white hover:shadow-soft"
                   >
                     <div
                       className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${card.color}`}
@@ -540,7 +540,7 @@ export default function TripOverviewTab({
                     </div>
 
                     <div>
-                      <p className="text-sm font-bold text-[#172B45]">
+                      <p className="text-sm font-bold text-[#102A50]">
                         {card.title}
                       </p>
 
@@ -561,10 +561,10 @@ export default function TripOverviewTab({
           <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
 
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 text-[#397FC5]">
+              <div className="flex items-center gap-2.5 text-[#0866E9]">
                 <CloudSun className="h-5 w-5" />
 
-                <h3 className="font-display text-base font-bold text-[#172B45]">
+                <h3 className="font-display text-base font-bold text-[#102A50]">
                   Destination Snapshot
                 </h3>
               </div>
@@ -573,7 +573,7 @@ export default function TripOverviewTab({
                 <button
                   type="button"
                   onClick={onEditTrip}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#172B45] hover:border-[#397FC5] hover:text-[#397FC5]"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#102A50] hover:border-[#0866E9] hover:text-[#0866E9]"
                 >
                   <Pencil className="h-3 w-3" />
                   Edit Trip
@@ -581,14 +581,14 @@ export default function TripOverviewTab({
               )}
             </div>
 
-            <div className="mt-3 rounded-2xl bg-[#F8F9F1] px-4 py-3 text-xs font-medium text-[#172B45]">
+            <div className="mt-3 rounded-2xl bg-[#F8F9F1] px-4 py-3 text-xs font-medium text-[#102A50]">
               <p>
                 {trip.weatherSummary ||
                   'Mild seasonal weather · Check forecast closer to departure'}
               </p>
 
               {trip.weatherMeta?.label && (
-                <p className="mt-1 text-[11px] font-semibold text-[#397FC5]">
+                <p className="mt-1 text-[11px] font-semibold text-[#0866E9]">
                   Basis: {trip.weatherMeta.label} (
                   {trip.weatherMeta.attribution || 'Open-Meteo'})
                 </p>
@@ -597,14 +597,14 @@ export default function TripOverviewTab({
 
             <div className="mt-3 space-y-1.5 text-xs text-slate-600">
               <p>
-                <span className="font-semibold text-[#172B45]">
+                <span className="font-semibold text-[#102A50]">
                   Starting from:
                 </span>{' '}
                 {trip.startingLocation || trip.destination}
               </p>
 
               <p>
-                <span className="font-semibold text-[#172B45]">
+                <span className="font-semibold text-[#102A50]">
                   Planned travellers:
                 </span>{' '}
                 {trip.expectedMembers || memberCount} ({memberCount} joined)
@@ -612,7 +612,7 @@ export default function TripOverviewTab({
 
               {trip.description && (
                 <p className="pt-1 text-xs leading-relaxed text-slate-600">
-                  <span className="font-semibold text-[#172B45]">
+                  <span className="font-semibold text-[#102A50]">
                     Trip notes:
                   </span>{' '}
                   {trip.description}
@@ -621,13 +621,13 @@ export default function TripOverviewTab({
             </div>
 
             {/* Group Preferences */}
-            <div className="mt-5 rounded-2xl border border-[#397FC5]/10 bg-[#F8F9F1] p-4">
+            <div className="mt-5 rounded-2xl border border-[#0866E9]/10 bg-[#F8F9F1] p-4">
 
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Group Preferences
               </p>
 
-              <p className="mt-1 font-display text-xl font-extrabold text-[#172B45]">
+              <p className="mt-1 font-display text-xl font-extrabold text-[#102A50]">
                 {groupPreferences.submittedCount}/{memberCount} completed
               </p>
 
@@ -639,7 +639,7 @@ export default function TripOverviewTab({
                 <button
                   type="button"
                   onClick={() => onSwitchTab('preferences')}
-                  className="mt-3 text-xs font-bold text-[#397FC5] hover:underline"
+                  className="mt-3 text-xs font-bold text-[#0866E9] hover:underline"
                 >
                   View each member&apos;s preferences
                 </button>
@@ -677,7 +677,7 @@ export default function TripOverviewTab({
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[#172B45]">
+            <label className="mb-1.5 block text-xs font-semibold text-[#102A50]">
               Friend’s Email Address
             </label>
 
@@ -689,7 +689,7 @@ export default function TripOverviewTab({
                 setEmailError('');
               }}
               placeholder="friend@gmail.com"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
             />
 
             <p className="mt-1.5 text-[11px] text-slate-500">

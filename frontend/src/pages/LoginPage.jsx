@@ -26,8 +26,8 @@ export default function LoginPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F9FE] text-[#172B45]">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
+      <div className="flex min-h-screen items-center justify-center bg-[#F2F6FC] text-[#102A50]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#0866E9] border-t-transparent" />
       </div>
     );
   }
@@ -87,7 +87,6 @@ export default function LoginPage() {
 
   return (
     <AuthFormShell
-      centeredTravel
       title="Welcome back"
       subtitle="Log in to manage your group trips, votes, and shared expenses."
       footerText="New to Wanderly?"
@@ -165,7 +164,7 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => setShowPassword((visible) => !visible)}
-              className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-[#EEF1E8] hover:text-[#172B45]"
+              className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-[#EEF1E8] hover:text-[#102A50]"
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

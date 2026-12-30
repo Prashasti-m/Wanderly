@@ -22,6 +22,7 @@ import {
   Settings2,
   TrainFront,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { tripService } from '../../services/tripService';
 import { useTrips } from '../../context/TripContext';
@@ -37,7 +38,7 @@ const FUEL_PRESETS = {
 const BADGE_STYLES = {
   Fastest: 'border border-amber-200/70 bg-amber-50 text-amber-700',
   Cheapest: 'border border-sky-200/70 bg-sky-50 text-sky-700',
-  'Best Value': 'border border-[#087E83]/20 bg-[#087E83]/10 text-[#087E83]',
+  'Best Value': 'border border-[#0866E9]/20 bg-[#0866E9]/10 text-[#0866E9]',
 };
 
 function getRouteKey(trip) {
@@ -146,13 +147,23 @@ function formatSourceMoney(amount, currency) {
   }
 }
 
-function manualRouteLinks(origin, destination) {
+function manualRouteLinks(origin, destination, travelMode = 'transit') {
   const maps = new URL('https://www.google.com/maps/dir/');
   maps.searchParams.set('api', '1');
   maps.searchParams.set('origin', origin || '');
   maps.searchParams.set('destination', destination || '');
-  maps.searchParams.set('travelmode', 'transit');
+  maps.searchParams.set('travelmode', travelMode);
   return { maps: maps.toString() };
+}
+
+function stationSearchUrl(fuelType, location) {
+  const maps = new URL('https://www.google.com/maps/search/');
+  maps.searchParams.set('api', '1');
+  maps.searchParams.set(
+    'query',
+    `${fuelType === 'ev' ? 'EV charging stations' : 'fuel stations'} near ${location}`
+  );
+  return maps.toString();
 }
 
 function IconForMode({ mode }) {
@@ -379,7 +390,7 @@ function RouteGeometryPreview({ points }) {
     }
 
     const map = mapRef.current;
-    const poly = L.polyline(valid, { color: '#087E83', weight: 4, opacity: 0.88 }).addTo(map);
+    const poly = L.polyline(valid, { color: '#0866E9', weight: 4, opacity: 0.88 }).addTo(map);
     map.fitBounds(poly.getBounds(), { padding: [14, 14] });
 
     return () => {
@@ -422,17 +433,17 @@ function JourneyOption({
   return (
     <article
       className={`rounded-2xl border bg-white p-3.5 transition ${
-        selected ? 'border-[#087E83] ring-2 ring-[#087E83]/15 shadow-sm' : 'border-slate-200 hover:border-slate-300'
+        selected ? 'border-[#0866E9] ring-2 ring-[#0866E9]/15 shadow-sm' : 'border-slate-200 hover:border-slate-300'
       }`}
     >
       <div className="flex flex-col gap-2.5">
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#087E83]/10 text-[#087E83]">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0866E9]/10 text-[#0866E9]">
                 <IconForMode mode={option.mode} />
               </span>
-              <h4 className="text-sm font-bold leading-snug text-[#172B4D]">
+              <h4 className="text-sm font-bold leading-snug text-[#102A50]">
                 {option.modeLabel || option.mode}
               </h4>
               {selected && (
@@ -443,7 +454,7 @@ function JourneyOption({
             </div>
 
             {option.operator && (
-              <p className="mt-1 truncate text-xs font-semibold text-[#087E83]">{option.operator}</p>
+              <p className="mt-1 truncate text-xs font-semibold text-[#0866E9]">{option.operator}</p>
             )}
 
             <p className="mt-1 break-words text-xs font-medium text-[#42526E]">
@@ -454,7 +465,7 @@ function JourneyOption({
           </div>
 
           <div className="shrink-0 text-right">
-            <p className="text-sm font-extrabold text-[#172B4D]">{price.label}</p>
+            <p className="text-sm font-extrabold text-[#102A50]">{price.label}</p>
             <p className="text-[11px] font-medium text-slate-500">Group: {optionGroupPrice(option)}</p>
             <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${price.badgeClass}`}>
               {price.badge}
@@ -484,7 +495,7 @@ function JourneyOption({
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
           {(option.departureAt || option.arrivalAt) && (
-            <span className="font-semibold text-[#172B4D]">
+            <span className="font-semibold text-[#102A50]">
               {option.departureAt || '--:--'} → {option.arrivalAt || '--:--'}
             </span>
           )}
@@ -493,7 +504,7 @@ function JourneyOption({
           </span>
           {totalKm !== null && (
             <span className="inline-flex items-center gap-1">
-              <Navigation className="h-3 w-3 text-[#087E83]" /> {totalKm} km
+              <Navigation className="h-3 w-3 text-[#0866E9]" /> {totalKm} km
             </span>
           )}
           <span>{formatTransferLabel(option.transferCount)}</span>
@@ -515,12 +526,12 @@ function JourneyOption({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {hasAmount(option.ticketFarePerPersonINR) && (
                 <span>
-                  <span className="font-semibold text-[#172B4D]">Train ticket:</span> {formatCurrency(option.ticketFarePerPersonINR)}/p
+                  <span className="font-semibold text-[#102A50]">Train ticket:</span> {formatCurrency(option.ticketFarePerPersonINR)}/p
                 </span>
               )}
               {option.transferCostPerPersonINR > 0 && (
                 <span>
-                  <span className="font-semibold text-[#172B4D]">Station road transfer ({option.transferDistanceKm} km):</span>{' '}
+                  <span className="font-semibold text-[#102A50]">Station road transfer ({option.transferDistanceKm} km):</span>{' '}
                   +{formatCurrency(option.transferCostPerPersonINR)}/p
                   {option.transferVehicleCostINR > 0 ? ` (₹${option.transferVehicleCostINR} shared)` : ''}
                 </span>
@@ -534,10 +545,10 @@ function JourneyOption({
                   return (
                     <span
                       key={`${fc.classCode || 'cls'}-${idx}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#172B4D]"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#102A50]"
                     >
                       <span>{fc.classCode || 'Class'}</span>
-                      <span className="text-[#087E83]">
+                      <span className="text-[#0866E9]">
                         {hasAmount(classFare) ? formatCurrency(classFare) : 'N/A'}
                       </span>
                       {classAvail && <span className="text-slate-400">· {classAvail}</span>}
@@ -552,7 +563,7 @@ function JourneyOption({
         {option.mode === 'bus' && (option.serviceCategory || option.intermediateStopsCount != null || option.transferLocations?.length > 0 || option.waitMinutes > 0 || option.transferCostPerPersonINR > 0) && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50/90 px-2.5 py-2 text-[11px] text-slate-600">
             {option.serviceCategory && (
-              <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-[#172B4D] ring-1 ring-slate-200">
+              <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-[#102A50] ring-1 ring-slate-200">
                 {option.serviceCategory}
               </span>
             )}
@@ -590,7 +601,7 @@ function JourneyOption({
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#087E83] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0866E9] hover:underline"
             >
               {expanded ? (
                 <>
@@ -608,8 +619,8 @@ function JourneyOption({
               onClick={() => onSelect(direction, option.id)}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                 selected
-                  ? 'bg-[#087E83] text-white'
-                  : 'border border-slate-200 bg-slate-50 text-[#172B4D] hover:border-[#087E83] hover:bg-[#087E83]/5'
+                  ? 'bg-[#0866E9] text-white'
+                  : 'border border-slate-200 bg-slate-50 text-[#102A50] hover:border-[#0866E9] hover:bg-[#0866E9]/5'
               } disabled:opacity-50`}
             >
               {selecting ? 'Saving...' : selected ? 'Selected' : 'Select'}
@@ -624,18 +635,18 @@ function JourneyOption({
 
           {vc && (
             <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 text-[11px]">
-              <p className="flex items-center gap-1.5 font-bold text-[#172B4D]">
-                <Fuel className="h-3.5 w-3.5 text-[#087E83]" /> Vehicle Cost Breakdown ({vc.passengers} sharing)
+              <p className="flex items-center gap-1.5 font-bold text-[#102A50]">
+                <Fuel className="h-3.5 w-3.5 text-[#0866E9]" /> Vehicle Cost Breakdown ({vc.passengers} sharing)
               </p>
               <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
                 <span>Fuel required ({vc.fuelLabel}):</span>
-                <span className="text-right font-semibold text-[#172B4D]">
+                <span className="text-right font-semibold text-[#102A50]">
                   {vc.fuelRequired} {vc.fuelUnit}
                 </span>
                 <span>Fuel cost (@ ₹{vc.fuelPriceINR}/{vc.fuelUnit}):</span>
-                <span className="text-right font-semibold text-[#172B4D]">{formatCurrency(vc.fuelCostINR)}</span>
+                <span className="text-right font-semibold text-[#102A50]">{formatCurrency(vc.fuelCostINR)}</span>
                 <span>Toll charges:</span>
-                <span className="text-right font-semibold text-[#172B4D]">
+                <span className="text-right font-semibold text-[#102A50]">
                   {vc.tollChargesINR !== null && vc.tollChargesINR !== undefined
                     ? formatCurrency(vc.tollChargesINR)
                     : 'Toll charges not available'}
@@ -643,17 +654,17 @@ function JourneyOption({
                 {vc.otherCostsINR > 0 && (
                   <>
                     <span>Other travel costs:</span>
-                    <span className="text-right font-semibold text-[#172B4D]">
+                    <span className="text-right font-semibold text-[#102A50]">
                       {formatCurrency(vc.otherCostsINR)}
                     </span>
                   </>
                 )}
-                <span className="border-t border-slate-200 pt-1 font-bold text-[#172B4D]">Total vehicle cost:</span>
-                <span className="border-t border-slate-200 pt-1 text-right font-bold text-[#172B4D]">
+                <span className="border-t border-slate-200 pt-1 font-bold text-[#102A50]">Total vehicle cost:</span>
+                <span className="border-t border-slate-200 pt-1 text-right font-bold text-[#102A50]">
                   {formatCurrency(vc.totalVehicleCostINR)}
                 </span>
-                <span className="font-bold text-[#087E83]">Per-person share:</span>
-                <span className="text-right font-bold text-[#087E83]">{formatCurrency(vc.perPersonCostINR)}</span>
+                <span className="font-bold text-[#0866E9]">Per-person share:</span>
+                <span className="text-right font-bold text-[#0866E9]">{formatCurrency(vc.perPersonCostINR)}</span>
               </div>
             </div>
           )}
@@ -666,7 +677,7 @@ function JourneyOption({
                   className="flex items-start justify-between gap-2 rounded-xl bg-slate-50 px-2.5 py-2"
                 >
                   <div className="min-w-0">
-                    <p className="font-semibold text-[#172B4D]">
+                    <p className="font-semibold text-[#102A50]">
                       {index + 1}. {leg.mode} {leg.operator ? `· ${leg.operator}` : ''}
                     </p>
                     <p className="break-words text-[11px] text-slate-500">
@@ -696,7 +707,7 @@ function JourneyOption({
                 href={option.bookingUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-[#087E83] hover:underline"
+                className="inline-flex items-center gap-1 font-semibold text-[#0866E9] hover:underline"
               >
                 Open provider / map <ExternalLink className="h-3 w-3" />
               </a>
@@ -833,7 +844,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
           <MapPinned className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-700">Transportation Planning</p>
-            <h3 className="mt-0.5 font-display text-lg font-bold text-[#172B4D]">Add a starting location</h3>
+            <h3 className="mt-0.5 font-display text-lg font-bold text-[#102A50]">Add a starting location</h3>
             <p className="mt-1 text-xs leading-relaxed text-amber-900">
               Use Edit Trip Details to set the trip starting city so Wanderly can compare trains, buses, and driving routes between your origin and {trip.destination}.
             </p>
@@ -846,11 +857,11 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
   if (!trip.itinerary?.length) {
     return (
       <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-soft">
-        <div className="flex items-center gap-2 text-[#087E83]">
+        <div className="flex items-center gap-2 text-[#0866E9]">
           <MapPinned className="h-4.5 w-4.5" />
           <p className="text-[10px] font-bold uppercase tracking-[0.16em]">Transportation Planning</p>
         </div>
-        <h3 className="mt-1 font-display text-lg font-bold text-[#172B4D]">How to Get There</h3>
+        <h3 className="mt-1 font-display text-lg font-bold text-[#102A50]">How to Get There</h3>
         <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
           Generate your AI itinerary first so Wanderly can anchor outbound and return journeys to your actual first and last destination stops.
         </p>
@@ -881,22 +892,31 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
   };
 
   const friendlyNotes = [...new Set((plan?.notes || []).map(humanizePlanNote).filter(Boolean))].slice(0, 4);
+  const selectedActiveOption = activeOptions.find((option) => option.id === activeSelectedId);
+  const selectedMode = String(selectedActiveOption?.mode || '').toLowerCase();
+  const googleMapsTravelMode = selectedMode === 'car' || selectedMode === 'taxi' ? 'driving' : 'transit';
 
   const manualLinks = manualRouteLinks(
     activeDirection === 'outbound' ? plan?.origin || trip.startingLocation : plan?.destination || trip.destination,
-    activeDirection === 'outbound' ? plan?.destination || trip.destination : plan?.origin || trip.startingLocation
+    activeDirection === 'outbound' ? plan?.destination || trip.destination : plan?.origin || trip.startingLocation,
+    googleMapsTravelMode
   );
+  const stationTypeLabel = vehicleForm.fuelType === 'ev' ? 'charging stations' : 'fuel stations';
+  const stationLocations = [
+    { id: 'origin', label: 'Near starting point', location: plan?.origin || trip.startingLocation },
+    { id: 'destination', label: 'Near destination', location: plan?.destination || trip.destination },
+  ];
 
   return (
     <section className="space-y-4 rounded-3xl border border-slate-100 bg-white p-4 shadow-soft sm:p-5">
       {/* Panel Header */}
-      <div className="flex flex-wrap items-start justify-between gap-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[#087E83]">
+          <div className="flex items-center gap-1.5 text-[#0866E9]">
             <RouteIcon className="h-4 w-4" />
             <p className="text-[10px] font-bold uppercase tracking-[0.16em]">Transportation Planning</p>
           </div>
-          <h3 className="mt-0.5 font-display text-lg font-bold text-[#172B4D]">Train, Bus &amp; Road</h3>
+          <h3 className="mt-0.5 font-display text-lg font-bold text-[#102A50]">Train, Bus &amp; Road</h3>
           <p className="text-xs text-slate-500">
             {plan?.origin || trip.startingLocation} <ArrowRight className="mx-1 inline h-3 w-3" /> {plan?.destination || trip.destination}
           </p>
@@ -905,23 +925,35 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => loadRoutes({ refresh: true })}
-          disabled={isReadOnly || loading}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#172B4D] hover:bg-slate-50 disabled:opacity-50"
-        >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={manualLinks.maps}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0866E9] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#075BD8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866E9] focus-visible:ring-offset-2"
+          >
+            <MapPinned className="h-4 w-4" />
+            Open in Google Maps
+            <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+          </a>
+          <button
+            type="button"
+            onClick={() => loadRoutes({ refresh: true })}
+            disabled={isReadOnly || loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-[#102A50] hover:bg-slate-50 disabled:opacity-50"
+          >
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* Clean Selected-Only Budget Summary */}
       {isReady && budget && (
-        <div className="space-y-2 rounded-2xl border border-[#087E83]/20 bg-[#F4FBFB] p-3.5 text-xs">
+        <div className="space-y-2 rounded-2xl border border-[#0866E9]/20 bg-[#F2F6FC] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-bold text-[#172B4D]">
-              <Wallet className="h-3.5 w-3.5 text-[#087E83]" /> Selected Transport &amp; Trip Budget
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#102A50]">
+              <Wallet className="h-3.5 w-3.5 text-[#0866E9]" /> Selected Transport &amp; Trip Budget
             </span>
             <span className="text-[11px] font-semibold text-slate-500">
               Budget: {formatCurrency(budget.budgetCapPerPersonINR)}/p
@@ -931,7 +963,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
             <div className="rounded-xl bg-white px-2.5 py-1.5">
               <p className="text-slate-500">Outbound selected</p>
-              <p className="font-bold text-[#172B4D]">
+              <p className="font-bold text-[#102A50]">
                 {selectedOutbound
                   ? `${selectedOutbound.mode.toUpperCase()} · ${
                       hasAmount(budget.outboundJourneyPerPersonINR)
@@ -943,7 +975,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
             </div>
             <div className="rounded-xl bg-white px-2.5 py-1.5">
               <p className="text-slate-500">Return selected</p>
-              <p className="font-bold text-[#172B4D]">
+              <p className="font-bold text-[#102A50]">
                 {selectedReturn
                   ? `${selectedReturn.mode.toUpperCase()} · ${
                       hasAmount(budget.returnJourneyPerPersonINR)
@@ -955,7 +987,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#087E83]/15 pt-2 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#0866E9]/15 pt-2 text-[11px]">
             <span>
               Local transport: <strong>{formatCurrency(budget.localTransportPerPersonINR || 0)}/p</strong> · Group transport:{' '}
               <strong>{formatCurrency(budget.groupTransportTotalINR || 0)}</strong>
@@ -963,7 +995,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-slate-600">
-              Est. total: <strong className="text-[#172B4D]">{formatCurrency(budget.estimatedTripTotalPerPersonINR)}/p</strong>
+              Est. total: <strong className="text-[#102A50]">{formatCurrency(budget.estimatedTripTotalPerPersonINR)}/p</strong>
             </span>
             <span className={`font-bold ${budget.overBudget ? 'text-rose-600' : 'text-emerald-700'}`}>
               {budget.overBudget
@@ -1002,8 +1034,8 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
             activeDirection === 'outbound' ? 'bg-white shadow-sm' : 'hover:bg-white/60'
           }`}
         >
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#087E83]">Outbound</p>
-          <p className="truncate text-xs font-bold text-[#172B4D]">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0866E9]">Outbound</p>
+          <p className="truncate text-xs font-bold text-[#102A50]">
             {plan?.origin || trip.startingLocation} → {plan?.destination || trip.destination}
           </p>
         </button>
@@ -1014,8 +1046,8 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
             activeDirection === 'return' ? 'bg-white shadow-sm' : 'hover:bg-white/60'
           }`}
         >
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#087E83]">Return</p>
-          <p className="truncate text-xs font-bold text-[#172B4D]">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0866E9]">Return</p>
+          <p className="truncate text-xs font-bold text-[#102A50]">
             {plan?.destination || trip.destination} → {plan?.origin || trip.startingLocation}
           </p>
         </button>
@@ -1036,7 +1068,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
               onClick={() => setModeFilter(tab.id)}
               className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                 modeFilter === tab.id
-                  ? 'bg-[#087E83] text-white'
+                  ? 'bg-[#0866E9] text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
               }`}
             >
@@ -1049,10 +1081,10 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
           type="button"
           onClick={() => !isReadOnly && setShowVehicleCalc((v) => !v)}
           disabled={isReadOnly}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8E6FA] bg-[#F2F6FC] px-3 py-2 text-[11px] font-semibold text-[#0866E9] transition-colors hover:bg-[#E4EEFC] disabled:opacity-50"
         >
-          <Settings2 className="h-3.5 w-3.5 text-[#087E83]" />
-          Fuel &amp; Tolls
+          <Settings2 className="h-3.5 w-3.5" />
+          Fuel &amp; EV costs
         </button>
       </div>
 
@@ -1060,40 +1092,49 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
       {showVehicleCalc && (
         <form
           onSubmit={handleApplyVehicleSettings}
-          className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 text-xs"
+          className="space-y-4 rounded-2xl border border-[#D8E6FA] bg-gradient-to-br from-[#F2F6FC] via-white to-white p-4 text-xs sm:p-5"
         >
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-bold text-[#172B4D]">
-              <Fuel className="h-3.5 w-3.5 text-[#087E83]" /> Private Vehicle Calculator
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#0866E9] shadow-sm ring-1 ring-[#D8E6FA]">
+                {vehicleForm.fuelType === 'ev' ? <Zap className="h-5 w-5" /> : <Fuel className="h-5 w-5" />}
+              </div>
+              <div>
+                <p className="font-display text-sm font-bold text-[#102A50]">Smart fuel &amp; EV costs</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">Estimate road costs, then find nearby stations.</p>
+              </div>
+            </div>
+            <span className="rounded-full bg-white px-3 py-1.5 text-[10px] font-semibold text-[#526780] ring-1 ring-[#E2E8F0]">
+              Costs shared per passenger
             </span>
-            <span className="text-[10px] text-slate-500">Shared per passenger</span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Fuel type</span>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#526780]">Vehicle energy type</span>
               <select
                 value={vehicleForm.fuelType}
                 onChange={(e) => handleFuelTypeChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               >
                 {Object.entries(FUEL_PRESETS).map(([key, preset]) => (
                   <option key={key} value={key}>{preset.label}</option>
                 ))}
               </select>
             </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Passengers sharing</span>
+            <label className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#526780]">Passengers sharing</span>
               <input
                 type="number"
                 min="1"
                 value={vehicleForm.passengers}
                 onChange={(e) => setVehicleForm((p) => ({ ...p, passengers: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">
-                Mileage (km/{FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})
+            <label className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#526780]">
+                {vehicleForm.fuelType === 'ev' ? 'Efficiency (km/kWh)' : `Mileage (km/${FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})`}
               </span>
               <input
                 type="number"
@@ -1101,51 +1142,83 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
                 min="1"
                 value={vehicleForm.mileage}
                 onChange={(e) => setVehicleForm((p) => ({ ...p, mileage: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">
-                Fuel price (₹/{FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})
+            <label className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#526780]">
+                {vehicleForm.fuelType === 'ev' ? 'Electricity price (₹/kWh)' : `Fuel price (₹/${FUEL_PRESETS[vehicleForm.fuelType]?.unit || 'L'})`}
               </span>
               <input
                 type="number"
                 min="0"
                 value={vehicleForm.fuelPriceINR}
                 onChange={(e) => setVehicleForm((p) => ({ ...p, fuelPriceINR: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Toll charges (optional ₹)</span>
+            <label className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#526780]">Toll charges (optional ₹)</span>
               <input
                 type="number"
                 min="0"
                 placeholder="Unavailable / Auto"
                 value={vehicleForm.tollChargesINR}
                 onChange={(e) => setVehicleForm((p) => ({ ...p, tollChargesINR: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-semibold text-slate-600">Parking / permit (₹)</span>
+            <label className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[#526780]">Parking / permit (₹)</span>
               <input
                 type="number"
                 min="0"
                 value={vehicleForm.otherCostsINR}
                 onChange={(e) => setVehicleForm((p) => ({ ...p, otherCostsINR: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#172B4D]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#102A50] focus:border-[#0866E9] focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               />
             </label>
           </div>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <p className="text-[10px] text-slate-500">Calculated using driving distance, mileage, fuel price, and tolls.</p>
+
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="flex items-center gap-2 font-semibold text-[#102A50]">
+                  <MapPinned className="h-4 w-4 text-[#0866E9]" />
+                  Find {stationTypeLabel} in Google Maps
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Search near either end of your route. Confirm availability and hours with the listing.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {stationLocations.map((station) => (
+                  <a
+                    key={station.id}
+                    href={stationSearchUrl(vehicleForm.fuelType, station.location)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8E6FA] bg-[#F2F6FC] px-3 py-2 text-[11px] font-semibold text-[#0866E9] transition-colors hover:bg-[#E4EEFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866E9]"
+                  >
+                    {station.label}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-[#E2E8F0] pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[11px] text-slate-500">
+              Estimates use driving distance, vehicle efficiency, energy price, tolls, and passenger count.
+            </p>
             <button
               type="submit"
               disabled={savingVehicle}
-              className="rounded-xl bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066367] disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0866E9] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#075BD8] disabled:opacity-50"
             >
-              {savingVehicle ? 'Updating...' : 'Recalculate'}
+              {savingVehicle ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              {savingVehicle ? 'Updating...' : 'Update cost estimate'}
             </button>
           </div>
         </form>
@@ -1154,14 +1227,14 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
       {/* Results Area */}
       {loading && !isReady ? (
         <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
-          <Loader2 className="h-4 w-4 animate-spin text-[#087E83]" />
+          <Loader2 className="h-4 w-4 animate-spin text-[#0866E9]" />
           Searching available train, bus, and driving options...
         </div>
       ) : (
         <div className="space-y-2.5">
           {filteredOptions.length === 0 ? (
             <div className="space-y-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
-              <p className="font-semibold text-[#172B4D]">
+              <p className="font-semibold text-[#102A50]">
                 {activeOptions.length === 0
                   ? 'Transport options are currently unavailable. Please try again later.'
                   : modeFilter === 'train'
@@ -1174,7 +1247,7 @@ export default function TransportationPlanner({ trip, readOnly = false }) {
                 href={manualLinks.maps}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-[#087E83] hover:underline"
+                className="inline-flex items-center gap-1 font-semibold text-[#0866E9] hover:underline"
               >
                 Check transit on Google Maps <ExternalLink className="h-3 w-3" />
               </a>

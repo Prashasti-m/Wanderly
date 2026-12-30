@@ -186,7 +186,7 @@ export default function GroupPage() {
               <Users className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#397FC5]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0866E9]">
                 Your travel crew
               </p>
               <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#102A50] sm:text-[28px]">
@@ -417,12 +417,12 @@ export default function GroupPage() {
                                   <div className="mt-3 border-t border-[#E2E8F0] pt-3">
                                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#526780]">
                                       <span className="inline-flex items-center gap-1.5">
-                                        <Wallet className="h-3.5 w-3.5 text-[#087E83]" />
+                                        <Wallet className="h-3.5 w-3.5 text-[#0866E9]" />
                                         {formatCurrency(member.budget)} budget
                                       </span>
                                       {member.vibe && (
                                         <span className="inline-flex items-center gap-1.5">
-                                          <Sparkles className="h-3.5 w-3.5 text-[#397FC5]" />
+                                          <Sparkles className="h-3.5 w-3.5 text-[#0866E9]" />
                                           {member.vibe}
                                         </span>
                                       )}

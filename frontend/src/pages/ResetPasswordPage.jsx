@@ -68,7 +68,6 @@ export default function ResetPasswordPage() {
 
   return (
     <AuthFormShell
-      centeredTravel
       title="Set a new password"
       subtitle="Choose a strong, unique password for your Wanderly account."
       footerText="Remembered your password?"
@@ -130,7 +129,7 @@ export default function ResetPasswordPage() {
           )}
 
           <div>
-            <label htmlFor="reset-password" className="mb-1 block text-xs font-semibold text-[#172B45]">
+            <label htmlFor="reset-password" className="mb-1 block text-xs font-semibold text-[#102A50]">
               New Password
             </label>
             <div className="relative">
@@ -146,12 +145,12 @@ export default function ResetPasswordPage() {
                   setSubmitError('');
                 }}
                 placeholder="Enter your new password"
-                className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#102A50] focus:border-[#0866E9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((visible) => !visible)}
-                className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+                className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#102A50]"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -162,7 +161,7 @@ export default function ResetPasswordPage() {
           </div>
 
           <div>
-            <label htmlFor="reset-confirm-password" className="mb-1 block text-xs font-semibold text-[#172B45]">
+            <label htmlFor="reset-confirm-password" className="mb-1 block text-xs font-semibold text-[#102A50]">
               Confirm New Password
             </label>
             <div className="relative">
@@ -178,12 +177,12 @@ export default function ResetPasswordPage() {
                   setSubmitError('');
                 }}
                 placeholder="Confirm your new password"
-                className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#172B45] focus:border-[#397FC5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-11 text-sm text-[#102A50] focus:border-[#0866E9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0866E9]/15"
               />
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword((visible) => !visible)}
-                className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#172B45]"
+                className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#102A50]"
                 aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
               >
                 {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

@@ -90,7 +90,7 @@ export default function DashboardLayout({
               active
                 ? 'bg-[#E4EEFC] text-[#0866E9]'
                 : 'text-[#334968] hover:bg-[#F2F6FC] hover:text-[#0866E9]'
-            } ${mobile ? 'w-full justify-start' : ''}`}
+            } min-h-11 ${mobile ? 'w-full justify-start' : ''}`}
           >
             <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={2} />
             <span>{item.label}</span>
@@ -101,7 +101,7 @@ export default function DashboardLayout({
   );
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#F2F6FC] text-[#102A50]">
+    <div className="min-h-screen bg-[#F2F6FC] text-[#102A50]">
       <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white">
         <div className="mx-auto flex h-[72px] w-full items-center justify-between gap-3 px-[3%]">
           <Link to="/" aria-label="Wanderly home" className="shrink-0">
@@ -113,7 +113,7 @@ export default function DashboardLayout({
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <Link
               to="/trips/new"
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#0866E9] px-3.5 text-[13px] font-bold text-white shadow-[0_6px_14px_-7px_rgba(8,102,233,0.75)] transition-colors hover:bg-[#075BD8] sm:px-5"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#0866E9] px-3.5 text-[13px] font-bold text-white shadow-[0_6px_14px_-7px_rgba(8,102,233,0.75)] transition-colors hover:bg-[#075BD8] xl:h-10 xl:px-5"
             >
               <Plus className="h-4 w-4" strokeWidth={2.5} />
               <span className="hidden sm:inline">New Trip</span>
@@ -123,7 +123,7 @@ export default function DashboardLayout({
               type="button"
               onClick={onShowInvitations}
               aria-label={invitationCount ? `${invitationCount} pending invitations` : 'Invitations'}
-              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full text-[#334968] transition-colors hover:bg-[#F2F6FC]"
+              className="relative inline-flex h-11 w-11 items-center justify-center rounded-full text-[#334968] transition-colors hover:bg-[#F2F6FC] xl:h-10 xl:w-10"
             >
               <Bell className="h-5 w-5" />
               {invitationCount > 0 && (
@@ -155,7 +155,7 @@ export default function DashboardLayout({
                       to="/settings"
                       role="menuitem"
                       onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#102A50] hover:bg-[#F2F6FC]"
+                      className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#102A50] hover:bg-[#F2F6FC]"
                     >
                       <Settings className="h-4 w-4 text-[#0866E9]" />
                       Account Settings
@@ -164,7 +164,7 @@ export default function DashboardLayout({
                       to="/"
                       role="menuitem"
                       onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#102A50] hover:bg-[#F2F6FC]"
+                      className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#102A50] hover:bg-[#F2F6FC]"
                     >
                       <House className="h-4 w-4 text-[#0866E9]" />
                       Home Page
@@ -176,7 +176,7 @@ export default function DashboardLayout({
                         setProfileOpen(false);
                         setLogoutConfirmOpen(true);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50"
+                      className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50"
                     >
                       <LogOut className="h-4 w-4" />
                       Log out
@@ -198,7 +198,7 @@ export default function DashboardLayout({
           </div>
         </div>
         {mobileMenuOpen && (
-          <div className="border-t border-[#E2E8F0] bg-white xl:hidden">
+          <div className="mobile-nav-panel border-t border-[#E2E8F0] bg-white xl:hidden">
             {renderNavigation(true)}
           </div>
         )}

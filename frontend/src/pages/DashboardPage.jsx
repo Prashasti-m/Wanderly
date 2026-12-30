@@ -19,7 +19,8 @@ import BudgetCard from '../components/BudgetCard';
 import Button from '../components/Button';
 import SmartImage from '../components/SmartImage';
 import DuplicateTripModal from '../features/trips/DuplicateTripModal';
-import dashboardHeroBanner from '../assets/dashboard-hero-banner.jpg';
+import dashboardHeroBanner from '../assets/wanderly-dashboard-banner.webp';
+import dashboardHeroBannerMobile from '../assets/wanderly-dashboard-banner-mobile.webp';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDateRange } from '../utils/formatters';
@@ -166,7 +167,7 @@ export default function DashboardPage({ tripsOnly = false }) {
   const invitationsSection = (
     <section>
       <div className="mb-4 flex items-center justify-between">
-        <h4 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
+        <h4 className="font-display text-base font-bold text-[#102A50] flex items-center gap-2">
           <Mail className="h-4.5 w-4.5 text-[#F08E35]" />
           Trip Invitations ({invitations.length})
         </h4>
@@ -210,7 +211,7 @@ export default function DashboardPage({ tripsOnly = false }) {
                     className="h-full w-full object-cover"
                   />
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#172B4D]/80 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#102A50]/80 to-transparent" />
 
                   <div className="absolute bottom-3 left-4 right-4 text-white">
                     <span className="text-[11px] font-semibold text-[#FFAA5C]">
@@ -225,7 +226,7 @@ export default function DashboardPage({ tripsOnly = false }) {
 
                 <div className="flex flex-1 flex-col justify-between p-4">
                   <div className="space-y-1.5 text-xs text-slate-600">
-                    <p className="font-semibold text-[#172B4D]">
+                    <p className="font-semibold text-[#102A50]">
                       {invite.destination}
                     </p>
 
@@ -238,11 +239,11 @@ export default function DashboardPage({ tripsOnly = false }) {
 
                     <div className="flex items-center justify-between pt-1">
                       <span className="inline-flex items-center gap-1">
-                        <Users className="h-3.5 w-3.5 text-[#087E83]" />
+                        <Users className="h-3.5 w-3.5 text-[#0866E9]" />
                         {invite.membersCount} travelers
                       </span>
 
-                      <span className="font-semibold text-[#087E83]">
+                      <span className="font-semibold text-[#0866E9]">
                         Preferences after joining
                       </span>
                     </div>
@@ -286,19 +287,22 @@ export default function DashboardPage({ tripsOnly = false }) {
 
         {/* Welcome Hero Banner */}
         {!tripsOnly && <section
-          className="relative flex min-h-[250px] flex-col justify-center overflow-hidden rounded-[22px] bg-[#9FD4FA] bg-cover bg-no-repeat px-6 py-7 text-[#092453] shadow-[0_14px_34px_-18px_rgba(21,84,199,0.34)] sm:min-h-[280px] sm:px-9 sm:py-8 lg:min-h-[300px]"
-          style={{
-            backgroundImage: `url(${dashboardHeroBanner})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center center',
-          }}
+          className="relative flex min-h-[390px] flex-col overflow-hidden rounded-[22px] bg-[#EAF4FE] px-5 py-6 text-[#092453] shadow-[0_14px_34px_-18px_rgba(21,84,199,0.34)] sm:min-h-[440px] sm:px-8 sm:py-8 lg:min-h-[320px] lg:justify-center lg:px-9"
         >
-          {/* Subtle left-upper scrim only behind text so van, mountains, and plane stay vivid */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,rgba(232,244,255,0.82)_0%,rgba(232,244,255,0.58)_28%,rgba(232,244,255,0.12)_52%,rgba(232,244,255,0)_70%)]"
+            className="pointer-events-none absolute inset-0 hidden bg-no-repeat lg:block"
+            style={{
+              backgroundImage: `url(${dashboardHeroBanner})`,
+              backgroundPosition: 'right bottom',
+              backgroundSize: 'auto 100%',
+            }}
           />
-          <div className="relative z-10 flex max-w-[490px] flex-col gap-3.5 pb-6 sm:pb-10 lg:pb-14">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 hidden bg-[linear-gradient(105deg,rgba(232,244,255,0.82)_0%,rgba(232,244,255,0.58)_28%,rgba(232,244,255,0.12)_52%,rgba(232,244,255,0)_70%)] lg:block"
+          />
+          <div className="relative z-10 flex max-w-[490px] flex-col gap-3.5 pb-3 sm:pb-4 lg:pb-8">
             <div>
               <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.24em] text-[#315B94] sm:text-[11px]">
                 Trip Dashboard <span aria-hidden="true">✦</span>
@@ -321,6 +325,16 @@ export default function DashboardPage({ tripsOnly = false }) {
                 Create New Trip
             </Link>
           </div>
+          <img
+            src={dashboardHeroBannerMobile}
+            srcSet={`${dashboardHeroBannerMobile} 960w, ${dashboardHeroBanner} 2172w`}
+            sizes="(max-width: 639px) calc(100vw - 2.5rem), (max-width: 1023px) calc(100vw - 4rem), 100vw"
+            alt=""
+            aria-hidden="true"
+            width="2172"
+            height="724"
+            className="pointer-events-none mt-3 block h-auto max-h-[150px] w-full object-contain sm:mt-4 sm:max-h-[210px] sm:object-right lg:hidden"
+          />
         </section>}
 
         {/* Quick Stats */}
@@ -372,7 +386,7 @@ export default function DashboardPage({ tripsOnly = false }) {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search trips..."
-                  className="w-full rounded-full border border-[#DFE8F5] bg-white py-2.5 pl-10 pr-4 text-sm text-[#14284D] placeholder:text-[#8E9EB5] shadow-[0_6px_18px_-14px_rgba(21,84,199,0.25)] outline-none transition-colors focus:border-[#2573EC]"
+                  className="w-full rounded-full border border-[#E2E8F0] bg-white py-2.5 pl-10 pr-4 text-sm text-[#14284D] placeholder:text-[#8E9EB5] shadow-[0_6px_18px_-14px_rgba(21,84,199,0.25)] outline-none transition-colors focus:border-[#0866E9]"
                 />
               </div>
             </div>
@@ -389,8 +403,8 @@ export default function DashboardPage({ tripsOnly = false }) {
                   onClick={() => setActiveTripTab(key)}
                   className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-bold transition-all ${
                     activeTripTab === key
-                      ? 'bg-[linear-gradient(135deg,#2573EC_0%,#1559CE_100%)] text-white shadow-[0_6px_14px_-4px_rgba(21,89,206,0.48)]'
-                      : 'text-[#5A6C88] hover:bg-[#F1F6FF] hover:text-[#0F274D]'
+                      ? 'bg-[linear-gradient(135deg,#0866E9_0%,#075BD8_100%)] text-white shadow-[0_6px_14px_-4px_rgba(21,89,206,0.48)]'
+                      : 'text-[#5A6C88] hover:bg-[#F8FAFD] hover:text-[#0F274D]'
                   }`}
                 >
                   {label} ({count})
@@ -406,11 +420,11 @@ export default function DashboardPage({ tripsOnly = false }) {
 
             {activeTripTab === 'active' && (
               tripsLoading && trips.length === 0 ? (
-                <div className="flex items-center justify-center rounded-[20px] border border-[#E4ECF6] bg-white py-14">
-                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#1D63DC] border-t-transparent" />
+                <div className="flex items-center justify-center rounded-[20px] border border-[#E2E8F0] bg-white py-14">
+                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#0866E9] border-t-transparent" />
                 </div>
               ) : upcomingTrips.length === 0 ? (
-                <div className="grid min-h-[196px] items-center gap-4 overflow-hidden rounded-[22px] border border-[#E4ECF6] bg-white px-6 py-6 shadow-[0_12px_30px_-20px_rgba(21,84,199,0.28)] sm:grid-cols-[minmax(190px,0.75fr)_1px_minmax(0,1fr)] sm:gap-8 sm:px-9">
+                <div className="grid min-h-[196px] items-center gap-4 overflow-hidden rounded-[22px] border border-[#E2E8F0] bg-white px-6 py-6 shadow-[0_12px_30px_-20px_rgba(21,84,199,0.28)] sm:grid-cols-[minmax(190px,0.75fr)_1px_minmax(0,1fr)] sm:gap-8 sm:px-9">
                   <svg
                     className="mx-auto h-[138px] w-full max-w-[232px] object-contain"
                     viewBox="0 0 240 140"
@@ -472,7 +486,7 @@ export default function DashboardPage({ tripsOnly = false }) {
           </section>
 
           {!tripsOnly && <aside className="min-w-0">
-            <div className="rounded-[22px] border border-[#E4ECF6] bg-white p-5 shadow-[0_12px_30px_-20px_rgba(21,84,199,0.28)]">
+            <div className="rounded-[22px] border border-[#E2E8F0] bg-white p-5 shadow-[0_12px_30px_-20px_rgba(21,84,199,0.28)]">
               <div className="flex items-center justify-between">
                 <h4 className="font-display text-[17px] font-extrabold text-[#0F274D]">Recent Activity</h4>
                 <span className="h-2.5 w-2.5 rounded-full bg-[#10B981] ring-4 ring-[#D1FAE5]" />
