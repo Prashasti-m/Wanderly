@@ -41,4 +41,5 @@ class ApiConfig {
 
   static const String trips = '/trips';
   static const String invitations = '/invitations';
+  static const String stationsNearby = '/stations/nearby';
 }

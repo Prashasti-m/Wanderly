@@ -10,6 +10,7 @@ const {
   resetPassword,
   changePassword,
   getMe,
+  updateMe,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
 const {
@@ -35,5 +36,6 @@ router.post('/forgot-password', forgotPasswordLimiter, forgotPassword);
 router.post('/reset-password', resetPasswordLimiter, resetPassword);
 router.post('/change-password', changePasswordLimiter, protect, changePassword);
 router.get('/me', authMeLimiter, protect, getMe);
+router.patch('/me', authMeLimiter, protect, updateMe);
 
 module.exports = router;

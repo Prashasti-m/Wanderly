@@ -313,8 +313,12 @@ void main() {
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
       expect(find.text('Email Verified'), findsOneWidget);
+      await tester.ensureVisible(find.text('Change Password'));
+      await tester.pumpAndSettle();
       expect(find.text('Change Password'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Log Out'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Log Out'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Log Out').last);

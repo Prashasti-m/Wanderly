@@ -1,6 +1,5 @@
-import 'package:flutter_map/flutter_map.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -13,6 +12,7 @@ import '../../../providers/trip_details_provider.dart';
 import '../../../widgets/status_banner.dart';
 import '../../../widgets/wanderly_button.dart';
 import '../../../widgets/wanderly_card.dart';
+import '../../../widgets/wanderly_map_view.dart';
 
 /// Mobile equivalent of `frontend/src/features/itinerary/TransportationPlanner.jsx`.
 class TripTransportationTab extends StatefulWidget {
@@ -832,6 +832,20 @@ class _TripTransportationTabState extends State<TripTransportationTab> {
                 onPressed: isReadOnly
                     ? null
                     : () => setState(() => _showVehicleCalc = !_showVehicleCalc),
+              ),
+              ActionChip(
+                avatar: Icon(
+                  _fuelType == 'ev'
+                      ? Icons.ev_station_rounded
+                      : Icons.local_gas_station_rounded,
+                  size: 16,
+                  color: AppColors.primaryBlue,
+                ),
+                label: Text(_fuelType == 'ev' ? 'Nearby EV' : 'Nearby Fuel'),
+                backgroundColor: AppColors.white,
+                onPressed: () => context.push(
+                  _fuelType == 'ev' ? '/stations?type=ev' : '/stations?type=fuel',
+                ),
               ),
             ],
           ),
@@ -1929,39 +1943,46 @@ class _RouteGeometryPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final latLngs = points.map((p) => LatLng(p[0], p[1])).toList();
+    final validPoints = points.where((p) => p.length >= 2).toList();
+    if (validPoints.isEmpty) return const SizedBox.shrink();
+    final coords = [
+      for (final p in validPoints) WanderlyMapCoordinate(p[0], p[1]),
+    ];
+    final pins = [
+      WanderlyMapPin(
+        id: 'route-start',
+        lat: coords.first.lat,
+        lng: coords.first.lng,
+        label: 'A',
+        title: 'Route Start',
+        color: AppColors.tealConfirmed,
+      ),
+      if (coords.length > 1)
+        WanderlyMapPin(
+          id: 'route-end',
+          lat: coords.last.lat,
+          lng: coords.last.lng,
+          label: 'B',
+          title: 'Route End',
+          color: AppColors.primaryBlue,
+        ),
+    ];
+
     return Container(
-      height: 135,
+      height: 145,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.line),
       ),
-      child: FlutterMap(
-        options: MapOptions(
-          initialCameraFit: CameraFit.bounds(
-            bounds: LatLngBounds.fromPoints(latLngs),
-            padding: const EdgeInsets.all(16),
-          ),
-          interactionOptions: const InteractionOptions(
-            flags: InteractiveFlag.none,
-          ),
-        ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.wanderly.mobile',
-          ),
-          PolylineLayer(
-            polylines: [
-              Polyline(
-                points: latLngs,
-                color: AppColors.tealConfirmed,
-                strokeWidth: 3.5,
-              ),
-            ],
-          ),
-        ],
+      child: WanderlyMapView(
+        height: 145,
+        centerLat: coords.first.lat,
+        centerLng: coords.first.lng,
+        zoom: 9.0,
+        pins: pins,
+        polylinePoints: coords,
+        polylineColor: AppColors.tealConfirmed,
       ),
     );
   }

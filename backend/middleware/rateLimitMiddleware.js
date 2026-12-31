@@ -78,6 +78,12 @@ const changePasswordLimiter = createAuthLimiter({
   message: 'Too many password change attempts. Please wait 15 minutes and try again.',
 });
 
+const stationSearchLimiter = createAuthLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 60,
+  message: 'Too many nearby station searches. Please wait a few minutes and try again.',
+});
+
 module.exports = {
   registerLimiter,
   loginLimiter,
@@ -90,4 +96,5 @@ module.exports = {
   resetPasswordLimiter,
   verifyEmailLimiter,
   changePasswordLimiter,
+  stationSearchLimiter,
 };

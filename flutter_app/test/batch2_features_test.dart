@@ -551,6 +551,11 @@ void main() {
       expect(find.text('Train, Bus & Road'), findsOneWidget);
       expect(find.textContaining('SC'), findsAtLeastNWidgets(1));
       expect(find.text('Selected Transport & Budget'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Train · 17021 Express'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Train · 17021 Express'), findsOneWidget);
 
       // Toggle Fuel & Tolls calculator

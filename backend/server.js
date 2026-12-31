@@ -9,6 +9,7 @@ const { connectDB, getDatabaseStatus } = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const tripRoutes = require('./routes/tripRoutes');
 const invitationRoutes = require('./routes/invitationRoutes');
+const stationRoutes = require('./routes/stationRoutes');
 const healthRoutes = require('./routes/healthRoutes');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
@@ -64,6 +65,7 @@ app.use(express.json());
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/trips', tripRoutes);
 app.use('/api/v1/invitations', invitationRoutes);
+app.use('/api/v1/stations', stationRoutes);
 app.use('/api/v1/health', healthRoutes);
 
 // Error handling middleware

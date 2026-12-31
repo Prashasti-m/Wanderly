@@ -73,6 +73,27 @@ class AuthService {
     return UserModel.fromJson(rawUser);
   }
 
+  Future<AuthResult> updateProfile({
+    String? name,
+    String? homeCity,
+    String? avatarColor,
+  }) async {
+    final body = <String, dynamic>{};
+    if (name != null) body['name'] = name.trim();
+    if (homeCity != null) body['homeCity'] = homeCity.trim();
+    if (avatarColor != null) body['avatarColor'] = avatarColor.trim().toUpperCase();
+
+    final data = await _client.patch(ApiConfig.authMe, body: body);
+    final rawUser = data['user'];
+    if (rawUser is! Map<String, dynamic>) {
+      throw const ApiException(statusCode: 500, message: 'Invalid user payload from server.');
+    }
+    return AuthResult(
+      user: UserModel.fromJson(rawUser),
+      message: (data['message'] ?? 'Profile updated successfully.').toString(),
+    );
+  }
+
   Future<String> forgotPassword(String email) async {
     final data = await _client.post(
       ApiConfig.authForgotPassword,

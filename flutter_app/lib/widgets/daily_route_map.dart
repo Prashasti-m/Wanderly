@@ -1,9 +1,10 @@
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show BitmapDescriptor;
 import 'package:material_ui/material_ui.dart';
 import '../core/constants/app_colors.dart';
 import '../core/utils/trip_map_locations.dart';
 import '../models/itinerary_model.dart';
+import '../services/maps_config_service.dart';
+import 'wanderly_map_view.dart';
 
 class _DayStop {
   final String id;
@@ -11,7 +12,8 @@ class _DayStop {
   final String title;
   final String slot;
   final String timeWindow;
-  final LatLng point;
+  final double lat;
+  final double lng;
 
   const _DayStop({
     required this.id,
@@ -19,11 +21,14 @@ class _DayStop {
     required this.title,
     required this.slot,
     required this.timeWindow,
-    required this.point,
+    required this.lat,
+    required this.lng,
   });
 }
 
-/// Mobile equivalent of `frontend/src/features/itinerary/DailyRouteMap.jsx`.
+/// Mobile equivalent of `frontend/src/features/itinerary/DailyRouteMap.jsx`,
+/// upgraded to use [WanderlyMapView] (native Google Maps when configured,
+/// OpenStreetMap fallback otherwise) with directions for selected stops.
 class DailyRouteMap extends StatefulWidget {
   final ItineraryDayModel day;
 
@@ -35,7 +40,6 @@ class DailyRouteMap extends StatefulWidget {
 
 class _DailyRouteMapState extends State<DailyRouteMap> {
   bool _expanded = true;
-  bool _tileError = false;
   String? _selectedStopId;
 
   List<_DayStop> _buildStops() {
@@ -50,7 +54,8 @@ class _DailyRouteMapState extends State<DailyRouteMap> {
           title: act.title.isNotEmpty ? act.title : 'Itinerary stop',
           slot: act.slot.isNotEmpty ? act.slot : 'Activity',
           timeWindow: act.displayTimeRange,
-          point: LatLng(act.coords[0], act.coords[1]),
+          lat: act.coords[0],
+          lng: act.coords[1],
         ),
       );
     }
@@ -76,26 +81,6 @@ class _DailyRouteMapState extends State<DailyRouteMap> {
         }
       }
     }
-
-    final points = stops.map((s) => s.point).toList();
-    final mapOptions = points.length > 1
-        ? MapOptions(
-            initialCameraFit: CameraFit.bounds(
-              bounds: LatLngBounds.fromPoints(points),
-              padding: const EdgeInsets.all(34),
-              maxZoom: 13.5,
-            ),
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.pinchZoom | InteractiveFlag.drag,
-            ),
-          )
-        : MapOptions(
-            initialCenter: points.first,
-            initialZoom: 13,
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.pinchZoom | InteractiveFlag.drag,
-            ),
-          );
 
     return Container(
       decoration: BoxDecoration(
@@ -141,7 +126,7 @@ class _DailyRouteMapState extends State<DailyRouteMap> {
                       ),
                       if (totalDayDistanceKm > 0)
                         Text(
-                          'Approx. ${totalDayDistanceKm.toStringAsFixed(1)} km · OpenStreetMap',
+                          'Approx. ${totalDayDistanceKm.toStringAsFixed(1)} km route distance',
                           style: const TextStyle(
                             fontSize: 10.5,
                             color: AppColors.muted,
@@ -190,154 +175,111 @@ class _DailyRouteMapState extends State<DailyRouteMap> {
             ),
           ),
           if (_expanded) ...[
-            if (_tileError)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                color: const Color(0xFFFFFBEB),
-                child: const Text(
-                  'Map tiles could not be loaded cleanly. Numbered stops and route order remain plotted.',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF92400E)),
-                ),
-              ),
-            SizedBox(
-              height: 210,
-              child: Stack(
-                children: [
-                  FlutterMap(
-                    options: mapOptions,
-                    children: [
-                      TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'com.wanderly.mobile',
-                        errorTileCallback: (_, _, _) {
-                          if (!_tileError && mounted) {
-                            setState(() => _tileError = true);
-                          }
-                        },
+            Stack(
+              children: [
+                WanderlyMapView(
+                  height: 215,
+                  centerLat: stops.first.lat,
+                  centerLng: stops.first.lng,
+                  zoom: 12.5,
+                  selectedPinId: _selectedStopId,
+                  polylineColor: AppColors.tealConfirmed,
+                  polylinePoints: [
+                    for (final s in stops) WanderlyMapCoordinate(s.lat, s.lng),
+                  ],
+                  onPinSelected: (id) => setState(() => _selectedStopId = id),
+                  pins: [
+                    for (final s in stops)
+                      WanderlyMapPin(
+                        id: s.id,
+                        lat: s.lat,
+                        lng: s.lng,
+                        label: '${s.order}',
+                        title: s.title,
+                        subtitle: 'Stop ${s.order} · ${s.slot}',
+                        color: AppColors.tealConfirmed,
+                        googleHue: BitmapDescriptor.hueGreen,
                       ),
-                      if (points.length >= 2)
-                        PolylineLayer(
-                          polylines: [
-                            Polyline(
-                              points: points,
-                              color: AppColors.tealConfirmed.withValues(alpha: 0.85),
-                              strokeWidth: 3.2,
-                              pattern: StrokePattern.dashed(
-                                segments: const [7, 7],
-                              ),
-                            ),
-                          ],
-                        ),
-                      MarkerLayer(
-                        markers: [
-                          for (final stop in stops)
-                            Marker(
-                              point: stop.point,
-                              width: 30,
-                              height: 30,
-                              child: GestureDetector(
-                                onTap: () => setState(() => _selectedStopId = stop.id),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: AppColors.tealConfirmed,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: AppColors.white,
-                                      width: 2.5,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppColors.ink.withValues(alpha: 0.28),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 3),
-                                      ),
-                                    ],
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    '${stop.order}',
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                  ],
+                ),
+                if (selectedStop != null)
+                  Positioned(
+                    left: 10,
+                    right: 10,
+                    bottom: 10,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.line),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.ink.withValues(alpha: 0.14),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
                         ],
                       ),
-                    ],
-                  ),
-                  if (selectedStop != null)
-                    Positioned(
-                      left: 10,
-                      right: 10,
-                      bottom: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.line),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.ink.withValues(alpha: 0.14),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'STOP ${selectedStop.order} · ${selectedStop.slot.toUpperCase()}',
+                                  style: const TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.tealConfirmed,
+                                  ),
+                                ),
+                                Text(
+                                  selectedStop.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                if (selectedStop.timeWindow.isNotEmpty)
                                   Text(
-                                    'STOP ${selectedStop.order} · ${selectedStop.slot.toUpperCase()}',
+                                    selectedStop.timeWindow,
                                     style: const TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.tealConfirmed,
+                                      fontSize: 10.5,
+                                      color: AppColors.muted,
                                     ),
                                   ),
-                                  Text(
-                                    selectedStop.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.ink,
-                                    ),
-                                  ),
-                                  if (selectedStop.timeWindow.isNotEmpty)
-                                    Text(
-                                      selectedStop.timeWindow,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        color: AppColors.muted,
-                                      ),
-                                    ),
-                                ],
-                              ),
+                              ],
                             ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => setState(() => _selectedStopId = null),
-                              icon: const Icon(Icons.close_rounded, size: 16),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'Directions',
+                            onPressed: () => MapsConfigService.openDirections(
+                              lat: selectedStop!.lat,
+                              lng: selectedStop.lng,
                             ),
-                          ],
-                        ),
+                            icon: const Icon(
+                              Icons.directions_rounded,
+                              size: 18,
+                              color: AppColors.primaryBlue,
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => setState(() => _selectedStopId = null),
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                          ),
+                        ],
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
             Container(
               color: AppColors.surface,
@@ -347,36 +289,41 @@ class _DailyRouteMapState extends State<DailyRouteMap> {
                 runSpacing: 6,
                 children: [
                   for (final stop in stops)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 18,
-                          height: 18,
-                          decoration: const BoxDecoration(
-                            color: AppColors.tealConfirmed,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            '${stop.order}',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.white,
+                    GestureDetector(
+                      onTap: () => setState(() => _selectedStopId = stop.id),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 18,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: _selectedStopId == stop.id
+                                  ? AppColors.amberAccent
+                                  : AppColors.tealConfirmed,
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '${stop.order}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.white,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          stop.title,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                          const SizedBox(width: 5),
+                          Text(
+                            stop.title,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                 ],
               ),

@@ -260,6 +260,22 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<String> updateProfile({
+    String? name,
+    String? homeCity,
+    String? avatarColor,
+  }) async {
+    final result = await _authService.updateProfile(
+      name: name,
+      homeCity: homeCity,
+      avatarColor: avatarColor,
+    );
+    await _storage.writeCachedUser(result.user);
+    _user = result.user;
+    notifyListeners();
+    return result.message;
+  }
+
   void dismissPendingBanner() {
     if (_pendingBannerMessage != null) {
       _pendingBannerMessage = null;

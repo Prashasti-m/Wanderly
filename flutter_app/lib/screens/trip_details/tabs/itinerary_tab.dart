@@ -6,6 +6,7 @@ import '../../../models/itinerary_model.dart';
 import '../../../models/trip_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/trip_details_provider.dart';
+import '../../../services/itinerary_pdf_service.dart';
 import '../../../widgets/activity_card.dart';
 import '../../../widgets/daily_route_map.dart';
 import '../../../widgets/empty_state_view.dart';
@@ -30,6 +31,52 @@ class TripItineraryTab extends StatefulWidget {
 }
 
 class _TripItineraryTabState extends State<TripItineraryTab> {
+  bool _isExportingPdf = false;
+
+  Future<void> _downloadPdf(
+    BuildContext context,
+    TripDetailsProvider details,
+  ) async {
+    if (_isExportingPdf) return;
+    final days = details.displayedDays;
+    if (days.isEmpty) return;
+
+    setState(() => _isExportingPdf = true);
+    try {
+      final archived = details.selectedArchiveVersion;
+      final fileName = await ItineraryPdfService.shareItineraryPdf(
+        trip: widget.trip,
+        days: days,
+        budgetBreakdown: details.displayedBudgetBreakdown,
+        estimatedPerPersonCost: details.displayedPerPersonCost,
+        estimatedGroupCost: details.displayedGroupCost,
+        version: archived?.version ?? widget.trip.itineraryMeta.version,
+        statusLabel: archived?.status ?? widget.trip.itineraryMeta.status,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('PDF ready: $fileName'),
+            backgroundColor: AppColors.navy,
+          ),
+        );
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Unable to generate PDF right now. Please try again.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _isExportingPdf = false);
+    }
+  }
+
   @override
   void didUpdateWidget(covariant TripItineraryTab oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -337,18 +384,25 @@ class _TripItineraryTabState extends State<TripItineraryTab> {
                   ),
                 ],
 
-                if (trip.itinerary.isNotEmpty &&
-                    (canAddActivity ||
-                        canCheckWeather ||
-                        canReplan ||
-                        canRegenerate ||
-                        canApprove ||
-                        canReopen)) ...[
+                if (days.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
                     children: [
+                      WanderlyButton(
+                        label: 'Download PDF',
+                        loadingLabel: 'Preparing PDF...',
+                        isLoading: _isExportingPdf,
+                        iconLeft: Icons.picture_as_pdf_outlined,
+                        variant: WanderlyButtonVariant.outline,
+                        fullWidth: false,
+                        height: 40,
+                        borderRadius: 11,
+                        onPressed: _isExportingPdf || details.isGenerating
+                            ? null
+                            : () => _downloadPdf(context, details),
+                      ),
                       if (canAddActivity)
                         WanderlyButton(
                           label: 'Add Activity',

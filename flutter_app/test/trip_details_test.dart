@@ -529,6 +529,11 @@ void main() {
 
       // Collapse Day 1 then re-expand it
       await tester.scrollUntilVisible(find.text('North Goa Coastline'), -180, scrollable: itineraryScroll);
+      await Scrollable.ensureVisible(
+        tester.element(find.text('North Goa Coastline')),
+        alignment: 0.4,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('North Goa Coastline'));
       await tester.pumpAndSettle();
       expect(find.text('Fort Aguada Overlook'), findsNothing);

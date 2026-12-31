@@ -4,12 +4,13 @@ import '../core/utils/formatters.dart';
 import '../core/utils/split_calculator.dart';
 import '../models/transportation_model.dart';
 import '../models/trip_model.dart';
+import '../services/itinerary_pdf_service.dart';
 import 'member_avatar.dart';
 import 'wanderly_button.dart';
 
 /// Mobile read-only briefing port of
 /// `frontend/src/features/trips/CompletedTripSummaryView.jsx`.
-class CompletedTripSummaryView extends StatelessWidget {
+class CompletedTripSummaryView extends StatefulWidget {
   final TripModel trip;
   final bool isOrganizer;
   final VoidCallback onBack;
@@ -24,6 +25,49 @@ class CompletedTripSummaryView extends StatelessWidget {
     required this.onDuplicate,
     this.onDelete,
   });
+
+  @override
+  State<CompletedTripSummaryView> createState() =>
+      _CompletedTripSummaryViewState();
+}
+
+class _CompletedTripSummaryViewState extends State<CompletedTripSummaryView> {
+  bool _isExportingPdf = false;
+
+  Future<void> _downloadPdf() async {
+    if (_isExportingPdf) return;
+    setState(() => _isExportingPdf = true);
+    try {
+      final fileName = await ItineraryPdfService.shareItineraryPdf(
+        trip: widget.trip,
+        days: widget.trip.itinerary,
+        budgetBreakdown: widget.trip.itineraryMeta.budgetBreakdown,
+        version: widget.trip.itineraryMeta.version,
+        statusLabel: 'Completed',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('PDF ready: $fileName'),
+            backgroundColor: AppColors.navy,
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Unable to generate PDF right now. Please try again.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _isExportingPdf = false);
+    }
+  }
 
   String _cleanDayTitle(String title, int dayNumber) {
     final cleaned = title
@@ -55,6 +99,12 @@ class CompletedTripSummaryView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final trip = widget.trip;
+    final isOrganizer = widget.isOrganizer;
+    final onBack = widget.onBack;
+    final onDuplicate = widget.onDuplicate;
+    final onDelete = widget.onDelete;
+
     final durationDays =
         AppFormatters.getTripDurationDays(trip.startDate, trip.endDate);
     final members = trip.members;
@@ -164,7 +214,7 @@ class CompletedTripSummaryView extends StatelessWidget {
           Wrap(
             spacing: 10,
             runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
+            alignment: WrapAlignment.start,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               WanderlyButton(
@@ -175,6 +225,18 @@ class CompletedTripSummaryView extends StatelessWidget {
                 borderRadius: 11,
                 onPressed: onDuplicate,
               ),
+              if (trip.itinerary.isNotEmpty)
+                WanderlyButton(
+                  label: 'Download PDF',
+                  loadingLabel: 'Preparing PDF...',
+                  isLoading: _isExportingPdf,
+                  iconLeft: Icons.picture_as_pdf_outlined,
+                  variant: WanderlyButtonVariant.outline,
+                  fullWidth: false,
+                  height: 40,
+                  borderRadius: 11,
+                  onPressed: _isExportingPdf ? null : _downloadPdf,
+                ),
               if (isOrganizer && onDelete != null)
                 WanderlyButton(
                   label: 'Delete',

@@ -704,6 +704,72 @@ async function getMe(req, res, next) {
   }
 }
 
+const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+
+/**
+ * PATCH /api/v1/auth/me (Protected)
+ * Updates editable profile fields: name, homeCity, avatarColor.
+ */
+async function updateMe(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+
+    const { name, homeCity, avatarColor } = req.body || {};
+    const updates = {};
+
+    if (name !== undefined) {
+      const trimmedName = typeof name === 'string' ? name.trim() : '';
+      if (trimmedName.length < 2) {
+        return res.status(400).json({ message: 'Name must be at least 2 characters.' });
+      }
+      if (trimmedName.length > 80) {
+        return res.status(400).json({ message: 'Name must be 80 characters or fewer.' });
+      }
+      updates.name = trimmedName;
+    }
+
+    if (homeCity !== undefined) {
+      const trimmedCity = typeof homeCity === 'string' ? homeCity.trim() : '';
+      if (trimmedCity.length > 100) {
+        return res.status(400).json({ message: 'Home city must be 100 characters or fewer.' });
+      }
+      updates.homeCity = trimmedCity;
+    }
+
+    if (avatarColor !== undefined) {
+      const trimmedColor = typeof avatarColor === 'string' ? avatarColor.trim() : '';
+      if (!HEX_COLOR_REGEX.test(trimmedColor)) {
+        return res.status(400).json({ message: 'Avatar color must be a valid hex color (e.g. #087E83).' });
+      }
+      updates.avatarColor = trimmedColor.toUpperCase();
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ message: 'No valid profile fields provided to update.' });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    );
+    if (!updatedUser) {
+      return res.status(404).json({ message: 'User account not found.' });
+    }
+
+    const hasPassword = Boolean(
+      await User.exists({ _id: updatedUser._id, passwordHash: { $exists: true, $nin: [null, ''] } })
+    );
+
+    return res.status(200).json({
+      message: 'Profile updated successfully.',
+      user: formatUserResponse(updatedUser, { hasPassword }),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   register,
   verifyEmail,
@@ -715,4 +781,5 @@ module.exports = {
   resetPassword,
   changePassword,
   getMe,
+  updateMe,
 };

@@ -20,6 +20,7 @@ import '../../widgets/wanderly_card.dart';
 import '../../widgets/wanderly_logo.dart';
 import 'change_password_sheet.dart';
 import 'create_trip_sheet.dart';
+import '../profile/edit_profile_sheet.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -447,29 +448,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onPressed: _openCreateTrip,
                 ),
                 const SizedBox(height: 10),
-                SizedBox(
-                  height: 42,
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => context.push('/explore'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.white,
-                      side: BorderSide(
-                        color: AppColors.white.withValues(alpha: 0.45),
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 42,
+                        child: OutlinedButton.icon(
+                          onPressed: () => context.push('/explore'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.white,
+                            side: BorderSide(
+                              color: AppColors.white.withValues(alpha: 0.45),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.explore_outlined, size: 17),
+                          label: const Text(
+                            'Explore',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    icon: const Icon(Icons.explore_outlined, size: 18),
-                    label: const Text(
-                      'Explore Destinations',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 42,
+                        child: OutlinedButton.icon(
+                          onPressed: () => context.push('/stations'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.white,
+                            side: BorderSide(
+                              color: AppColors.white.withValues(alpha: 0.45),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.local_gas_station_outlined, size: 17),
+                          label: const Text(
+                            'Fuel & EV',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),
@@ -789,6 +821,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildProfileTab(AuthProvider auth) {
     final user = auth.user;
+    final hasLocalPassword =
+        user?.hasPassword != false && !(user?.authProvider == 'google' && user?.hasPassword == false);
 
     return RefreshIndicator(
       color: AppColors.primaryBlue,
@@ -798,75 +832,141 @@ class _DashboardScreenState extends State<DashboardScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           WanderlyCard(
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MemberAvatar(
-                  name: user?.name ?? 'Traveler',
-                  hexColor: user?.avatarColor,
-                  radius: 28,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        user?.name ?? 'Traveler',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        user?.email ?? '',
-                        style: const TextStyle(fontSize: 13, color: AppColors.muted),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: (user?.isEmailVerified == true)
-                              ? AppColors.successBg
-                              : const Color(0xFFFFFBEB),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: (user?.isEmailVerified == true)
-                                ? AppColors.success.withValues(alpha: 0.35)
-                                : AppColors.warning.withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              user?.isEmailVerified == true
-                                  ? Icons.verified_outlined
-                                  : Icons.info_outline_rounded,
-                              size: 13.5,
-                              color: user?.isEmailVerified == true
-                                  ? AppColors.success
-                                  : const Color(0xFF92400E),
+                Row(
+                  children: [
+                    MemberAvatar(
+                      name: user?.name ?? 'Traveler',
+                      hexColor: user?.avatarColor,
+                      radius: 28,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.name ?? 'Traveler',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
                             ),
-                            const SizedBox(width: 5),
-                            Text(
-                              user?.isEmailVerified == true
-                                  ? 'Email Verified'
-                                  : 'Email Not Verified',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: user?.isEmailVerified == true
-                                    ? AppColors.success
-                                    : const Color(0xFF92400E),
-                              ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            user?.email ?? '',
+                            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                          ),
+                          if (user?.homeCity.trim().isNotEmpty == true) ...[
+                            const SizedBox(height: 3),
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.location_city_outlined,
+                                  size: 13,
+                                  color: AppColors.primaryBlue,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    user!.homeCity.trim(),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.navy,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
-                        ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: (user?.isEmailVerified == true)
+                                      ? AppColors.successBg
+                                      : const Color(0xFFFFFBEB),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: (user?.isEmailVerified == true)
+                                        ? AppColors.success.withValues(alpha: 0.35)
+                                        : AppColors.warning.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      user?.isEmailVerified == true
+                                          ? Icons.verified_outlined
+                                          : Icons.info_outline_rounded,
+                                      size: 13.5,
+                                      color: user?.isEmailVerified == true
+                                          ? AppColors.success
+                                          : const Color(0xFF92400E),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      user?.isEmailVerified == true
+                                          ? 'Email Verified'
+                                          : 'Email Not Verified',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: user?.isEmailVerified == true
+                                            ? AppColors.success
+                                            : const Color(0xFF92400E),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.softBlue,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: AppColors.line),
+                                ),
+                                child: Text(
+                                  user?.hasGoogleLinked == true
+                                      ? (hasLocalPassword
+                                          ? 'Email + Google Linked'
+                                          : 'Google Sign-In')
+                                      : 'Email & Password',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.navy,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                WanderlyButton(
+                  label: 'Edit Profile',
+                  iconLeft: Icons.edit_outlined,
+                  variant: WanderlyButtonVariant.secondary,
+                  height: 42,
+                  onPressed: () async {
+                    final msg = await EditProfileSheet.show(context);
+                    if (msg != null && mounted) _showSnack(msg);
+                  },
                 ),
               ],
             ),
@@ -887,6 +987,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           const SizedBox(height: 18),
           const Text(
+            'Travel Tools',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 10),
+          WanderlyCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.tealSoft,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(
+                  Icons.ev_station_rounded,
+                  color: AppColors.tealConfirmed,
+                  size: 20,
+                ),
+              ),
+              title: const Text(
+                'Smart Fuel & EV Station Finder',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text(
+                'Find nearby fuel pumps & EV chargers with live directions',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.subtle),
+              onTap: () => context.push('/stations'),
+            ),
+          ),
+
+          const SizedBox(height: 18),
+          const Text(
             'Account & Security',
             style: TextStyle(
               fontSize: 14,
@@ -899,6 +1039,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: Column(
               children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.manage_accounts_outlined, color: AppColors.primaryBlue),
+                  title: const Text(
+                    'Account Settings',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'View full profile details, sign-in methods & security',
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.subtle),
+                  onTap: () => context.push('/settings'),
+                ),
+                const Divider(),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(
@@ -940,7 +1095,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         },
                 ),
                 const Divider(),
-                if (user?.hasPassword != false) ...[
+                if (hasLocalPassword) ...[
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.lock_reset_rounded, color: AppColors.primaryBlue),
@@ -957,6 +1112,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       final msg = await ChangePasswordSheet.show(context);
                       if (msg != null && mounted) _showSnack(msg);
                     },
+                  ),
+                  const Divider(),
+                ] else ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.password_rounded, color: AppColors.primaryBlue),
+                    title: const Text(
+                      'Set a Local Password',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text(
+                      'Add email/password login to your Google account',
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.subtle),
+                    onTap: () => context.push('/forgot-password'),
                   ),
                   const Divider(),
                 ],

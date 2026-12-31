@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/deep_link_parser.dart';
+import 'models/station_model.dart';
 import 'providers/auth_provider.dart';
 import 'providers/dashboard_provider.dart';
 import 'providers/trip_details_provider.dart';
@@ -16,12 +17,15 @@ import 'screens/auth/verify_email_screen.dart';
 import 'screens/dashboard/dashboard_screen.dart';
 import 'screens/explore/explore_screen.dart';
 import 'screens/invitations/invitation_accept_screen.dart';
+import 'screens/profile/account_settings_screen.dart';
 import 'screens/splash/splash_screen.dart';
+import 'screens/stations/station_finder_screen.dart';
 import 'screens/trip_details/preferences_screen.dart';
 import 'screens/trip_details/trip_details_screen.dart';
 import 'services/api_client.dart';
 import 'services/auth_service.dart';
 import 'services/itinerary_service.dart';
+import 'services/station_service.dart';
 import 'services/storage_service.dart';
 import 'services/trip_service.dart';
 
@@ -50,6 +54,7 @@ class _WanderlyAppState extends State<WanderlyApp> {
   late final AuthProvider _authProvider;
   late final DashboardProvider _dashboardProvider;
   late final TripDetailsProvider _tripDetailsProvider;
+  late final StationService _stationService;
   late final GoRouter _router;
   StreamSubscription<Uri>? _deepLinkSub;
   String? _queuedDeepLink;
@@ -62,6 +67,7 @@ class _WanderlyAppState extends State<WanderlyApp> {
         widget.dashboardProviderOverride != null) {
       _authProvider = widget.authProviderOverride!;
       _dashboardProvider = widget.dashboardProviderOverride!;
+      _stationService = StationService(_dashboardProvider.tripService.client);
       _tripDetailsProvider = widget.tripDetailsProviderOverride ??
           TripDetailsProvider(
             tripService: _dashboardProvider.tripService,
@@ -74,6 +80,7 @@ class _WanderlyAppState extends State<WanderlyApp> {
       final authService = AuthService(apiClient);
       final tripService = TripService(apiClient);
       final itineraryService = ItineraryService(apiClient);
+      _stationService = StationService(apiClient);
 
       _authProvider = AuthProvider(authService: authService, storage: storage);
       _dashboardProvider = DashboardProvider(tripService);
@@ -187,6 +194,19 @@ class _WanderlyAppState extends State<WanderlyApp> {
           builder: (_, _) => const DashboardScreen(),
         ),
         GoRoute(
+          path: '/settings',
+          builder: (_, _) => const AccountSettingsScreen(),
+        ),
+        GoRoute(
+          path: '/stations',
+          builder: (_, state) {
+            final typeParam = state.uri.queryParameters['type']?.toLowerCase();
+            return StationFinderScreen(
+              initialType: typeParam == 'ev' ? StationType.ev : StationType.fuel,
+            );
+          },
+        ),
+        GoRoute(
           path: '/invitations/:token',
           builder: (_, state) => InvitationAcceptScreen(
             token: state.pathParameters['token'] ?? '',
@@ -257,6 +277,7 @@ class _WanderlyAppState extends State<WanderlyApp> {
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
         ChangeNotifierProvider<DashboardProvider>.value(value: _dashboardProvider),
         ChangeNotifierProvider<TripDetailsProvider>.value(value: _tripDetailsProvider),
+        Provider<StationService>.value(value: _stationService),
       ],
       child: MaterialApp.router(
         title: 'Wanderly',

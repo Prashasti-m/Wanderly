@@ -1,5 +1,5 @@
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show BitmapDescriptor;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
@@ -7,9 +7,13 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/trip_map_locations.dart';
 import '../../../models/trip_model.dart';
 import '../../../providers/trip_details_provider.dart';
+import '../../../services/maps_config_service.dart';
 import '../../../widgets/wanderly_card.dart';
+import '../../../widgets/wanderly_map_view.dart';
 
-/// Mobile equivalent of `frontend/src/features/maps/TripMapTab.jsx`.
+/// Mobile equivalent of `frontend/src/features/maps/TripMapTab.jsx`, enhanced
+/// with native Google Maps integration, optional current location, and
+/// turn-by-turn directions for any selected pin.
 class TripMapTab extends StatefulWidget {
   final TripModel trip;
 
@@ -20,20 +24,67 @@ class TripMapTab extends StatefulWidget {
 }
 
 class _TripMapTabState extends State<TripMapTab> {
-  final MapController _mapController = MapController();
   String _filterType = 'all'; // 'all' | 'itinerary' | 'voting'
   String? _selectedId;
-  bool _tileError = false;
-
-  @override
-  void dispose() {
-    _mapController.dispose();
-    super.dispose();
-  }
+  WanderlyMapCoordinate? _userLocation;
+  bool _isLocating = false;
 
   void _focusLocation(TripMapLocation loc) {
     setState(() => _selectedId = loc.id);
-    _mapController.move(LatLng(loc.lat, loc.lng), 14.0);
+  }
+
+  Future<void> _locateMe() async {
+    if (_isLocating) return;
+    setState(() => _isLocating = true);
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) {
+        _showSnack('Enable GPS / Location Services to show your location on the map.');
+        return;
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        _showSnack('Location permission is needed to display your position.');
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _userLocation = WanderlyMapCoordinate(pos.latitude, pos.longitude);
+      });
+    } catch (_) {
+      _showSnack('Unable to get your current location right now.');
+    } finally {
+      if (mounted) setState(() => _isLocating = false);
+    }
+  }
+
+  Future<void> _openDirections(TripMapLocation loc) async {
+    final opened = await MapsConfigService.openDirections(
+      lat: loc.lat,
+      lng: loc.lng,
+      originLat: _userLocation?.lat,
+      originLng: _userLocation?.lng,
+    );
+    if (!opened) {
+      _showSnack('Could not open directions in Google Maps.');
+    }
+  }
+
+  void _showSnack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -44,9 +95,9 @@ class _TripMapTabState extends State<TripMapTab> {
         ? mapData.locations
         : mapData.locations.where((l) => l.type == _filterType).toList();
 
-    final itineraryPoints = filtered
+    final itineraryCoords = filtered
         .where((l) => l.type == 'itinerary')
-        .map((l) => LatLng(l.lat, l.lng))
+        .map((l) => WanderlyMapCoordinate(l.lat, l.lng))
         .toList();
 
     TripMapLocation? selectedLoc;
@@ -58,22 +109,6 @@ class _TripMapTabState extends State<TripMapTab> {
         }
       }
     }
-
-    final allPoints = filtered.map((l) => LatLng(l.lat, l.lng)).toList();
-    final mapOptions = allPoints.length > 1
-        ? MapOptions(
-            initialCameraFit: CameraFit.bounds(
-              bounds: LatLngBounds.fromPoints(allPoints),
-              padding: const EdgeInsets.all(42),
-              maxZoom: 13.5,
-            ),
-          )
-        : MapOptions(
-            initialCenter: allPoints.isNotEmpty
-                ? allPoints.first
-                : LatLng(mapData.centerLat, mapData.centerLng),
-            initialZoom: allPoints.isNotEmpty ? 13.0 : mapData.zoom,
-          );
 
     return RefreshIndicator(
       color: AppColors.primaryBlue,
@@ -116,7 +151,7 @@ class _TripMapTabState extends State<TripMapTab> {
                             ),
                           ),
                           Text(
-                            'Powered by OpenStreetMap · Tap any stop to inspect it',
+                            'Tap any stop to inspect it or launch directions',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: AppColors.muted,
@@ -124,6 +159,22 @@ class _TripMapTabState extends State<TripMapTab> {
                           ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Show my location',
+                      onPressed: _isLocating ? null : _locateMe,
+                      icon: _isLocating
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              _userLocation != null
+                                  ? Icons.my_location_rounded
+                                  : Icons.location_searching_rounded,
+                              color: AppColors.primaryBlue,
+                            ),
                     ),
                   ],
                 ),
@@ -186,7 +237,7 @@ class _TripMapTabState extends State<TripMapTab> {
 
           const SizedBox(height: 14),
 
-          // Interactive OpenStreetMap Canvas
+          // Interactive Map (Google Maps when key configured, OSM fallback otherwise)
           Container(
             decoration: BoxDecoration(
               color: AppColors.white,
@@ -194,168 +245,115 @@ class _TripMapTabState extends State<TripMapTab> {
               border: Border.all(color: AppColors.line),
             ),
             clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Stack(
               children: [
-                if (_tileError)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    color: const Color(0xFFFFFBEB),
-                    child: const Text(
-                      'Map background tiles could not be loaded cleanly. Verified stop pins and routes remain shown below.',
-                      style: TextStyle(fontSize: 11.5, color: Color(0xFF92400E)),
-                    ),
-                  ),
-                SizedBox(
-                  height: 300,
-                  child: Stack(
-                    children: [
-                      FlutterMap(
-                        key: ValueKey('trip-map-$_filterType-${filtered.length}'),
-                        mapController: _mapController,
-                        options: mapOptions,
-                        children: [
-                          TileLayer(
-                            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: 'com.wanderly.mobile',
-                            errorTileCallback: (_, _, _) {
-                              if (!_tileError && mounted) {
-                                setState(() => _tileError = true);
-                              }
-                            },
-                          ),
-                          if (itineraryPoints.length >= 2)
-                            PolylineLayer(
-                              polylines: [
-                                Polyline(
-                                  points: itineraryPoints,
-                                  color: AppColors.primaryBlue.withValues(alpha: 0.78),
-                                  strokeWidth: 3.2,
-                                  pattern: StrokePattern.dashed(
-                                    segments: const [6, 8],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          MarkerLayer(
-                            markers: [
-                              for (var i = 0; i < filtered.length; i++)
-                                Marker(
-                                  point: LatLng(filtered[i].lat, filtered[i].lng),
-                                  width: 32,
-                                  height: 32,
-                                  child: GestureDetector(
-                                    onTap: () =>
-                                        setState(() => _selectedId = filtered[i].id),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: filtered[i].type == 'itinerary'
-                                            ? AppColors.primaryBlue
-                                            : AppColors.skyBlue,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: AppColors.white,
-                                          width: 2.5,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: AppColors.ink.withValues(alpha: 0.28),
-                                            blurRadius: 10,
-                                            offset: const Offset(0, 3),
-                                          ),
-                                        ],
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        '${i + 1}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: filtered[i].type == 'itinerary'
-                                              ? AppColors.white
-                                              : AppColors.ink,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
+                WanderlyMapView(
+                  height: 310,
+                  centerLat: mapData.centerLat,
+                  centerLng: mapData.centerLng,
+                  zoom: mapData.zoom,
+                  userLocation: _userLocation,
+                  showMyLocationButton: _userLocation != null,
+                  selectedPinId: _selectedId,
+                  showFallbackNotice: true,
+                  polylinePoints: itineraryCoords,
+                  polylineColor: AppColors.primaryBlue,
+                  onPinSelected: (id) => setState(() => _selectedId = id),
+                  pins: [
+                    for (var i = 0; i < filtered.length; i++)
+                      WanderlyMapPin(
+                        id: filtered[i].id,
+                        lat: filtered[i].lat,
+                        lng: filtered[i].lng,
+                        label: '${i + 1}',
+                        title: filtered[i].name,
+                        subtitle: filtered[i].subtitle,
+                        color: filtered[i].type == 'itinerary'
+                            ? AppColors.primaryBlue
+                            : AppColors.skyBlue,
+                        textColor: filtered[i].type == 'itinerary'
+                            ? AppColors.white
+                            : AppColors.ink,
+                        googleHue: filtered[i].type == 'itinerary'
+                            ? BitmapDescriptor.hueAzure
+                            : BitmapDescriptor.hueCyan,
+                      ),
+                  ],
+                ),
+                if (selectedLoc != null)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 12,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.line),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.ink.withValues(alpha: 0.16),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
                           ),
                         ],
                       ),
-                      if (selectedLoc != null)
-                        Positioned(
-                          left: 12,
-                          right: 12,
-                          bottom: 12,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: AppColors.line),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.ink.withValues(alpha: 0.16),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 5),
-                                ),
-                              ],
-                            ),
-                            child: Row(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        selectedLoc.subtitle.toUpperCase(),
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.primaryBlue,
-                                        ),
-                                      ),
-                                      Text(
-                                        selectedLoc.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.ink,
-                                        ),
-                                      ),
-                                      Text(
-                                        'Est. ${AppFormatters.formatCurrency(selectedLoc.cost)} / person',
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                    ],
+                                Text(
+                                  selectedLoc.subtitle.toUpperCase(),
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryBlue,
                                   ),
                                 ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () =>
-                                      setState(() => _selectedId = null),
-                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                Text(
+                                  selectedLoc.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                Text(
+                                  'Est. ${AppFormatters.formatCurrency(selectedLoc.cost)} / person',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.muted,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                    ],
+                          const SizedBox(width: 6),
+                          IconButton.filled(
+                            onPressed: () => _openDirections(selectedLoc!),
+                            tooltip: 'Directions',
+                            style: IconButton.styleFrom(
+                              backgroundColor: AppColors.primaryBlue,
+                              foregroundColor: AppColors.white,
+                              minimumSize: const Size(38, 38),
+                            ),
+                            icon: const Icon(Icons.directions_rounded, size: 18),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => setState(() => _selectedId = null),
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -364,9 +362,9 @@ class _TripMapTabState extends State<TripMapTab> {
 
           // Stop Focus List
           if (filtered.isEmpty)
-            WanderlyCard(
+            const WanderlyCard(
               color: AppColors.surface,
-              child: const Column(
+              child: Column(
                 children: [
                   Icon(Icons.place_outlined, size: 30, color: AppColors.subtle),
                   SizedBox(height: 6),
@@ -451,24 +449,15 @@ class _TripMapTabState extends State<TripMapTab> {
                           ],
                         ),
                       ),
-                      const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.navigation_outlined,
-                            size: 14,
-                            color: AppColors.primaryBlue,
-                          ),
-                          SizedBox(width: 3),
-                          Text(
-                            'Focus',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primaryBlue,
-                            ),
-                          ),
-                        ],
+                      IconButton(
+                        tooltip: 'Open directions',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _openDirections(filtered[i]),
+                        icon: const Icon(
+                          Icons.directions_outlined,
+                          size: 19,
+                          color: AppColors.primaryBlue,
+                        ),
                       ),
                     ],
                   ),
