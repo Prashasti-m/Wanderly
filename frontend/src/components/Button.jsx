@@ -1,28 +1,29 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 
 const VARIANTS = {
-  primary:
-    'bg-[#397FC5] text-white hover:bg-[#123B63] shadow-sm hover:shadow-glow focus-visible:ring-[#397FC5]',
-  secondary:
-    'bg-[#DCEEFF] text-[#123B63] hover:bg-[#78B8ED]/35 border border-[#78B8ED]/40 focus-visible:ring-[#397FC5]',
-  accent:
-    'bg-[#087E8B] text-white hover:bg-[#123B63] shadow-sm focus-visible:ring-[#087E8B]',
-  blue:
-    'bg-[#397FC5] text-white hover:bg-[#123B63] shadow-[0_8px_18px_rgba(57,127,197,0.18)] focus-visible:ring-[#397FC5]',
-  outline:
-    'bg-white text-[#123B63] border border-[#DCE7F2] hover:border-[#397FC5]/50 hover:bg-[#F5F9FE] focus-visible:ring-[#397FC5]',
-  ghost:
-    'bg-transparent text-[#64748B] hover:bg-[#EDF4FB] hover:text-[#123B63] focus-visible:ring-[#78B8ED]',
-  danger:
-    'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-600 hover:text-white focus-visible:ring-rose-500',
+  primary: 'bg-action text-white hover:bg-navy',
+  secondary: 'border border-action bg-white text-action hover:bg-wash hover:text-navy',
+  accent: 'bg-navy text-white hover:bg-ink',
+  blue: 'bg-action text-white hover:bg-navy',
+  outline: 'border border-slate-300 bg-white text-ink hover:border-navy',
+  ghost: 'bg-transparent text-muted hover:bg-wash hover:text-navy',
+  danger: 'border border-rose-300 bg-white text-rose-700 hover:border-rose-600 hover:bg-rose-600 hover:text-white',
+  inverse: 'bg-white text-navy hover:bg-pale',
+  inverseOutline: 'border border-white/50 bg-transparent text-white hover:border-white hover:bg-white hover:text-navy',
 };
 
 const SIZES = {
-  sm: 'px-3.5 py-2 text-xs rounded-xl gap-1.5',
-  md: 'px-4.5 py-2.5 px-5 text-sm rounded-xl gap-2',
-  lg: 'px-6 py-3.5 text-base rounded-2xl gap-2.5',
+  sm: 'min-h-9 [@media(pointer:coarse)]:min-h-11 px-3.5 py-1.5 text-sm gap-1.5',
+  md: 'min-h-11 px-5 py-2.5 text-sm gap-2',
+  lg: 'min-h-[52px] px-6 py-3 text-base gap-2.5',
 };
 
+/**
+ * The one button. Pass `to` when it navigates, so it renders a real link instead of a
+ * button nested inside one.
+ */
 export default function Button({
   children,
   variant = 'primary',
@@ -33,21 +34,33 @@ export default function Button({
   iconLeft,
   iconRight,
   onClick,
+  to,
   ...rest
 }) {
-  return (
-    <button
-      type={type}
-      disabled={disabled}
-      onClick={onClick}
-      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none active:scale-[0.99] ${
-        VARIANTS[variant] || VARIANTS.primary
-      } ${SIZES[size] || SIZES.md} ${className}`}
-      {...rest}
-    >
-      {iconLeft && <span className="shrink-0">{iconLeft}</span>}
+  // A label ending in dots means the work is under way, so it always comes with the spinner.
+  const busy = typeof children === 'string' && /(\.\.\.|…)\s*$/.test(children);
+  const classes = `tap group inline-flex items-center justify-center rounded text-center font-semibold leading-tight disabled:pointer-events-none ${busy ? 'disabled:opacity-80' : 'disabled:opacity-50'} ${
+    VARIANTS[variant] || VARIANTS.primary
+  } ${SIZES[size] || SIZES.md} ${className}`;
+  const content = (
+    <>
+      {busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" /> : iconLeft && <span className="shrink-0">{iconLeft}</span>}
       {children}
-      {iconRight && <span className="shrink-0">{iconRight}</span>}
+      {!busy && iconRight && <span className="arrow-nudge shrink-0">{iconRight}</span>}
+    </>
+  );
+
+  if (to) {
+    return (
+      <Link to={to} onClick={onClick} className={classes} {...rest}>
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <button type={type} disabled={disabled} onClick={onClick} className={classes} {...rest}>
+      {content}
     </button>
   );
 }

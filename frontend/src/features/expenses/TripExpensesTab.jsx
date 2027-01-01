@@ -1,43 +1,52 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Wallet,
-  Receipt,
-  Users,
-  ArrowRight,
-  Plus,
-  Pencil,
-  Trash2,
-  TrendingUp,
-  CheckCircle2,
-  Lock,
-} from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  Cell,
-} from 'recharts';
-import BudgetCard from '../../components/BudgetCard';
+import { Lock, Plus, Receipt } from 'lucide-react';
+import DayPicker from '../../components/DayPicker';
 import Button from '../../components/Button';
-import Modal from '../../components/Modal';
-import MemberAvatar from '../../components/MemberAvatar';
 import EmptyState from '../../components/EmptyState';
+import MemberAvatar from '../../components/MemberAvatar';
+import Modal from '../../components/Modal';
+import OptionTiles from '../../components/OptionTiles';
+import { categoryOf } from '../../components/category';
+import Ledger from './Ledger';
+import SpendByCategory from './SpendByCategory';
+import { BalanceChart, Transfers } from './SettleUp';
+import { useAuth } from '../../context/AuthContext';
 import { EXPENSE_CATEGORIES } from '../../data/mockData';
 import { useTrips } from '../../context/TripContext';
 import { useToast } from '../../context/ToastContext';
 import { calculateExpenseSplits } from '../../utils/splitCalculator';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatCurrency } from '../../utils/formatters';
 import { getGroupPreferences } from '../../utils/preferences';
+import { getMyMoney } from '../../utils/tripInsights';
 
-const CHART_COLORS = ['#397FC5', '#78B8ED', '#78B8ED', '#172B45', '#2A9D8F', '#8E9AAF'];
+
+/** The group as faces to press. */
+function PeoplePick({ label, members, chosen, onPick }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-x-4 gap-y-3">
+      {members.map((member) => {
+        const on = chosen.includes(member.id);
+        return (
+          <button key={member.id} type="button" aria-pressed={on} onClick={() => onPick(member.id)} className="tap flex w-16 flex-col items-center gap-2 text-[15px]">
+            <span
+              style={{ backgroundColor: member.avatarColor || '#3072B5' }}
+              className={`flex h-14 w-14 items-center justify-center rounded-full text-lg font-bold text-white transition-[box-shadow,opacity] duration-200 ${on ? 'shadow-[0_0_0_3px_#fff,0_0_0_6px_#3072B5]' : 'opacity-45'}`}
+            >
+              {member.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
+            </span>
+            <span className={`w-full truncate text-center ${on ? 'font-bold' : 'text-muted'}`}>{member.name.split(' ')[0]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function TripExpensesTab({ trip, readOnly = false }) {
   const { addExpense, updateExpense, deleteExpense } = useTrips();
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const [category, setCategory] = useState('');
   const isReadOnly = readOnly || trip.status === 'Completed';
 
   const makeEmptyForm = () => ({
@@ -89,22 +98,6 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
   const groupPreferences = getGroupPreferences(trip);
   const totalGroupBudget = groupPreferences.totalGroupBudget;
   const remainingBudget = totalGroupBudget - totalSpent;
-
-  const categoryData = useMemo(() => {
-    const map = new Map();
-
-    (trip.expenses || []).forEach((exp) => {
-      map.set(
-        exp.category,
-        (map.get(exp.category) || 0) + (Number(exp.amount) || 0)
-      );
-    });
-
-    return Array.from(map.entries()).map(([name, total]) => ({
-      name,
-      total,
-    }));
-  }, [trip.expenses]);
 
   const toggleSplitMember = (memberId) => {
     setForm((prev) => {
@@ -189,408 +182,94 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
     }
   };
 
-  const memberLookup = useMemo(() => {
-    const map = {};
-
-    trip.members.forEach((m) => {
-      map[m.id] = m;
-    });
-
-    return map;
-  }, [trip.members]);
+  const expenses = trip.expenses || [];
+  const entries = expenses.map((expense) => ({ ...expense, trip }));
+  const money = getMyMoney(trip, user);
+  const used = totalGroupBudget > 0 ? Math.round((totalSpent / totalGroupBudget) * 100) : 0;
+  const heading = 'text-[1.375rem] sm:text-[1.75rem] font-bold leading-tight tracking-[-0.03em]';
+  const facts = [
+    ['For each person', formatCurrency(totalSpent / memberCount)],
+    [remainingBudget < 0 ? 'Over budget by' : 'Left to spend', totalGroupBudget ? formatCurrency(Math.abs(remainingBudget)) : 'No budget yet'],
+    ['You have paid', formatCurrency(money.paid)],
+    ['Your share', formatCurrency(money.share)],
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* Top Action Bar */}
-      <div className="flex flex-col gap-4 rounded-3xl border border-slate-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between shadow-soft">
-        <div>
-          <h3 className="font-display text-lg font-bold text-[#172B45]">
-            Group Budget &amp; Smart Cost Split
-          </h3>
-          <p className="text-xs text-slate-500">
-            Track shared costs and calculate minimal settlements automatically.
-          </p>
-        </div>
-
-        {isReadOnly ? (
-          <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">
-            <Lock className="h-3.5 w-3.5" />
-            Read-only archive
-          </span>
-        ) : (
-          <Button
-            size="sm"
-            iconLeft={<Plus className="h-4 w-4" />}
-            onClick={openAddModal}
-          >
-            Add Expense
-          </Button>
-        )}
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <BudgetCard
-          label="Total Group Budget"
-          value={formatCurrency(totalGroupBudget)}
-          subtext={`${groupPreferences.submittedCount}/${memberCount} individual budgets submitted`}
-          icon={Wallet}
-          tone="teal"
-        />
-
-        <BudgetCard
-          label="Total Expenses Logged"
-          value={formatCurrency(totalSpent)}
-          subtext={`${trip.expenses?.length || 0} recorded items`}
-          icon={Receipt}
-          tone="amber"
-          progress={
-            totalGroupBudget > 0
-              ? (totalSpent / totalGroupBudget) * 100
-              : 0
-          }
-        />
-
-        <BudgetCard
-          label="Remaining Budget"
-          value={formatCurrency(remainingBudget)}
-          subtext={
-            remainingBudget >= 0
-              ? 'Within group target'
-              : 'Over group budget'
-          }
-          icon={TrendingUp}
-          tone="sky"
-        />
-
-        <BudgetCard
-          label="Avg. Spend / Person"
-          value={formatCurrency(totalSpent / memberCount)}
-          subtext={`Across ${memberCount} trip members`}
-          icon={Users}
-          tone="navy"
-        />
-      </div>
-
-      {/* Who Owes Whom + Category Breakdown */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Who Owes Whom & Individual Contributions */}
-        <div className="lg:col-span-6 space-y-5">
-          <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-            <h4 className="font-display text-base font-bold text-[#172B45]">
-              Who Owes Whom (Auto-Split)
-            </h4>
-
-            <p className="mt-0.5 text-xs text-slate-500">
-              Minimal transfers to settle all group expenses evenly.
-            </p>
-
-            {settlements.length === 0 ? (
-              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#EDF4FB] p-4 text-sm font-medium text-[#397FC5]">
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
-                <span>
-                  Everyone is settled up! No pending transfers.
-                </span>
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {settlements.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F5F9FE] p-3.5"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <MemberAvatar
-                        name={s.from.name}
-                        color={s.from.avatarColor}
-                        size="sm"
-                      />
-
-                      <span className="truncate text-sm font-semibold text-[#172B45]">
-                        {s.from.name.split(' ')[0]}
-                      </span>
-
-                      <ArrowRight className="h-4 w-4 text-slate-400 shrink-0" />
-
-                      <MemberAvatar
-                        name={s.to.name}
-                        color={s.to.avatarColor}
-                        size="sm"
-                      />
-
-                      <span className="truncate text-sm font-semibold text-[#172B45]">
-                        {s.to.name.split(' ')[0]}
-                      </span>
-                    </div>
-
-                    <span className="rounded-xl bg-[#397FC5]/10 px-3 py-1 font-display text-sm font-bold text-[#397FC5] shrink-0">
-                      {formatCurrency(s.amount)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+    <div className="space-y-9 sm:space-y-12">
+      <section className="rounded-3xl bg-navy p-5 text-white shadow-card sm:p-9">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-4 max-sm:items-end sm:gap-x-10 sm:gap-y-6">
+          <div>
+            <h2 className="text-base font-medium text-pale sm:text-lg">Spent so far</h2>
+            <p className="tnum mt-1 text-[2.5rem] sm:text-[clamp(3.25rem,9vw,7rem)] font-bold leading-[0.88] tracking-[-0.055em]">{formatCurrency(totalSpent)}</p>
           </div>
-
-          {/* Individual Contributions */}
-          <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-            <h4 className="font-display text-base font-bold text-[#172B45]">
-              Individual Contributions
-            </h4>
-
-            <div className="mt-4 space-y-3">
-              {memberBalances.map((m) => (
-                <div
-                  key={m.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 px-4 py-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <MemberAvatar
-                      name={m.name}
-                      color={m.avatarColor}
-                      size="sm"
-                    />
-
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#172B45]">
-                        {m.name}
-                      </p>
-
-                      <p className="text-xs text-slate-500">
-                        Paid {formatCurrency(m.paid)} · Share{' '}
-                        {formatCurrency(m.fairShare)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-bold shrink-0 ${
-                      m.netBalance > 0.01
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : m.netBalance < -0.01
-                          ? 'bg-amber-50 text-amber-700'
-                          : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {m.netBalance > 0.01
-                      ? `+${formatCurrency(m.netBalance)}`
-                      : m.netBalance < -0.01
-                        ? `-${formatCurrency(Math.abs(m.netBalance))}`
-                        : 'Settled'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Spending Chart */}
-        <div className="lg:col-span-6 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft flex flex-col">
-          <h4 className="font-display text-base font-bold text-[#172B45]">
-            Spending by Category
-          </h4>
-
-          <p className="mt-0.5 text-xs text-slate-500">
-            Visual breakdown of your group’s shared expenses.
-          </p>
-
-          {categoryData.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center py-12 text-xs text-slate-400">
-              Add an expense to see category analytics.
-            </div>
+          {isReadOnly ? (
+            <p className="flex items-center gap-2 text-base text-pale"><Lock className="h-4 w-4" /> Closed with the trip</p>
           ) : (
-            <div className="mt-6 h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={categoryData}
-                  margin={{
-                    top: 10,
-                    right: 10,
-                    left: -10,
-                    bottom: 10,
-                  }}
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke="#E2E8F0"
-                    vertical={false}
-                  />
-
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-
-                  <YAxis
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={(value) => formatCurrency(value)}
-                  />
-
-                  <Tooltip
-                    formatter={(val) => [
-                      formatCurrency(val),
-                      'Spent',
-                    ]}
-                    contentStyle={{
-                      borderRadius: '14px',
-                      border: '1px solid #E2E8F0',
-                      boxShadow: '0 8px 24px rgba(23,43,77,0.08)',
-                    }}
-                  />
-
-                  <Bar
-                    dataKey="total"
-                    radius={[10, 10, 0, 0]}
-                    maxBarSize={52}
-                  >
-                    {categoryData.map((entry, idx) => (
-                      <Cell
-                        key={entry.name}
-                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <Button variant="inverse" size="lg" className="max-sm:!h-11 max-sm:!min-h-11 max-sm:!px-4 max-sm:!text-[15px]" iconLeft={<Plus className="h-5 w-5" />} onClick={openAddModal}>Add expense</Button>
           )}
         </div>
-      </div>
-
-      {/* Expense History */}
-      <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-        <h4 className="font-display text-base font-bold text-[#172B45]">
-          Expense History
-        </h4>
-
-        {!trip.expenses || trip.expenses.length === 0 ? (
-          <EmptyState
-            className="mt-4 border-0 bg-[#F5F9FE]"
-            icon={Receipt}
-            title="No expenses logged yet"
-            description={
-              isReadOnly
-                ? 'No shared expenses were recorded for this completed trip.'
-                : 'Record shared hotels, meals, or transport to automatically split costs.'
-            }
-            actionLabel={isReadOnly ? undefined : 'Add First Expense'}
-            onAction={isReadOnly ? undefined : openAddModal}
-          />
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="pb-3 pr-4">Expense</th>
-                  <th className="pb-3 pr-4">Category</th>
-                  <th className="pb-3 pr-4">Paid By</th>
-                  <th className="pb-3 pr-4">Date</th>
-                  <th
-                    className={`pb-3 text-right ${
-                      isReadOnly ? '' : 'pr-4'
-                    }`}
-                  >
-                    Amount
-                  </th>
-                  {!isReadOnly && (
-                    <th className="pb-3 text-right">Action</th>
-                  )}
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-100">
-                {trip.expenses.map((exp) => {
-                  const payer = memberLookup[exp.paidById];
-                  const splitCount =
-                    exp.splitAmongIds?.length || memberCount;
-
-                  return (
-                    <tr
-                      key={exp.id}
-                      className="hover:bg-[#F8FAFC]/80"
-                    >
-                      <td className="py-3.5 pr-4">
-                        <p className="font-semibold text-[#172B4D]">
-                          {exp.title}
-                        </p>
-
-                        <p className="text-[11px] text-slate-400">
-                          Split among {splitCount}{' '}
-                          {splitCount === 1 ? 'member' : 'members'}
-                        </p>
-                      </td>
-
-                      <td className="py-3.5 pr-4">
-                        <span className="rounded-full bg-[#F5F9FE] border border-slate-200 px-2.5 py-1 text-xs font-medium text-[#64748B]">
-                          {exp.category}
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 pr-4">
-                        <div className="flex items-center gap-2">
-                          <MemberAvatar
-                            name={payer?.name || 'Member'}
-                            color={payer?.avatarColor}
-                            size="xs"
-                          />
-
-                          <span className="text-xs font-medium text-slate-600">
-                            {payer?.name || 'Member'}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 pr-4 text-xs text-slate-500">
-                        {formatDate(exp.date)}
-                      </td>
-
-                      <td
-                        className={`py-3.5 text-right font-display font-bold text-[#172B4D] ${
-                          isReadOnly ? '' : 'pr-4'
-                        }`}
-                      >
-                        {formatCurrency(exp.amount)}
-                      </td>
-
-                      {!isReadOnly && (
-                        <td className="py-3.5 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={deletingId === exp.id}
-                              onClick={() => openEditModal(exp)}
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#087E83]/10 hover:text-[#087E83] transition-colors disabled:opacity-40"
-                              aria-label="Edit expense"
-                              title="Edit expense"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={deletingId === exp.id}
-                              onClick={() => handleDeleteExpense(exp.id)}
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-40"
-                              aria-label="Delete expense"
-                              title="Delete expense"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {totalGroupBudget > 0 && (
+          <div className="mt-5 sm:mt-9">
+            <div role="progressbar" aria-label="Budget used" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} className="h-3 overflow-hidden sm:h-5 rounded-lg bg-white/15">
+              <span className={`bar-grow block h-full rounded-lg ${used > 100 ? 'bg-warning' : 'bg-sky'}`} style={{ width: `${Math.min(100, used)}%` }} />
+            </div>
+            <p className="tnum mt-2 flex justify-between text-[15px] text-pale sm:mt-2.5 sm:text-base"><span>{used}% used</span><span>{formatCurrency(totalGroupBudget)} together</span></p>
           </div>
         )}
-      </div>
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-white/20 pt-4 sm:mt-7 sm:gap-y-5 sm:pt-6 lg:grid-cols-4">
+          {facts.map(([term, detail]) => (
+            <div key={term}>
+              <dt className="text-[15px] text-pale">{term}</dt>
+              <dd className="tnum mt-0.5 text-xl font-bold sm:text-2xl tracking-[-0.03em]">{detail}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {expenses.length === 0 ? (
+        <EmptyState
+          icon={Receipt}
+          title="No expenses logged yet"
+          description={isReadOnly ? 'No shared expenses were recorded for this completed trip.' : 'Add a hotel, a meal or a taxi and the split is worked out for you.'}
+          actionLabel={isReadOnly ? undefined : 'Add first expense'}
+          onAction={isReadOnly ? undefined : openAddModal}
+        />
+      ) : (
+        <>
+          <div className="grid gap-x-8 gap-y-8 sm:gap-y-10 lg:grid-cols-2">
+            <section>
+              <h3 className={heading}>{settlements.length ? `${settlements.length} ${settlements.length === 1 ? 'payment settles' : 'payments settle'} everything` : 'All square'}</h3>
+              <div className="mt-3 sm:mt-5"><Transfers settlements={settlements} user={user} /></div>
+            </section>
+            <section>
+              <h3 className={heading}>Who is ahead</h3>
+              <div className="mt-3 sm:mt-5"><BalanceChart balances={memberBalances} user={user} /></div>
+            </section>
+          </div>
+
+          <div className="grid gap-x-10 gap-y-8 sm:gap-y-10 lg:grid-cols-[5fr_7fr]">
+            <section className="self-start lg:sticky lg:top-36">
+              <h3 className={heading}>Where it went</h3>
+              <div className="mt-2 sm:mt-4"><SpendByCategory expenses={expenses} value={category} onChange={setCategory} /></div>
+            </section>
+            <section>
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className={heading}>{category ? categoryOf(category).short : 'Every payment'}</h3>
+                {category && <button type="button" onClick={() => setCategory('')} className="min-h-11 text-[15px] font-semibold text-action hover:underline">Show all</button>}
+              </div>
+              <div className="mt-3 sm:mt-5">
+                <Ledger
+                  entries={entries.filter((entry) => !category || (entry.category || 'Other') === category)}
+                  user={user}
+                  busyId={deletingId}
+                  onEdit={isReadOnly ? undefined : openEditModal}
+                  onDelete={(item) => handleDeleteExpense(item.id)}
+                />
+              </div>
+            </section>
+          </div>
+        </>
+      )}
 
       {/* Add / Edit Expense Modal */}
       {!isReadOnly && (
@@ -599,145 +278,90 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
           onClose={() => !saving && setModalOpen(false)}
           title={
             editingExpenseId
-              ? 'Edit Group Expense'
-              : 'Add Group Expense'
+              ? 'Edit expense'
+              : 'New expense'
           }
-          subtitle="Automatically split across selected travelers and saved permanently"
-        >
-          <form onSubmit={handleSaveExpense} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#172B45] mb-1">
-                Expense Title
-              </label>
-
+                  >
+          <form onSubmit={handleSaveExpense} className="space-y-6">
+            <label className="flex items-baseline gap-1 border-b-2 border-line pb-2 text-[clamp(3rem,12vw,4.25rem)] font-bold leading-none tracking-[-0.05em] text-navy focus-within:border-action">
+              <span className="sr-only">Amount in rupees</span>
+              <span aria-hidden="true">₹</span>
               <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
+                value={form.amount}
+                onChange={(e) => {
+                  setForm({ ...form, amount: e.target.value });
+                  setError('');
+                }}
+                placeholder="0"
+                className="number-plain min-w-0 flex-1 border-0 !bg-transparent p-0 !shadow-none [font:inherit] [letter-spacing:inherit]"
+              />
+            </label>
+
+            <div>
+              <label htmlFor="expense-title" className="field-label">What was it for?</label>
+              <input
+                id="expense-title"
                 type="text"
                 value={form.title}
                 onChange={(e) => {
                   setForm({ ...form, title: e.target.value });
                   setError('');
                 }}
-                placeholder="e.g., Shinkansen Bullet Train Tickets"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+                placeholder="Dinner by the lake"
+                className="field"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
-                  Amount (₹)
-                </label>
+            <OptionTiles
+              label="Category"
+              columns="grid-cols-2 sm:grid-cols-3"
+              options={EXPENSE_CATEGORIES.map((name) => ({ value: name, label: categoryOf(name).short, icon: categoryOf(name).icon }))}
+              value={form.category}
+              onChange={(category) => setForm({ ...form, category })}
+            />
 
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={form.amount}
-                  onChange={(e) => {
-                    setForm({ ...form, amount: e.target.value });
-                    setError('');
-                  }}
-                  placeholder="1200"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
-                  Category
-                </label>
-
-                <select
-                  value={form.category}
-                  onChange={(e) =>
-                    setForm({ ...form, category: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-                >
-                  {EXPENSE_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
-                  Paid By
-                </label>
-
-                <select
-                  value={form.paidById}
-                  onChange={(e) =>
-                    setForm({ ...form, paidById: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-                >
-                  {trip.members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1">
-                  Date
-                </label>
-
-                <input
-                  type="date"
-                  value={form.date}
-                  onChange={(e) =>
-                    setForm({ ...form, date: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-                />
-              </div>
+            <div>
+              <p className="field-label">Who paid?</p>
+              <PeoplePick label="Paid by" members={trip.members} chosen={[form.paidById]} onPick={(id) => setForm({ ...form, paidById: id })} />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#172B45] mb-2">
-                Split Equally Among
-              </label>
+              <p className="field-label flex justify-between gap-3">
+                Split between
+                {Number(form.amount) > 0 && form.splitAmongIds.length > 0 && (
+                  <span className="tnum font-medium text-muted">{formatCurrency(Number(form.amount) / form.splitAmongIds.length)} each</span>
+                )}
+              </p>
+              <PeoplePick label="Split between" members={trip.members} chosen={form.splitAmongIds} onPick={toggleSplitMember} />
+            </div>
 
-              <div className="flex flex-wrap gap-2">
-                {trip.members.map((m) => {
-                  const checked = form.splitAmongIds.includes(m.id);
-
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => toggleSplitMember(m.id)}
-                      className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
-                        checked
-                          ? 'border-[#397FC5] bg-[#397FC5]/10 text-[#397FC5]'
-                          : 'border-slate-200 bg-white text-slate-500'
-                      }`}
-                    >
-                      <MemberAvatar
-                        name={m.name}
-                        color={m.avatarColor}
-                        size="xs"
-                      />
-
-                      {m.name.split(' ')[0]}
-                    </button>
-                  );
-                })}
-              </div>
+            <div>
+              <label htmlFor="expense-date" className="field-label">When</label>
+              <DayPicker id="expense-date" label="When" value={form.date} onChange={(date) => setForm({ ...form, date })} />
             </div>
 
             {error && (
-              <p className="text-xs text-rose-600">{error}</p>
+              <p role="alert" className="text-sm text-rose-700">{error}</p>
             )}
 
             <div className="flex justify-end gap-2 pt-2">
+              {editingExpenseId && (
+                <Button
+                  variant="ghost"
+                  className="mr-auto !text-rose-700 sm:hidden"
+                  disabled={saving}
+                  onClick={() => {
+                    setModalOpen(false);
+                    handleDeleteExpense(editingExpenseId);
+                  }}
+                >
+                  Delete
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 disabled={saving}
@@ -750,8 +374,8 @@ export default function TripExpensesTab({ trip, readOnly = false }) {
                 {saving
                   ? 'Saving...'
                   : editingExpenseId
-                    ? 'Update Expense'
-                    : 'Save Expense'}
+                    ? 'Update expense'
+                    : 'Save expense'}
               </Button>
             </div>
           </form>

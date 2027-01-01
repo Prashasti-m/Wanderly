@@ -1,36 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  MapPin,
-  Calendar,
-  Users,
-  Mail,
-  Plus,
-  X,
-  Wallet,
-  Sparkles,
-  Check,
-  ArrowLeft,
-  ArrowRight,
-  RotateCw,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, RotateCw, X } from 'lucide-react';
+import DateField from '../components/DateField';
+import Loader from '../components/Loader';
+import PhotoChoice from '../components/PhotoChoice';
+import SmartImage from '../components/SmartImage';
+import Stepper from '../components/Stepper';
+import TagPicker from '../components/TagPicker';
+import TripTicket from '../features/trips/TripTicket';
 import AppLayout from '../layouts/AppLayout';
 import Button from '../components/Button';
+import TripPreviewCard from '../features/trips/TripPreviewCard';
 import BudgetSelector, { MAX_BUDGET } from '../components/BudgetSelector';
 import { POPULAR_DESTINATIONS, TRAVEL_INTERESTS, TRAVEL_VIBES } from '../data/mockData';
 import { useTrips } from '../context/TripContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, formatDateRange, getUtcTodayIsoDate } from '../utils/formatters';
+import { formatCurrency, getUtcTodayIsoDate } from '../utils/formatters';
 import { isValidGmailAddress, normalizeEmail } from '../utils/validators';
 import { useAuth } from '../context/AuthContext';
 import { tripService } from '../services/tripService';
 
 const STEPS = [
-  { id: 1, title: 'Basic Details', desc: 'Trip info & dates' },
-  { id: 2, title: 'Invite Friends', desc: 'Build your crew' },
-  { id: 3, title: 'Your Preferences', desc: 'Your budget & travel vibe' },
-  { id: 4, title: 'Review & Create', desc: 'Confirm workspace' },
+  { id: 1, title: 'Where' },
+  { id: 2, title: 'Who' },
+  { id: 3, title: 'How' },
+  { id: 4, title: 'Go' },
 ];
+
+const QUESTION = 'text-[1.75rem] sm:text-[clamp(2.25rem,5vw,4rem)] font-bold leading-[0.98] tracking-[-0.045em]';
 
 function addDaysToIsoDate(date, days) {
   const [year, month, day] = date.split('-').map(Number);
@@ -73,13 +70,22 @@ export default function CreateTripPage() {
   const generationControllerRef = useRef(null);
   const todayIso = getUtcTodayIsoDate();
 
+  // The landing page's planning bar hands over dates and group size in the URL.
+  const isoParam = (key) => (/^\d{4}-\d{2}-\d{2}$/.test(searchParams.get(key) || '') ? searchParams.get(key) : '');
+  const initialStart = isoParam('start') >= todayIso ? isoParam('start') : todayIso;
+  const initialEnd = isoParam('end') >= initialStart ? isoParam('end') : addDaysToIsoDate(initialStart, 5);
+  const travellersParam = Number(searchParams.get('travellers'));
+  const initialTravellers = Number.isInteger(travellersParam) && travellersParam >= 1 && travellersParam <= 30
+    ? travellersParam
+    : 4;
+
   const defaultFormData = {
     name: initialDest ? `${initialDest.split(',')[0]} Group Escape` : '',
     destination: initialDest,
     startingLocation: '',
-    startDate: todayIso,
-    endDate: addDaysToIsoDate(todayIso, 5),
-    memberCount: 4,
+    startDate: initialStart,
+    endDate: initialEnd,
+    memberCount: initialTravellers,
     invitedEmails: [],
     budgetPerPerson: 8000,
     vibe: 'Food and Culture',
@@ -345,18 +351,6 @@ export default function CreateTripPage() {
     }
   };
 
-  const toggleInterest = (interest) => {
-    setFormData((prev) => {
-      const exists = prev.interests.includes(interest);
-      return {
-        ...prev,
-        interests: exists
-          ? prev.interests.filter((i) => i !== interest)
-          : [...prev.interests, interest],
-      };
-    });
-  };
-
   const handleCreateTrip = async (tripFormData = formData) => {
     if (submissionLockRef.current) return;
     submissionLockRef.current = true;
@@ -418,512 +412,222 @@ export default function CreateTripPage() {
     navigate('/dashboard');
   };
 
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [step]);
+
+  const seats = Math.max(Number(formData.memberCount) || 1, formData.invitedEmails.length + 1);
+  const wanted = formData.destination.trim().toLowerCase();
+  const matches = POPULAR_DESTINATIONS.filter((place) => `${place.name}, ${place.country} ${place.vibe}`.toLowerCase().includes(wanted));
+  const places = matches.length && !POPULAR_DESTINATIONS.some((place) => `${place.name}, ${place.country}`.toLowerCase() === wanted) ? matches : POPULAR_DESTINATIONS;
+  const set = (values) => {
+    setFormData((previous) => ({ ...previous, ...values }));
+    setStepError('');
+  };
+
   return (
-    <AppLayout
-      title="Create a Group Trip"
-      subtitle="Set up your collaborative workspace in 4 easy steps."
-    >
-      <div className="mx-auto max-w-3xl space-y-6">
-        {/* Progress Stepper */}
-        <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-soft">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {STEPS.map((s) => {
-              const isCompleted = step > s.id;
-              const isCurrent = step === s.id;
-              return (
-                <div
-                  key={s.id}
-                  className={`flex items-center gap-3 rounded-2xl p-2.5 transition-colors ${
-                    isCurrent ? 'bg-[#397FC5]/10' : ''
-                  }`}
-                >
-                  <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                      isCompleted
-                        ? 'bg-[#397FC5] text-white'
-                        : isCurrent
-                        ? 'bg-[#397FC5] text-white ring-4 ring-[#397FC5]/15'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {isCompleted ? <Check className="h-4 w-4" /> : s.id}
-                  </div>
-                  <div className="min-w-0">
-                    <p
-                      className={`truncate text-xs font-bold ${
-                        isCurrent || isCompleted ? 'text-[#172B45]' : 'text-slate-400'
-                      }`}
-                    >
-                      {s.title}
-                    </p>
-                    <p className="truncate text-[11px] text-slate-400">{s.desc}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+    <AppLayout>
+      <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
+        <aside className="order-last hidden lg:sticky lg:top-28 lg:col-span-4 lg:block">
+          <TripPreviewCard form={formData} />
+        </aside>
+        <div className="min-w-0 lg:col-span-8">
+          <h1 className="sr-only">Create a trip</h1>
+          <ol aria-label="Steps" className="flex gap-2 sm:gap-4">
+            {STEPS.map(({ id, title }) => (
+              <li key={id} aria-current={step === id ? 'step' : undefined} className={`min-w-0 flex-1 text-[15px] font-semibold sm:text-base ${step === id ? 'text-ink' : 'text-muted'}`}>
+                <span className="block h-1.5 overflow-hidden rounded-full bg-line">
+                  <span className={`block h-full origin-left rounded-full bg-action transition-transform duration-500 ease-in-out ${step >= id ? '' : 'scale-x-0'}`} />
+                </span>
+                <span className="mt-2.5 block truncate">{title}</span>
+              </li>
+            ))}
+          </ol>
 
-        {/* Wizard Card */}
-        <div className="rounded-3xl border border-slate-100 bg-white p-6 sm:p-8 shadow-card">
-          {/* Step 1: Basic Details */}
-          {step === 1 && (
-            <div className="space-y-5">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#172B45]">
-                  Step 1: Basic Trip Details
-                </h2>
-                <p className="text-sm text-slate-500">
-                  Name your adventure, pick your destination, and lock in rough dates.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
-                  Trip Name
-                </label>
+          <div key={step} className="rise-in mt-9 sm:mt-12">
+            {step === 1 && (
+              <>
+                <h2 className={QUESTION}>Where are you going?</h2>
                 <input
                   type="text"
-                  value={formData.name}
-                  onChange={(e) => {
-                    setFormData({ ...formData, name: e.target.value });
-                    setStepError('');
-                  }}
-                  placeholder="e.g., Reunion Summer Trip "
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
+                  aria-label="Destination"
+                  value={formData.destination}
+                  onChange={(event) => set({ destination: event.target.value })}
+                  placeholder="Goa, or anywhere else"
+                  className="line-field mt-6"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
-                  Destination
-                </label>
-                <div className="relative">
-                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#397FC5]" />
-                  <input
-                    type="text"
-                    value={formData.destination}
-                    onChange={(e) => {
-                      setFormData({ ...formData, destination: e.target.value });
-                      setStepError('');
-                    }}
-                    placeholder="City or Country (e.g., Goa or Mumbai, India)"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
-                  />
-                </div>
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  <span className="text-[11px] font-medium text-slate-400 self-center mr-1">
-                    Popular:
-                  </span>
-                  {POPULAR_DESTINATIONS.slice(0, 4).map((d) => {
-                    const label = `${d.name}, ${d.country}`;
+                <div role="group" aria-label="Places to start with" className="no-scrollbar -mx-4 mt-5 flex snap-x gap-3 max-sm:scroll-px-4 overflow-x-auto px-4 py-1.5 sm:-mx-1.5 sm:px-1.5">
+                  {places.map((place) => {
+                    const name = `${place.name}, ${place.country}`;
+                    const on = formData.destination === name;
                     return (
                       <button
-                        key={d.id}
+                        key={place.id}
                         type="button"
-                        onClick={() =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            destination: label,
-                            name: prev.name || `${d.name} Crew Trip`,
-                          }))
-                        }
-                        className="rounded-lg bg-[#F5F9FE] border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-[#64748B] hover:border-[#397FC5]/40 hover:text-[#397FC5]"
+                        aria-pressed={on}
+                        onClick={() => set({ destination: name, name: formData.name || `${place.name} crew trip` })}
+                        className={`tap group relative h-44 w-36 shrink-0 snap-start overflow-hidden rounded-2xl bg-navy text-left text-white sm:h-52 sm:w-40 ${on ? 'shadow-[0_0_0_3px_#F5F9FE,0_0_0_6px_#3072B5]' : ''}`}
                       >
-                        {d.name}
+                        <SmartImage src={place.image.replace(/w=\d+/, 'w=480')} alt="" className="photo-zoom absolute inset-0 h-full w-full object-cover" />
+                        <span className="absolute inset-x-0 bottom-0 bg-[linear-gradient(180deg,transparent,rgba(15,33,56,0.88))] px-3.5 pb-3.5 pt-14 text-base font-bold leading-tight tracking-[-0.015em]">{place.name}</span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
-                  Starting Location
-                </label>
-                <div className="relative">
-                  <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#397FC5]" />
-                  <input
-                    type="text"
-                    value={formData.startingLocation || ''}
-                    onChange={(e) => {
-                      setFormData({ ...formData, startingLocation: e.target.value });
-                      setStepError('');
-                    }}
-                    placeholder="City or address you will travel from"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#397FC5] focus:outline-none focus:ring-2 focus:ring-[#397FC5]/15"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
-                    Starting Date
-                  </label>
-                  <input
-                    type="date"
-                    min={todayIso}
-                    value={formData.startDate}
-                    onChange={(e) => {
-                      const startDate = e.target.value;
-                      setFormData((previous) => ({
-                        ...previous,
-                        startDate,
-                        endDate: previous.endDate < startDate ? startDate : previous.endDate,
-                      }));
-                      setStepError('');
-                    }}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
-                    Ending Date
-                  </label>
-                  <input
-                    type="date"
-                    min={formData.startDate || todayIso}
-                    value={formData.endDate}
-                    onChange={(e) => {
-                      setFormData({ ...formData, endDate: e.target.value });
-                      setStepError('');
-                    }}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#172B45] mb-1.5">
-                    Number of Members
-                  </label>
-                  <div className="relative">
-                    <Users className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="number"
-                      min="1"
-                      max="30"
-                      value={formData.memberCount}
-                      onChange={(e) =>
-                        setFormData({ ...formData, memberCount: Number(e.target.value) })
-                      }
-                      className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm focus:border-[#397FC5] focus:outline-none"
-                    />
+                <div className="mt-9 grid gap-x-6 gap-y-6 sm:grid-cols-2">
+                  <div>
+                    <p className="field-label">When</p>
+                    <DateField start={formData.startDate} end={formData.endDate} min={todayIso} onChange={(startDate, endDate) => set({ startDate, endDate })} />
+                  </div>
+                  <div>
+                    <label htmlFor="trip-from" className="field-label">Leaving from</label>
+                    <input id="trip-from" type="text" value={formData.startingLocation || ''} onChange={(event) => set({ startingLocation: event.target.value })} placeholder="City or address you will travel from" className="field" />
+                  </div>
+                  <div>
+                    <label htmlFor="trip-name" className="field-label">Give it a name</label>
+                    <input id="trip-name" type="text" value={formData.name} onChange={(event) => set({ name: event.target.value })} placeholder="e.g., Reunion Summer Trip" className="field" />
+                  </div>
+                  <div>
+                    <label htmlFor="trip-people" className="field-label">How many of you</label>
+                    <Stepper id="trip-people" label="travellers" large value={formData.memberCount} onChange={(memberCount) => set({ memberCount: Number(memberCount) || '' })} />
                   </div>
                 </div>
-              </div>
-            </div>
-          )}
+              </>
+            )}
 
-          {/* Step 2: Invite Friends */}
-          {step === 2 && (
-            <div className="space-y-5">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#172B45]">
-                  Step 2: Invite Your Travel Crew
-                </h2>
-                <p className="text-sm text-slate-500">
-                  Add friends with Gmail addresses and send invitations now. The trip workspace is
-                  finalized when you complete the four steps.
-                </p>
+            {step === 2 && (
+              <>
+                <h2 className={QUESTION}>Who is coming?</h2>
+                <p className="mt-3 max-w-[52ch] text-lg leading-relaxed text-muted">Invite friends by their Gmail address. You can also skip this and do it later.</p>
                 {user?.isEmailVerified === false && (
-                  <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
-                    Please verify your email in{' '}
-                    <Link to="/settings" className="font-bold underline underline-offset-2">
-                      Account Settings
-                    </Link>{' '}
-                    before sending invitations, or click Next to continue as a solo organizer.
+                  <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-base text-amber-950">
+                    Verify your email in <Link to="/settings" className="font-bold underline underline-offset-2">Account settings</Link> before sending invitations, or continue on your own for now.
                   </p>
                 )}
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <div className="relative flex-1">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <ul aria-label={`${formData.invitedEmails.length + 1} of ${seats} seats taken`} className="mt-8 flex flex-wrap gap-3">
+                  {Array.from({ length: seats }, (_, index) => {
+                    const email = formData.invitedEmails[index - 1];
+                    const taken = index === 0 || email;
+                    return (
+                      <li
+                        key={index === 0 ? 'you' : email || `free-${index}`}
+                        aria-hidden={!taken || undefined}
+                        title={email}
+                        className={`flex h-16 w-16 items-center justify-center rounded-full text-xl font-bold sm:h-20 sm:w-20 sm:text-2xl ${index === 0 ? 'bg-navy text-white' : email ? 'rise-in bg-action text-white' : 'border-2 border-dashed border-slate-300'}`}
+                      >
+                        {index === 0 ? 'You' : email ? email.slice(0, 2).toUpperCase() : ''}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                   <input
                     type="email"
+                    aria-label="Friend's Gmail address"
                     value={emailInput}
-                    onChange={(e) => {
-                      setEmailInput(e.target.value);
+                    onChange={(event) => {
+                      setEmailInput(event.target.value);
                       setStepError('');
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddEmail();
-                      }
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      handleAddEmail();
                     }}
                     placeholder="friend@gmail.com"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-sm focus:border-[#397FC5] focus:outline-none"
+                    className="field flex-1"
                   />
+                  <Button type="button" size="lg" onClick={handleAddEmail} disabled={isInviting} iconLeft={<Plus className="h-5 w-5" />}>
+                    {isInviting ? 'Sending...' : 'Add friend'}
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  onClick={handleAddEmail}
-                  disabled={isInviting}
-                  iconLeft={<Plus className="h-4 w-4" />}
-                >
-                  {isInviting ? 'Sending...' : 'Add Friend'}
-                </Button>
-              </div>
-
-              <div className="rounded-2xl border border-slate-100 bg-[#F5F9FE] p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Invited Members ({formData.invitedEmails.length})
-                </p>
-                {formData.invitedEmails.length === 0 ? (
-                  <p className="mt-3 text-xs text-slate-500">
-                    No friends added yet. Enter a Gmail address above or skip to continue as solo organizer.
-                  </p>
-                ) : (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                {formData.invitedEmails.length > 0 && (
+                  <ul className="mt-6 border-t border-line">
                     {formData.invitedEmails.map((email) => {
                       const invitation = invitationStatuses.find((item) => item.email === email);
                       const accepted = invitation?.status === 'Accepted';
-                      const needsResend = invitation?.status === 'Pending' &&
-                        (invitation.deliveryStatus === 'failed' || new Date(invitation.expiresAt) <= new Date());
+                      const failed = invitation?.deliveryStatus === 'failed';
+                      const needsResend = invitation?.status === 'Pending' && (failed || new Date(invitation.expiresAt) <= new Date());
                       return (
-                        <span
-                          key={email}
-                          className="inline-flex items-center gap-2 rounded-full border border-[#397FC5]/25 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#172B45]"
-                        >
-                          <span>{email}</span>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${accepted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                            {invitation?.status || 'Pending'}
-                          </span>
-                          {invitation?.deliveryStatus === 'failed' && (
-                            <span className="text-[10px] font-medium text-rose-600">Email failed</span>
-                          )}
+                        <li key={email} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-2 text-base">
+                          <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{email}</span>
+                          <span className={failed ? 'text-rose-700' : accepted ? 'text-teal' : 'text-muted'}>{failed ? 'Email did not arrive' : accepted ? 'Coming' : 'Invited'}</span>
                           {needsResend && (
-                            <button
-                              type="button"
-                              disabled={isInviting}
-                              onClick={() => handleResendInvitation(invitation)}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#397FC5]/10 px-2 py-1 text-[10px] font-bold text-[#397FC5] disabled:opacity-50"
-                              aria-label={`Resend invitation to ${email}`}
-                            >
-                              <RotateCw className="h-3 w-3" /> Retry
-                            </button>
+                            <button type="button" disabled={isInviting} onClick={() => handleResendInvitation(invitation)} aria-label={`Resend invitation to ${email}`} className="tap min-h-11 rounded-xl px-3 font-semibold text-action hover:bg-wash disabled:opacity-50">Retry</button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveEmail(email)}
-                            disabled={accepted || isInviting}
-                            className="rounded-full p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
-                            aria-label={`Remove ${email}`}
-                            title={accepted ? 'Invitation already accepted' : 'Remove pending invitation'}
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </span>
+                          <button type="button" onClick={() => handleRemoveEmail(email)} disabled={accepted || isInviting} aria-label={`Remove ${email}`} title={accepted ? 'Invitation already accepted' : 'Remove pending invitation'} className="tap flex h-11 w-11 items-center justify-center rounded-xl text-muted hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"><X className="h-5 w-5" /></button>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 )}
-              </div>
-            </div>
-          )}
+              </>
+            )}
 
-          {/* Step 3: Preferences */}
-          {step === 3 && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#172B45]">
-                  Your Budget &amp; Travel Preferences
-                </h2>
-                <p className="text-sm text-slate-500">
-                  Tell us how you like to travel. Your preferences will help Wanderly build a trip that works for everyone. These are your individual preferences, not a shared group budget.
-                </p>
-              </div>
+            {step === 3 && (
+              <>
+                <h2 className={QUESTION}>What is your kind of trip?</h2>
+                <p className="mt-3 max-w-[52ch] text-lg leading-relaxed text-muted">These answers are yours. Everyone else gives their own, and the plan fits the group.</p>
+                <div className="mt-8"><PhotoChoice label="Travel style" options={TRAVEL_VIBES} selected={selectedVibes} onToggle={toggleVibe} /></div>
+                <div className="mt-12"><BudgetSelector id="creator-budget" label="What you are happy to spend" value={formData.budgetPerPerson} onChange={(budgetPerPerson) => set({ budgetPerPerson })} /></div>
+                <div className="mt-12">
+                  <TagPicker label="Things you never skip" presets={TRAVEL_INTERESTS} selected={formData.interests} onChange={(interests) => set({ interests })} placeholder="Temple architecture" maxItems={20} />
+                </div>
+              </>
+            )}
 
-              <BudgetSelector
-                id="creator-budget"
-                value={formData.budgetPerPerson}
-                onChange={(budgetPerPerson) => setFormData((previous) => ({ ...previous, budgetPerPerson }))}
-              />
-
-              <div>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-[#172B45]">
-                    Preferred Travel Vibe
-                  </label>
-                  <span className="text-[11px] text-slate-400">Select one or more</span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {TRAVEL_VIBES.map((vibe) => {
-                    const active = selectedVibes.includes(vibe);
-                    return (
-                      <button
-                        key={vibe}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleVibe(vibe)}
-                        className={`inline-flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold text-left transition-all ${
-                          active
-                            ? 'border-[#397FC5] bg-[#397FC5] text-white shadow-sm'
-                            : 'border-slate-200 bg-[#F5F9FE] text-[#172B45] hover:border-[#397FC5]/40'
-                        }`}
-                      >
-                        <span>{vibe}</span>
-                        {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#172B45] mb-2">
-                  Travel Interests
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {TRAVEL_INTERESTS.map((interest) => {
-                    const active = formData.interests.includes(interest);
-                    return (
-                      <button
-                        key={interest}
-                        type="button"
-                        onClick={() => toggleInterest(interest)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all ${
-                          active
-                            ? 'border-[#397FC5] bg-[#397FC5]/10 text-[#397FC5] font-semibold'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {active && <Check className="h-3.5 w-3.5" />}
-                        {interest}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Step 4: Review & Create */}
-          {step === 4 && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#172B45]">
-                  Step 4: Review &amp; Launch Trip
-                </h2>
-                <p className="text-sm text-slate-500">
-                  Creating your trip will research verified local places and generate your preliminary itinerary and packing list.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 rounded-3xl border border-slate-100 bg-[#F5F9FE] p-5">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Trip Name
-                  </p>
-                  <p className="mt-1 font-display text-base font-bold text-[#172B45]">
-                    {formData.name}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Destination
-                  </p>
-                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#397FC5]">
-                    <MapPin className="h-4 w-4" />
-                    {formData.destination}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Starting Location
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-[#172B45]">{formData.startingLocation}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Travel Dates
-                  </p>
-                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[#172B45]">
-                    <Calendar className="h-4 w-4 text-slate-400" />
-                    {formatDateRange(formData.startDate, formData.endDate)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Your Budget &amp; Vibe
-                  </p>
-                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#172B45]">
-                    <Wallet className="h-4 w-4 text-[#78B8ED]" />
-                    {formatCurrency(formData.budgetPerPerson)} / person · {formData.vibe}
-                  </p>
-                </div>
-                <div className="sm:col-span-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Invited Crew ({formData.invitedEmails.length + 1} total)
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600">
-                    You (Organizer)
-                    {formData.invitedEmails.length > 0
-                      ? ` + ${formData.invitedEmails.join(', ')}`
-                      : ` · Target group size: ${formData.memberCount}`}
-                  </p>
-                </div>
-                {formData.interests.length > 0 && (
-                  <div className="sm:col-span-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                      Selected Interests
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {formData.interests.map((i) => (
-                        <span
-                          key={i}
-                          className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-medium text-[#64748B]"
-                        >
-                          {i}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+            {step === 4 && (
+              <>
+                <h2 className={QUESTION}>Ready when you are</h2>
+                <p className="mt-3 max-w-[52ch] text-lg leading-relaxed text-muted">Wanderly looks up real places and drafts a day-by-day plan and a packing list. You can change all of it.</p>
+                <div className="mt-8"><TripTicket form={formData} /></div>
+              </>
+            )}
+          </div>
 
           {step === 4 && isSubmitting && (
-            <div role="status" aria-live="polite" className="mt-5 flex items-start gap-3 rounded-2xl border border-[#397FC5]/20 bg-[#397FC5]/5 px-4 py-3.5">
-              <div className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
-              <p className="text-sm leading-5 text-[#64748B]">{generationStatus}</p>
+            <div aria-live="polite" className="mt-6">
+              <Loader compact title="Building your trip" />
+              <p className="mx-auto max-w-[48ch] text-center text-base text-muted">{generationStatus}</p>
             </div>
           )}
 
           {stepError && !budgetRecommendation && (
-            <p className="mt-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-600">
+            <p role="alert" className="mt-6 rounded-xl bg-rose-50 px-4 py-3 text-base font-medium text-rose-800">
               {stepError}
             </p>
           )}
 
           {budgetRecommendation && (
-            <div role="alert" className="mt-5 space-y-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950">
+            <div role="alert" className="mt-5 space-y-4 rounded-2xl bg-amber-50 px-4 py-4 text-sm text-amber-950">
               <div>
                 <p className="font-bold">This trip needs a higher budget</p>
-                <p className="mt-1 text-xs leading-5 text-amber-900">{stepError}</p>
+                <p className="mt-1 text-[15px] leading-5 text-amber-900">{stepError}</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl bg-white/80 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Entered budget / person</p>
+                <div className="rounded bg-white px-3 py-2.5">
+                  <p className="text-[15px] font-bold text-muted">Entered budget / person</p>
                   <p className="mt-1 font-semibold">{formatCurrency(budgetRecommendation.enteredBudgetINR)}</p>
                 </div>
-                <div className="rounded-xl bg-white/80 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Estimated minimum / person</p>
+                <div className="rounded bg-white px-3 py-2.5">
+                  <p className="text-[15px] font-bold text-muted">Estimated minimum / person</p>
                   <p className="mt-1 font-semibold">{formatCurrency(budgetRecommendation.estimatedMinimumRequiredBudgetINR)}</p>
                 </div>
-                <div className="rounded-xl bg-white/80 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Recommended budget / person</p>
+                <div className="rounded bg-white px-3 py-2.5">
+                  <p className="text-[15px] font-bold text-muted">Recommended budget / person</p>
                   <p className="mt-1 font-semibold">{formatCurrency(budgetRecommendation.recommendedBudgetINR)}</p>
                 </div>
               </div>
-              <p className="text-xs leading-5 text-amber-900">{budgetRecommendation.explanation}</p>
+              <p className="text-[15px] leading-5 text-amber-900">{budgetRecommendation.explanation}</p>
               {budgetRecommendation.breakdownPerPersonINR && (
-                <p className="text-[11px] text-amber-900">
+                <p className="text-[15px] text-amber-900">
                   Estimated total includes {Object.entries(budgetRecommendation.breakdownPerPersonINR)
                     .map(([category, amount]) => `${category}: ${formatCurrency(amount)}`)
-                    .join(' · ')} per person.
+                    .join(', ')} per person.
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -946,10 +650,10 @@ export default function CreateTripPage() {
                     >
                       Increase budget and retry
                     </Button>
-                    <p className="text-[11px] text-amber-900">Your budget only changes if you choose this option.</p>
+                    <p className="text-[15px] text-amber-900">Your budget only changes if you choose this option.</p>
                   </>
                 ) : (
-                  <p className="text-xs font-medium text-amber-950">
+                  <p className="text-[15px] font-medium text-amber-950">
                     This estimate is at or above Wanderly’s maximum supported budget. Shorten the trip or choose a less costly destination, then retry.
                   </p>
                 )}
@@ -957,35 +661,34 @@ export default function CreateTripPage() {
             </div>
           )}
 
-          {/* Footer Controls */}
-          <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5">
+          <div className="mt-10 flex items-center justify-between gap-4 border-t border-line pt-6">
             {step > 1 ? (
               <Button
                 variant="outline"
                 onClick={handleBack}
-                disabled={isSubmitting && step !== 4}
+                size="lg" disabled={isSubmitting && step !== 4}
                 iconLeft={<ArrowLeft className="h-4 w-4" />}
               >
                 Back
               </Button>
             ) : (
-              <Button variant="ghost" onClick={handleCancel} disabled={isSubmitting}>
+              <Button size="lg" variant="ghost" onClick={handleCancel} disabled={isSubmitting}>
                 Cancel
               </Button>
             )}
 
             {step < 4 ? (
-              <Button onClick={handleNext} disabled={isSubmitting || isInviting} iconRight={<ArrowRight className="h-4 w-4" />}>
+              <Button size="lg" onClick={handleNext} disabled={isSubmitting || isInviting} iconRight={<ArrowRight className="h-4 w-4" />}>
                 {isSubmitting ? 'Saving...' : 'Continue'}
               </Button>
             ) : (
               <Button
                 onClick={() => handleCreateTrip()}
-                variant="primary"
+                size="lg"
                 disabled={isSubmitting}
-                iconLeft={<Sparkles className="h-4 w-4" />}
+                iconRight={<ArrowRight className="h-4 w-4" />}
               >
-                {isSubmitting ? 'Creating Trip...' : hasGenerationFailed ? 'Retry Generation' : 'Create Trip Workspace'}
+                {isSubmitting ? 'Creating trip...' : hasGenerationFailed ? 'Retry generation' : 'Create trip'}
               </Button>
             )}
           </div>

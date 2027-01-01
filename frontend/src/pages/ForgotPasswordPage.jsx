@@ -47,25 +47,24 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthFormShell
-      centeredTravel
       title="Forgot password?"
       subtitle="Enter your account email and we’ll send you a secure reset link."
       footerText="Remembered your password?"
-      footerLinkLabel="Back to Log In"
+      footerLinkLabel="Back to log in"
       footerLinkTo="/login"
     >
       {successMessage ? (
         <div className="space-y-4">
           <div
             role="status"
-            className="rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-4 text-sm text-emerald-900"
+            className="rounded border border-emerald-200 bg-emerald-50/90 px-4 py-4 text-sm text-emerald-900"
           >
             <div className="flex items-start gap-3">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
               <div>
                 <p className="font-bold">Reset instructions sent</p>
-                <p className="mt-1 text-xs leading-relaxed">{successMessage}</p>
-                <p className="mt-2 text-[11px] text-emerald-800/80">
+                <p className="mt-1 leading-relaxed">{successMessage}</p>
+                <p className="mt-2 text-xs text-emerald-800/80">
                   Reset links expire in 20 minutes and can only be used once.
                 </p>
               </div>
@@ -91,28 +90,28 @@ export default function ForgotPasswordPage() {
                 size="lg"
                 iconLeft={<ArrowLeft className="h-4 w-4" />}
               >
-                Return to Log In
+                Return to log in
               </Button>
             </Link>
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {submitError && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+              className="rounded border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"
             >
               {submitError}
             </div>
           )}
 
           <div>
-            <label htmlFor="forgot-email" className="mb-2 block text-xs font-bold text-[#285A99]">
-              Registered Email Address
+            <label htmlFor="forgot-email" className="mb-1.5 block text-sm font-semibold text-ink">
+              Registered email
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
               <input
                 id="forgot-email"
                 type="email"
@@ -124,10 +123,10 @@ export default function ForgotPasswordPage() {
                   setSubmitError('');
                 }}
                 placeholder="name@example.com"
-                className="h-12 w-full rounded-xl border border-white/70 bg-white/80 py-3 pl-11 pr-4 text-sm text-[#174E9C] placeholder:text-[#4C7FB2] focus:border-[#82AFE4] focus:bg-white focus:outline-none"
+                className="h-12 w-full border pl-11 pr-4 text-base text-ink"
               />
             </div>
-            {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
+            {error && <p className="mt-1.5 text-sm text-rose-700">{error}</p>}
           </div>
 
           <Button
@@ -138,7 +137,7 @@ export default function ForgotPasswordPage() {
             disabled={isSubmitting}
             iconRight={<ArrowRight className="h-4 w-4" />}
           >
-            {isSubmitting ? 'Sending reset link...' : 'Send Reset Link'}
+            {isSubmitting ? 'Sending reset link...' : 'Send reset link'}
           </Button>
         </form>
       )}

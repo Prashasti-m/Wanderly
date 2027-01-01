@@ -1,27 +1,23 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import Loader from './Loader';
 import { useAuth } from '../context/AuthContext';
 
 export default function ProtectedRoute({ children }) {
   const { isAuthenticated, isLoading, pendingRedirect } = useAuth();
   const location = useLocation();
+  // One object per place, or the redirect would run again on every render.
+  const cameFrom = useMemo(() => ({ from: location }), [location.pathname, location.search, location.hash]);
 
   if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F9FE] text-[#172B45]">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
-          <p className="text-sm font-medium text-slate-500">Verifying your session...</p>
-        </div>
-      </div>
-    );
+    return <main><Loader full title="Finding your trips" /></main>;
   }
 
   if (!isAuthenticated) {
     if (pendingRedirect) {
       return <Navigate to={pendingRedirect} replace />;
     }
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    return <Navigate to="/login" state={cameFrom} replace />;
   }
 
   return children;

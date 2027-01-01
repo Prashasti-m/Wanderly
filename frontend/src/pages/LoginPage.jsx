@@ -4,6 +4,7 @@ import { Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import AuthFormShell from '../features/auth/AuthFormShell';
 import Button from '../components/Button';
 import GoogleSignInButton from '../components/GoogleSignInButton';
+import Loader from '../components/Loader';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { validateLogin } from '../utils/validators';
@@ -25,11 +26,7 @@ export default function LoginPage() {
     : '/dashboard';
 
   if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F9FE] text-[#172B45]">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
-      </div>
-    );
+    return <main><Loader full title="One moment" /></main>;
   }
 
   if (isAuthenticated) {
@@ -87,7 +84,6 @@ export default function LoginPage() {
 
   return (
     <AuthFormShell
-      centeredTravel
       title="Welcome back"
       subtitle="Log in to manage your group trips, votes, and shared expenses."
       footerText="New to Wanderly?"
@@ -102,28 +98,28 @@ export default function LoginPage() {
         onError={handleGoogleError}
       />
 
-      <div className="my-4 flex items-center gap-3 text-xs font-medium text-[#285A99]/75">
-        <div className="h-px flex-1 bg-[#7DA2C9]/25" />
+      <div className="my-6 flex items-center gap-4 text-sm text-muted">
+        <div className="h-px flex-1 bg-line" />
         <span>or sign in with email</span>
-        <div className="h-px flex-1 bg-[#7DA2C9]/25" />
+        <div className="h-px flex-1 bg-line" />
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         {submitError && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+            className="rounded border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"
           >
             {submitError}
           </div>
         )}
 
         <div>
-          <label htmlFor="login-email" className="mb-2 block text-xs font-bold text-[#285A99]">
-            Email Address
+          <label htmlFor="login-email" className="field-label">
+            Email
           </label>
           <div className="relative">
-            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               id="login-email"
               type="email"
@@ -135,20 +131,20 @@ export default function LoginPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your email"
-              className="h-12 w-full rounded-xl border border-white/70 bg-white/65 py-3 pl-11 pr-4 text-sm text-[#174E9C] placeholder:text-[#4C7FB2] focus:border-[#82AFE4] focus:bg-white"
+              className="field pl-11"
             />
           </div>
-          {errors.email && <p className="mt-1 text-xs text-rose-600">{errors.email}</p>}
+          {errors.email && <p className="mt-1.5 text-sm text-rose-700">{errors.email}</p>}
         </div>
 
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <label htmlFor="login-password" className="block text-xs font-bold text-[#285A99]">
+            <label htmlFor="login-password" className="block text-sm font-semibold text-ink">
               Password
             </label>
           </div>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               id="login-password"
               type={showPassword ? 'text' : 'password'}
@@ -160,24 +156,24 @@ export default function LoginPage() {
                 setSubmitError('');
               }}
               placeholder="Enter your password"
-              className="h-12 w-full rounded-xl border border-white/70 bg-white/65 py-3 pl-11 pr-12 text-sm text-[#174E9C] placeholder:text-[#4C7FB2] focus:border-[#82AFE4] focus:bg-white"
+              className="field pl-11 pr-12"
             />
             <button
               type="button"
               onClick={() => setShowPassword((visible) => !visible)}
-              className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-[#EEF1E8] hover:text-[#172B45]"
+              className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-muted transition-colors hover:bg-paper hover:text-ink"
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
-          {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
+          {errors.password && <p className="mt-1.5 text-sm text-rose-700">{errors.password}</p>}
           <div className="mt-1.5 flex justify-end">
             <Link
               to="/forgot-password"
-              className="text-xs font-semibold text-[#1E72C9] hover:text-[#174E9C] hover:underline underline-offset-2"
+              className="link-draw text-sm font-medium text-action hover:text-navy"
             >
-              Forgot Password?
+              Forgot your password?
             </Link>
           </div>
         </div>
@@ -190,7 +186,7 @@ export default function LoginPage() {
           disabled={isSubmitting}
           iconRight={<ArrowRight className="h-4 w-4" />}
         >
-          {isSubmitting ? 'Logging in...' : 'Log In'}
+          {isSubmitting ? 'Logging in' : 'Log in'}
         </Button>
       </form>
     </AuthFormShell>

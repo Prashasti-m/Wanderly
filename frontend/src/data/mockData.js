@@ -191,7 +191,7 @@ export const POPULAR_DESTINATIONS = [
     description:
       'River rafting, mountain viewpoints, peaceful riverside cafes, and spiritual experiences make this an exciting group destination.',
     image:
-      'https://images.unsplash.com/photo-1609766857041-ed402ea8069a?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1596021688656-35fdc9ed0274?auto=format&fit=crop&w=900&q=80',
     highlights: ['River Rafting', 'Laxman Jhula', 'Kempty Falls'],
     coords: [30.0869, 78.2676],
   },
@@ -207,7 +207,7 @@ export const POPULAR_DESTINATIONS = [
     description:
       'Ancient temple ruins, enormous boulder landscapes, sunset viewpoints, and fascinating architecture create a unique travel experience.',
     image:
-      'https://images.unsplash.com/photo-1600100397608-f010f4c6e6e6?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1620766182966-c6eb5ed2b788?auto=format&fit=crop&w=900&q=80',
     highlights: ['Virupaksha Temple', 'Vijaya Vittala Temple', 'Matanga Hill'],
     coords: [15.3350, 76.4600],
   },
@@ -223,7 +223,7 @@ export const POPULAR_DESTINATIONS = [
     description:
       'Turquoise waters, white sandy beaches, vibrant coral reefs, and unforgettable scuba diving adventures across tropical islands.',
     image:
-      'https://images.unsplash.com/photo-1510414842594-a61c69b5ae57?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1586500036706-41963de24d8b?auto=format&fit=crop&w=900&q=80',
     highlights: ['Radhanagar Beach', 'Cellular Jail', 'Elephant Beach'],
     coords: [11.7401, 92.6586],
   },
@@ -257,7 +257,7 @@ export const POPULAR_DESTINATIONS = [
   description:
     'Rugged mountain passes, ancient monasteries, high-altitude villages, and breathtaking Himalayan landscapes for adventurous groups.',
   image:
-    'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=900&q=80',
+    'https://images.unsplash.com/photo-1581793745862-99fde7fa73d2?auto=format&fit=crop&w=900&q=80',
   highlights: ['Key Monastery', 'Chandratal Lake', 'Kibber Village'],
   coords: [32.2460, 78.0349],
 },
@@ -359,7 +359,7 @@ export const POPULAR_DESTINATIONS = [
   description:
     'Historic forts, bustling bazaars, iconic biryani spots, and beautiful Indo-Islamic architecture bring the city’s rich heritage to life.',
   image:
-    'https://images.unsplash.com/photo-1572445271230-a78b5944a659?auto=format&fit=crop&w=900&q=80',
+    'https://images.unsplash.com/photo-1551161242-b5af797b7233?auto=format&fit=crop&w=900&q=80',
   highlights: ['Charminar', 'Golconda Fort', 'Shadab Restaurant'],
   coords: [17.3850, 78.4867],
 },
@@ -375,7 +375,7 @@ export const POPULAR_DESTINATIONS = [
   description:
     'Ancient riverfront ghats, mesmerizing Ganga Aarti ceremonies, traditional street food, and timeless spiritual heritage.',
   image:
-    'https://images.unsplash.com/photo-1561361513-2d000a50f0dc?auto=format&fit=crop&w=900&q=80',
+    'https://images.unsplash.com/photo-1561361058-c24cecae35ca?auto=format&fit=crop&w=900&q=80',
   highlights: ['Dashashwamedh Ghat', 'Kashi Vishwanath Temple', 'Assi Ghat'],
   coords: [25.3176, 82.9739],
 },

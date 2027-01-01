@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Calendar } from 'lucide-react';
 import Modal from '../../components/Modal';
+import DateField from '../../components/DateField';
 import Button from '../../components/Button';
 import { getTripDurationDays, getUtcTodayIsoDate } from '../../utils/formatters';
 
@@ -77,13 +78,13 @@ export default function DuplicateTripModal({
       size="sm"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="rounded-2xl border border-[#087E83]/15 bg-[#F0F9FC] p-3.5 text-xs leading-relaxed text-[#42526E]">
+        <div className="rounded border border-action/15 bg-paper p-3.5 text-xs leading-relaxed text-muted">
           Copies the destination, your preferences, and itinerary schedule into a separate <strong>Draft</strong> trip. Old expenses, members, and invitations are <strong>not</strong> copied, and the original completed trip stays unchanged.
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
-            New Trip Name
+          <label className="field-label">
+            New trip name
           </label>
           <input
             type="text"
@@ -93,48 +94,28 @@ export default function DuplicateTripModal({
               setError('');
             }}
             maxLength={120}
-            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
+            className="field"
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
-              Start Date
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                if (endDate && e.target.value > endDate) {
-                  setEndDate(e.target.value);
-                }
-                setError('');
-              }}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
-              End Date
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              min={startDate || undefined}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setError('');
-              }}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-[#087E83] focus:outline-none"
-            />
-          </div>
+        <div>
+          <p className="field-label">Dates</p>
+          <DateField
+            compact
+            start={startDate}
+            end={endDate}
+            min={getUtcTodayIsoDate()}
+            onChange={(start, end) => {
+              setStartDate(start);
+              setEndDate(end);
+              setError('');
+            }}
+          />
         </div>
 
         {durationDays > 0 && (
-          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
-            <Calendar className="h-3.5 w-3.5 text-[#087E83]" />
+          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+            <Calendar className="h-3.5 w-3.5 text-action" />
             {durationDays} {durationDays === 1 ? 'day' : 'days'} selected
           </p>
         )}
@@ -150,7 +131,7 @@ export default function DuplicateTripModal({
             disabled={submitting}
             iconLeft={<Copy className="h-4 w-4" />}
           >
-            {submitting ? 'Creating Draft...' : 'Create Draft Trip'}
+            {submitting ? 'Creating draft...' : 'Create draft trip'}
           </Button>
         </div>
       </form>

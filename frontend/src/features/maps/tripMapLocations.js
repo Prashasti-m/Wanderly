@@ -1,4 +1,5 @@
-const MAX_TRIP_MARKER_DISTANCE_KM = 35;
+// Wide enough for a trip with a second base a few hours away, tight enough to drop a wrong geocode.
+const MAX_TRIP_MARKER_DISTANCE_KM = 150;
 const MAX_STATE_MARKER_DISTANCE_KM = 900;
 const MAX_CLUSTER_MARKER_DISTANCE_KM = 60;
 
@@ -29,6 +30,10 @@ function collectItineraryMarkers(trip) {
         name: activity.title || activity.name || 'Itinerary stop',
         subtitle: `Day ${day.day} · ${activity.slot || 'Activity'}`,
         type: 'itinerary',
+        day: day.day,
+        date: day.date,
+        time: activity.startTime || activity.slot || '',
+        image: activity.image || '',
         cost: activity.cost,
         coords: [Number(activity.coords[0]), Number(activity.coords[1])],
       }];
@@ -94,6 +99,7 @@ export function getTripMapLocations(trip) {
       name: place.name,
       subtitle: `Voting · ${place.category}`,
       type: 'voting',
+      image: place.image || '',
       cost: place.estimatedCost,
       coords: [Number(place.coords[0]), Number(place.coords[1])],
     })) : [];

@@ -552,7 +552,7 @@ export async function createItineraryPdfDocument({
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(7);
           setColor(doc, COLORS.muted, 'text');
-          doc.text('AI Recommended', MARGIN_X + CONTENT_WIDTH - 4.5, ay, { align: 'right' });
+          doc.text('Recommended', MARGIN_X + CONTENT_WIDTH - 4.5, ay, { align: 'right' });
         }
         ay += 5;
       }

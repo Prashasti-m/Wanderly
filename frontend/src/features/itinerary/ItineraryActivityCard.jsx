@@ -1,14 +1,5 @@
 import React, { useState } from 'react';
-import {
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  ExternalLink,
-  MapPin,
-  Navigation,
-  Star,
-  Ticket,
-} from 'lucide-react';
+import { ChevronDown, ExternalLink, MapPin } from 'lucide-react';
 import SmartImage from '../../components/SmartImage';
 import { formatCurrency } from '../../utils/formatters';
 
@@ -26,7 +17,7 @@ function inferCategory(activity) {
   return (activity.slot || 'ACTIVITY').toUpperCase();
 }
 
-function formatTravelMinutes(minutes) {
+export function formatTravelMinutes(minutes) {
   const val = Number(minutes) || 0;
   if (val < 60) return `${val} min`;
   const hrs = Math.floor(val / 60);
@@ -37,15 +28,15 @@ function formatTravelMinutes(minutes) {
 function formatEntryCost(activity) {
   const cost = Number(activity.cost) || 0;
   if (activity.priceStatus === 'verified' && cost === 0) {
-    return 'Free entry';
+    return 'free to enter';
   }
   if (activity.priceStatus === 'unavailable' && cost === 0) {
-    return 'Price unavailable';
+    return 'no price listed';
   }
-  if (cost === 0 && !activity.priceStatus) {
-    return 'Free / Unverified';
+  if (cost === 0) {
+    return 'no price listed';
   }
-  return `Est. ${formatCurrency(cost)} / person`;
+  return `about ${formatCurrency(cost)} each`;
 }
 
 export default function ItineraryActivityCard({
@@ -55,12 +46,8 @@ export default function ItineraryActivityCard({
   onSelect,
 }) {
   const [expanded, setExpanded] = useState(false);
-  const eyebrowCategory = inferCategory(activity);
   const costText = formatEntryCost(activity);
   const hasScheduleWindow = Boolean(activity.startTime && activity.endTime);
-  const timeText = hasScheduleWindow
-    ? `${activity.startTime} – ${activity.endTime}`
-    : activity.startTime || '';
   const hasValidCoords =
     Array.isArray(activity.coords) &&
     activity.coords.length === 2 &&
@@ -68,123 +55,49 @@ export default function ItineraryActivityCard({
     Number.isFinite(Number(activity.coords[1]));
   const hasRating = Number.isFinite(Number(activity.rating)) && Number(activity.rating) > 0;
 
+  const facts = [
+    hasRating && `${Number(activity.rating).toFixed(1)} stars${Number(activity.reviewCount) > 0 ? ` from ${activity.reviewCount} reviews` : ''}`,
+    activity.duration && `Stay ${activity.duration}`,
+    costText,
+  ].filter(Boolean).join(', ').replace(/^./, (letter) => letter.toUpperCase());
+
+  // On a phone the photograph sits beside the title instead of above it.
+  const beside = activity.image ? 'max-sm:pr-24' : '';
+
   return (
     <article
       onClick={() => onSelect?.(activity.id)}
-      className={`group rounded-2xl border bg-white p-3 transition-all duration-200 ${
-        onSelect ? 'cursor-pointer' : ''
-      } ${
-        isSelected
-          ? 'border-[#147D78] shadow-[0_8px_24px_-12px_rgba(20,125,120,0.42)] ring-1 ring-[#147D78]/25'
-          : 'border-[#E5E7EB] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:border-[#147D78]/45 hover:shadow-md'
-      }`}
+      className={`group relative overflow-hidden rounded-3xl bg-white shadow-card outline outline-2 -outline-offset-2 transition-[outline-color] duration-200 ${onSelect ? 'cursor-pointer' : ''} ${isSelected ? 'outline-action' : 'outline-transparent hover:outline-sky'}`}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-        {/* Inset Rounded Photo (Left) */}
-        <div className="relative h-36 w-full shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:h-[92px] sm:w-[132px]">
-          <SmartImage
-            src={activity.image}
-            alt={activity.title}
-            fallbackLabel={activity.title}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-          />
-          {activity.imageAttribution && activity.image && (
-            <span className="absolute bottom-1.5 right-1.5 max-w-[90%] truncate rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-white/90">
-              {activity.imageLicense || 'Wikimedia'}
-            </span>
-          )}
-        </div>
-
-        {/* Sleek Details (Right) */}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              {/* Eyebrow */}
-              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] font-bold uppercase tracking-wide text-[#6B7280]">
-                <span>{eyebrowCategory}</span>
-                {timeText && (
-                  <>
-                    <span>·</span>
-                    <span className="font-semibold normal-case text-[#6B7280]">{timeText}</span>
-                  </>
-                )}
-                {activity.aiRecommended && (
-                  <>
-                    <span>·</span>
-                    <span className="normal-case font-semibold text-[#147D78]">AI Recommended</span>
-                  </>
-                )}
-              </p>
-
-              {/* Title */}
-              <h5 className="mt-0.5 font-display text-[15px] font-bold leading-snug text-[#1F2937]">
-                {activity.title}
-              </h5>
-
-              {/* Location */}
-              <p className="mt-0.5 truncate text-[11.5px] text-[#6B7280]">
-                {activity.address || activity.location}
-              </p>
-            </div>
-
-            {/* Compact right-side action */}
-            <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-              {activity.sourceUrl && (
-                <a
-                  href={activity.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1F2937] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
-                >
-                  <span>Source</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => setExpanded((prev) => !prev)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6B7280] transition-colors hover:border-[#147D78]/40 hover:text-[#147D78]"
-              >
-                <span>{expanded ? 'Less' : 'Details'}</span>
-                {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Inline Meta Row */}
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#4B5563]">
-            {hasRating && (
-              <span className="inline-flex items-center gap-1 font-semibold text-[#1F2937]">
-                <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                {Number(activity.rating).toFixed(1)}
-                {Number(activity.reviewCount) > 0 && (
-                  <span className="font-normal text-[#6B7280]">({activity.reviewCount} reviews)</span>
-                )}
-              </span>
+      <div className={activity.image ? 'sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]' : ''}>
+        {activity.image && (
+          <div className="relative overflow-hidden bg-pale max-sm:absolute max-sm:right-4 max-sm:top-4 max-sm:h-20 max-sm:w-20 max-sm:rounded-xl sm:h-auto sm:min-h-[15rem]">
+            <SmartImage src={activity.image} alt={activity.title} className="photo-zoom absolute inset-0 h-full w-full object-cover" />
+            {activity.imageAttribution && (
+              <span className="absolute bottom-2 right-2 max-sm:hidden max-w-[90%] truncate rounded bg-black/60 px-2 py-0.5 text-sm text-white">{activity.imageLicense || 'Wikimedia'}</span>
             )}
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3 w-3 text-[#6B7280]" />
-              Visit: {activity.duration || 'Recommended stop'}
-            </span>
-            {activity.travelTimeMinutes > 0 && (
-              <span className="inline-flex items-center gap-1">
-                <Navigation className="h-3 w-3 text-[#6B7280]" />
-                Travel: {formatTravelMinutes(activity.travelTimeMinutes)}
-                {activity.travelDistanceKm > 0 ? ` · ${activity.travelDistanceKm} km` : ''}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 font-medium text-[#1F2937]">
-              <Ticket className="h-3 w-3 text-[#147D78]" />
-              {costText}
-            </span>
           </div>
-
-          {/* Short Description */}
-          {activity.description && (
-            <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#6B7280]">
-              {activity.description}
+        )}
+        <div className="flex min-w-0 flex-col p-4 sm:p-6">
+          <div className={`flex items-start justify-between gap-4 max-sm:items-center max-sm:justify-start max-sm:gap-2.5 ${beside}`}>
+            <p className="tnum text-[1.25rem] font-bold leading-none sm:text-[1.75rem] sm:leading-none tracking-[-0.04em] text-action">
+              {activity.startTime || activity.slot || `Stop ${stopNumber}`}
+              {hasScheduleWindow && <span className="ml-1.5 text-sm font-medium sm:ml-2 sm:text-base tracking-normal text-muted">to {activity.endTime}</span>}
             </p>
-          )}
+            <span aria-label={`Stop ${stopNumber}`} className="tnum flex h-7 w-7 shrink-0 max-sm:order-first sm:h-8 sm:w-8 items-center justify-center rounded-full bg-pale text-[15px] font-bold text-navy">{stopNumber}</span>
+          </div>
+          <h5 className={`mt-2 text-lg font-bold leading-tight tracking-[-0.025em] text-ink sm:mt-3 sm:text-2xl ${beside}`}>{activity.title}</h5>
+          <p className={`mt-0.5 text-[15px] leading-snug text-muted sm:mt-1 sm:leading-[inherit] ${beside}`}>
+            {[activity.category || inferCategory(activity).toLowerCase().replace(/^./, (letter) => letter.toUpperCase()), activity.address || activity.location].filter(Boolean).join(', ')}
+          </p>
+          {activity.description && <p className="mt-2 line-clamp-2 text-[15px] leading-snug sm:mt-3 sm:line-clamp-3 sm:text-base sm:leading-relaxed">{activity.description}</p>}
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 pt-1 max-sm:-mb-2 sm:pt-3" onClick={(event) => event.stopPropagation()}>
+            <p className="tnum text-[15px] font-medium">{facts}</p>
+            <button type="button" aria-expanded={expanded} onClick={() => setExpanded((prev) => !prev)} className="tap -mr-2 inline-flex max-sm:ml-auto min-h-11 items-center gap-1.5 rounded px-2 text-[15px] font-semibold text-action hover:bg-pale">
+              {expanded ? 'Less' : 'Details'}
+              <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -192,25 +105,30 @@ export default function ItineraryActivityCard({
       {expanded && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="mt-3 space-y-1.5 rounded-xl border border-[#E5E7EB] bg-[#F6F8FA] p-3 text-[11px] text-[#6B7280]"
+          className="unfold cursor-auto space-y-2 bg-wash p-5 text-[15px] text-ink sm:px-6"
         >
+          {activity.sourceUrl && (
+            <a href={activity.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-action hover:underline">
+              Where this comes from <ExternalLink className="h-4 w-4" />
+            </a>
+          )}
           {activity.openingHours && (
             <p>
-              <strong className="text-[#1F2937]">Opening hours:</strong> {activity.openingHours}
+              <strong className="text-ink">Opening hours:</strong> {activity.openingHours}
             </p>
           )}
           {activity.operatingDays && (
             <p>
-              <strong className="text-[#1F2937]">Operating days:</strong> {activity.operatingDays}
+              <strong className="text-ink">Operating days:</strong> {activity.operatingDays}
             </p>
           )}
           {activity.travelTimeMinutes > 0 && (
             <p className="flex items-start gap-1.5">
-              <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-[#147D78]" />
+              <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-action" />
               <span>
-                From <strong className="text-[#1F2937]">{activity.travelFrom || 'previous stop'}</strong>:{' '}
+                From <strong className="text-ink">{activity.travelFrom || 'previous stop'}</strong>:{' '}
                 {formatTravelMinutes(activity.travelTimeMinutes)}
-                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''} ·{' '}
+                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''},{' '}
                 {activity.travelEstimateSource === 'geographic'
                   ? 'geographic estimate (no live traffic)'
                   : 'OSRM road routing estimate (no live traffic)'}
@@ -219,19 +137,19 @@ export default function ItineraryActivityCard({
           )}
           {activity.priceNote && (
             <p>
-              <strong className="text-[#1F2937]">Price note:</strong> {activity.priceNote}
+              <strong className="text-ink">Price note:</strong> {activity.priceNote}
             </p>
           )}
           {hasValidCoords && (
             <p>
-              <strong className="text-[#1F2937]">Coordinates:</strong> {Number(activity.coords[0]).toFixed(5)},{' '}
+              <strong className="text-ink">Coordinates:</strong> {Number(activity.coords[0]).toFixed(5)},{' '}
               {Number(activity.coords[1]).toFixed(5)}
             </p>
           )}
           {activity.imageAttribution && (
             <p className="flex flex-wrap items-center gap-2">
               <span>
-                <strong className="text-[#1F2937]">Photo:</strong> {activity.imageAttribution}
+                <strong className="text-ink">Photo:</strong> {activity.imageAttribution}
                 {activity.imageLicense ? ` (${activity.imageLicense})` : ''}
               </span>
               {activity.imageSourceUrl && (
@@ -239,7 +157,7 @@ export default function ItineraryActivityCard({
                   href={activity.imageSourceUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[#147D78] hover:underline"
+                  className="inline-flex items-center gap-1 font-semibold text-action hover:underline"
                 >
                   Image source
                   <ExternalLink className="h-3 w-3" />

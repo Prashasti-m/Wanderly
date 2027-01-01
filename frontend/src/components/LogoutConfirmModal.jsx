@@ -10,11 +10,11 @@ export default function LogoutConfirmModal({ isOpen, onClose, onConfirm, userEma
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Log Out of Wanderly?"
+      title="Log out of Wanderly?"
       subtitle={
         userEmail
-          ? `You are currently signed in as ${userEmail}.`
-          : 'Are you sure you want to end your current session?'
+          ? `You are signed in as ${userEmail}.`
+          : 'This ends your session on this device.'
       }
       size="sm"
     >
@@ -23,7 +23,7 @@ export default function LogoutConfirmModal({ isOpen, onClose, onConfirm, userEma
           Cancel
         </Button>
         <Button variant="danger" onClick={onConfirm}>
-          Log Out
+          Log out
         </Button>
       </div>
     </Modal>

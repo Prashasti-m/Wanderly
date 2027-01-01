@@ -6,8 +6,10 @@ const ToastContext = createContext(null);
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
+  // Two steps, so a toast can leave the way it came in.
   const removeToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 180);
   }, []);
 
   const clearToasts = useCallback((type) => {
@@ -24,27 +26,32 @@ export function ToastProvider({ children }) {
   );
 
   const iconMap = {
-    success: <CheckCircle2 className="h-5 w-5 text-[#397FC5] shrink-0" />,
-    error: <AlertCircle className="h-5 w-5 text-rose-500 shrink-0" />,
-    info: <Info className="h-5 w-5 text-[#78B8ED] shrink-0" />,
+    success: <CheckCircle2 className="h-5 w-5 shrink-0 text-sky" />,
+    error: <AlertCircle className="h-5 w-5 shrink-0 text-rose-300" />,
+    info: <Info className="h-5 w-5 shrink-0 text-sky" />,
   };
 
   return (
     <ToastContext.Provider value={{ showToast, clearToasts }}>
       {children}
-      <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+var(--dock,0px)+env(safe-area-inset-bottom,0px))] z-[10000] flex flex-col gap-2 sm:left-auto sm:right-6 sm:bottom-6 sm:w-[360px]"
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-card text-sm font-medium text-[#172B45] animate-[fadeIn_0.2s_ease-out]"
+            role={toast.type === 'error' ? 'alert' : 'status'}
+            data-leaving={toast.leaving ? 'true' : undefined}
+            className="toast pointer-events-auto flex items-start gap-3 rounded bg-ink py-3.5 pl-4 pr-2.5 text-sm font-medium leading-snug text-white shadow-overlay"
           >
             {iconMap[toast.type] || iconMap.info}
-            <span className="flex-1">{toast.message}</span>
+            <span className="flex-1 pt-px">{toast.message}</span>
             <button
               type="button"
               onClick={() => removeToast(toast.id)}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              aria-label="Close notification"
+              className="-my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              aria-label="Dismiss notification"
             >
               <X className="h-4 w-4" />
             </button>

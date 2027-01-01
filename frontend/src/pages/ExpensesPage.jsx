@@ -1,350 +1,146 @@
 import React, { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  ArrowUpRight,
-  CalendarDays,
-  Clock3,
-  History,
-  Receipt,
-  Search,
-  Wallet,
-} from 'lucide-react';
-import DashboardLayout from '../layouts/DashboardLayout';
-import BudgetCard from '../components/BudgetCard';
+import { useNavigate } from 'react-router-dom';
+import { Receipt, Search } from 'lucide-react';
 import EmptyState from '../components/EmptyState';
-import MemberAvatar from '../components/MemberAvatar';
+import SmartImage from '../components/SmartImage';
+import { categoryOf } from '../components/category';
+import Loader from '../components/Loader';
+import DashboardLayout from '../layouts/DashboardLayout';
+import Ledger from '../features/expenses/Ledger';
+import PeopleBalances from '../features/expenses/PeopleBalances';
+import SpendByCategory from '../features/expenses/SpendByCategory';
+import TravelStory from '../features/trips/TravelStory';
+import { useAuth } from '../context/AuthContext';
 import { useTrips } from '../context/TripContext';
-import { formatCurrency, formatDate, formatDateRange } from '../utils/formatters';
+import { formatCurrency } from '../utils/formatters';
+import { getPeopleBalances } from '../utils/tripInsights';
 
-const FILTERS = [
-  { id: 'all', label: 'All trips' },
-  { id: 'current', label: 'Current trips' },
-  { id: 'previous', label: 'Previous trips' },
-];
+const sum = (items) => items.reduce((total, item) => total + (Number(item.amount) || 0), 0);
 
-function expenseDateValue(date) {
-  if (!date) return 0;
-  const timestamp = new Date(`${String(date).slice(0, 10)}T00:00:00Z`).getTime();
-  return Number.isFinite(timestamp) ? timestamp : 0;
-}
-
-function sumAmounts(expenses) {
-  return expenses.reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
-}
-
-function getTripExpensesPath(trip) {
-  return trip.status === 'Completed'
-    ? `/trips/${trip.id}`
-    : `/trips/${trip.id}?tab=expenses`;
+/** One photograph per trip with what it cost. Choosing one narrows the page to it. */
+function TripSwitch({ trips, value, onChange, total }) {
+  const tile = (selected) =>
+    `tap group relative isolate block h-44 w-52 shrink-0 snap-start overflow-hidden rounded-2xl p-4 text-left text-white shadow-card outline-offset-4 ${selected ? 'ring-4 ring-action' : ''} ${value && !selected ? 'opacity-70' : ''}`;
+  return (
+    <div role="group" aria-label="Choose a trip" className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-4 overflow-x-auto px-4 py-2 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-10 lg:scroll-px-10 lg:px-10">
+      <button type="button" aria-pressed={!value} onClick={() => onChange('')} className={`${tile(!value)} bg-navy`}>
+        <span className="flex h-full flex-col justify-between">
+          <span className="text-lg font-semibold leading-tight">All trips</span>
+          <span className="tnum text-2xl font-bold tracking-[-0.03em]">{formatCurrency(total)}</span>
+        </span>
+      </button>
+      {trips.map((trip) => (
+        <button key={trip.id} type="button" aria-pressed={value === trip.id} onClick={() => onChange(value === trip.id ? '' : trip.id)} className={`${tile(value === trip.id)} bg-navy`}>
+          <span className="absolute inset-0 -z-10">
+            <SmartImage src={trip.coverImage} alt="" className="photo-zoom h-full w-full object-cover" />
+            <span className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,33,56,0.62),rgba(15,33,56,0.18)_45%,rgba(15,33,56,0.86))]" />
+          </span>
+          <span className="flex h-full flex-col justify-between">
+            <span className="line-clamp-2 text-lg font-semibold leading-tight">{trip.name}</span>
+            <span className="tnum text-2xl font-bold tracking-[-0.03em]">{formatCurrency(sum(trip.expenses || []))}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export default function ExpensesPage() {
   const { trips, tripsLoading, tripsInitialized, tripsError } = useTrips();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('all');
+  const [tripId, setTripId] = useState('');
+  const [category, setCategory] = useState('');
 
-  const allExpenses = useMemo(
-    () => trips.flatMap((trip) => (trip.expenses || []).map((expense) => {
-      const payer = (trip.members || []).find((member) => member.id === expense.paidById);
-      return {
-        ...expense,
-        tripId: trip.id,
-        trip,
-        payerName: payer?.name || 'Trip member',
-        payerColor: payer?.avatarColor,
-        tripStatus: trip.status === 'Completed' ? 'previous' : 'current',
-      };
-    })),
-    [trips]
-  );
+  const spending = useMemo(() => trips.filter((trip) => trip.expenses?.length), [trips]);
+  const chosen = useMemo(() => spending.filter((trip) => !tripId || trip.id === tripId), [spending, tripId]);
+  const people = useMemo(() => getPeopleBalances(chosen, user), [chosen, user]);
+  const net = people.reduce((total, person) => total + person.net, 0);
+  const inTrips = useMemo(() => chosen.flatMap((trip) => trip.expenses.map((expense) => ({ ...expense, trip }))), [chosen]);
+  const entries = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return inTrips
+      .filter((entry) => !category || (entry.category || 'Other') === category)
+      .filter((entry) => {
+        if (!text) return true;
+        const payer = entry.trip.members?.find((member) => member.id === entry.paidById)?.name;
+        return [entry.title, entry.category, payer, entry.trip.name, entry.trip.destination].some((value) => String(value || '').toLowerCase().includes(text));
+      });
+  }, [inTrips, category, query]);
 
-  const currentExpenses = useMemo(
-    () => allExpenses.filter((expense) => expense.tripStatus === 'current'),
-    [allExpenses]
-  );
-  const previousExpenses = useMemo(
-    () => allExpenses.filter((expense) => expense.tripStatus === 'previous'),
-    [allExpenses]
-  );
-
-  const visibleExpenses = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return allExpenses
-      .filter((expense) => activeFilter === 'all' || expense.tripStatus === activeFilter)
-      .filter((expense) => {
-        if (!normalizedQuery) return true;
-        return [
-          expense.title,
-          expense.category,
-          expense.payerName,
-          expense.trip.name,
-          expense.trip.destination,
-        ].some((value) => String(value || '').toLowerCase().includes(normalizedQuery));
-      })
-      .sort((left, right) => expenseDateValue(right.date) - expenseDateValue(left.date));
-  }, [activeFilter, allExpenses, query]);
-
-  const tripGroups = useMemo(() => {
-    const groups = new Map();
-    visibleExpenses.forEach((expense) => {
-      const group = groups.get(expense.tripId) || {
-        trip: expense.trip,
-        expenses: [],
-      };
-      group.expenses.push(expense);
-      groups.set(expense.tripId, group);
-    });
-    return Array.from(groups.values());
-  }, [visibleExpenses]);
-
-  const firstTrip = trips.find((trip) => trip.status !== 'Completed') || trips[0];
-  const emptyAction = firstTrip
-    ? {
-        label: 'Open a trip',
-        onAction: () => navigate(getTripExpensesPath(firstTrip)),
-      }
-    : {
-        label: 'Create a trip',
-        onAction: () => navigate('/trips/new'),
-      };
+  const chooseTrip = (id) => {
+    setTripId(id);
+    setCategory('');
+  };
+  const openTrip = trips.find((trip) => trip.status !== 'Completed') || trips[0];
+  const heading = 'text-[1.375rem] sm:text-[clamp(1.75rem,3.4vw,2.5rem)] font-bold leading-[1.05] tracking-[-0.035em]';
+  const square = Math.abs(net) < 0.5;
 
   return (
     <DashboardLayout>
-      <div className="space-y-6 sm:space-y-7">
-        <section className="flex flex-col justify-between gap-4 rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:flex-row sm:items-center sm:p-6">
-          <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#E4EEFC] text-[#0866E9]">
-              <Receipt className="h-6 w-6" />
-            </div>
+      <h1 className="sr-only">Expenses</h1>
+      {tripsError && <p role="alert" className="mb-6 rounded bg-rose-50 px-4 py-3 text-sm text-rose-700">{tripsError}</p>}
+
+      {tripsLoading && !tripsInitialized ? (
+        <Loader title="Adding it all up" />
+      ) : !spending.length ? (
+        <EmptyState
+          icon={Receipt}
+          title="No expenses logged yet"
+          description="Add what anyone pays on a trip and it appears here, already split."
+          actionLabel={openTrip ? 'Open a trip' : 'Create a trip'}
+          onAction={() => navigate(openTrip ? `/trips/${openTrip.id}?tab=expenses` : '/trips/new')}
+        />
+      ) : (
+        <div className="space-y-9 sm:space-y-12">
+          <section className="grid gap-x-14 gap-y-5 sm:gap-y-10 rounded-3xl bg-navy p-5 text-white shadow-card sm:p-9 lg:grid-cols-[7fr_5fr] lg:items-center">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#397FC5]">
-                Shared trip spending
-              </p>
-              <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#102A50] sm:text-[28px]">
-                Expenses
-              </h1>
-              <p className="mt-1 text-sm text-[#64748B]">
-                See every expense across your current and previous trips.
+              <p className="text-base font-medium text-pale sm:text-xl">{square ? 'Nothing to pay, nothing to collect' : net > 0 ? 'Your friends owe you' : 'You owe your friends'}</p>
+              <p className="tnum mt-2 text-[2.75rem] sm:text-[clamp(3.5rem,10vw,8.5rem)] font-bold leading-[0.86] tracking-[-0.055em]">{square ? 'All square' : formatCurrency(Math.abs(net))}</p>
+              <p className="mt-3 max-w-[42ch] text-[15px] leading-relaxed sm:mt-6 sm:text-lg sm:leading-relaxed text-pale">
+                {tripId ? `On ${chosen[0]?.name}.` : `Across ${spending.length} ${spending.length === 1 ? 'trip' : 'trips'} and ${inTrips.length} payments.`}
               </p>
             </div>
-          </div>
-          <Link
-            to="/trips"
-            className="inline-flex items-center gap-2 self-start rounded-xl border border-[#D7E4F4] bg-[#F8FAFD] px-4 py-2.5 text-xs font-bold text-[#315B94] transition-colors hover:border-[#AFCBF1] hover:bg-[#F0F6FF] sm:self-center"
-          >
-            <CalendarDays className="h-4 w-4" />
-            Browse trips
-          </Link>
-        </section>
+            {people.length > 0 && <PeopleBalances people={people} light />}
+          </section>
 
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Expense totals">
-          <BudgetCard
-            label="All Trip Expenses"
-            value={formatCurrency(sumAmounts(allExpenses))}
-            subtext={`${allExpenses.length} items across ${trips.length} trips`}
-            icon={Receipt}
-            tone="teal"
-          />
-          <BudgetCard
-            label="Current Trips"
-            value={formatCurrency(sumAmounts(currentExpenses))}
-            subtext={`${currentExpenses.length} expense items`}
-            icon={Wallet}
-            tone="sky"
-          />
-          <BudgetCard
-            label="Previous Trips"
-            value={formatCurrency(sumAmounts(previousExpenses))}
-            subtext={`${previousExpenses.length} expense items`}
-            icon={History}
-            tone="navy"
-          />
-        </section>
+          <TravelStory trips={trips} user={user} />
 
-        <section className="space-y-4">
-          <div className="flex flex-col gap-4 rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)] sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-display text-lg font-bold text-[#102A50]">Expense history</h2>
-              <p className="mt-1 text-xs text-[#64748B]">
-                Review spending by trip, payer, category, and date.
-              </p>
-            </div>
-            <div className="relative w-full sm:max-w-[340px]">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8393A8]" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search expenses or trips..."
-                aria-label="Search expenses or trips"
-                className="h-11 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFD] pl-10 pr-4 text-sm text-[#102A50] placeholder:text-[#8393A8] transition-colors focus:border-[#0866E9] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0866E9]/10"
-              />
-            </div>
-          </div>
+          <section>
+            <h2 className={heading}>What each trip cost</h2>
+            <div className="mt-4"><TripSwitch trips={spending} value={tripId} onChange={chooseTrip} total={sum(spending.flatMap((trip) => trip.expenses))} /></div>
+          </section>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="no-scrollbar flex max-w-full gap-1.5 overflow-x-auto rounded-full border border-[#E2E8F0] bg-white p-1.5">
-              {FILTERS.map((filter) => {
-                const count = filter.id === 'all'
-                  ? allExpenses.length
-                  : filter.id === 'current'
-                    ? currentExpenses.length
-                    : previousExpenses.length;
-                const selected = activeFilter === filter.id;
-                return (
-                  <button
-                    key={filter.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setActiveFilter(filter.id)}
-                    className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition-colors ${
-                      selected
-                        ? 'bg-[#0866E9] text-white shadow-[0_5px_14px_-7px_rgba(8,102,233,0.8)]'
-                        : 'text-[#526780] hover:bg-[#F2F6FC] hover:text-[#0866E9]'
-                    }`}
-                  >
-                    {filter.label} ({count})
-                  </button>
-                );
-              })}
-            </div>
-            <p className="shrink-0 text-xs font-semibold text-[#64748B]">
-              {visibleExpenses.length} {visibleExpenses.length === 1 ? 'expense' : 'expenses'}
-            </p>
-          </div>
-        </section>
-
-        {tripsError && (
-          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-            {tripsError}
-          </div>
-        )}
-
-        {tripsLoading && !tripsInitialized ? (
-          <div className="flex items-center justify-center rounded-[24px] border border-[#E2E8F0] bg-white py-16">
-            <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#0866E9] border-t-transparent" />
-          </div>
-        ) : tripGroups.length === 0 ? (
-          <EmptyState
-            icon={Receipt}
-            title={allExpenses.length === 0 ? 'No expenses logged yet' : 'No matching expenses'}
-            description={
-              allExpenses.length === 0
-                ? 'Expenses from all your trips will appear here once they are recorded.'
-                : 'Try another search or switch between current and previous trips.'
-            }
-            actionLabel={allExpenses.length === 0 ? emptyAction.label : 'Clear search and filters'}
-            onAction={
-              allExpenses.length === 0
-                ? emptyAction.onAction
-                : () => {
-                    setQuery('');
-                    setActiveFilter('all');
-                  }
-            }
-            className="border-solid border-[#E2E8F0] bg-white"
-          />
-        ) : (
-          <div className="space-y-5">
-            {tripGroups.map(({ trip, expenses }) => (
-              <section
-                key={trip.id}
-                className="overflow-hidden rounded-[24px] border border-[#E2E8F0] bg-white shadow-[0_12px_34px_-24px_rgba(16,42,80,0.3)]"
-              >
-                <header className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-                  <div className="min-w-0">
-                    <div className="mb-2 flex flex-wrap items-center gap-2">
-                      <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${
-                        trip.status === 'Completed'
-                          ? 'bg-[#EDE7FF] text-[#6E5BE0]'
-                          : 'bg-[#D5F5ED] text-[#087E69]'
-                      }`}>
-                        {trip.status === 'Completed' ? 'Previous trip' : trip.status || 'Current trip'}
-                      </span>
-                      <span className="text-[11px] font-medium text-[#7A8BA2]">
-                        {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}
-                      </span>
-                    </div>
-                    <h3 className="truncate font-display text-lg font-extrabold text-[#102A50]">
-                      {trip.name}
-                    </h3>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#64748B]">
-                      <span>{trip.destination}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Clock3 className="h-3 w-3" />
-                        {formatDateRange(trip.startDate, trip.endDate)}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center justify-between gap-4 sm:justify-end">
-                    <div className="sm:text-right">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-[#7A8BA2]">
-                        Listed expenses
-                      </p>
-                      <p className="mt-0.5 font-display text-xl font-extrabold text-[#102A50]">
-                        {formatCurrency(sumAmounts(expenses))}
-                      </p>
-                    </div>
-                    <Link
-                      to={getTripExpensesPath(trip)}
-                      aria-label={`Open expenses for ${trip.name}`}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#DCE7F2] bg-white text-[#397FC5] transition-colors hover:bg-[#F2F6FC]"
-                    >
-                      <ArrowUpRight className="h-4 w-4" />
-                    </Link>
-                  </div>
-                </header>
-
-                <div className="overflow-x-auto border-t border-[#EEF2F7]">
-                  <table className="w-full min-w-[720px] text-left text-sm">
-                    <thead className="bg-[#F8FAFD] text-[10px] font-bold uppercase tracking-[0.12em] text-[#7A8BA2]">
-                      <tr>
-                        <th className="px-5 py-3.5">Expense</th>
-                        <th className="px-4 py-3.5">Category</th>
-                        <th className="px-4 py-3.5">Paid by</th>
-                        <th className="px-4 py-3.5">Date</th>
-                        <th className="px-5 py-3.5 text-right">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EEF2F7]">
-                      {expenses.map((expense) => (
-                        <tr key={`${trip.id}:${expense.id}`} className="transition-colors hover:bg-[#F8FAFD]">
-                          <td className="px-5 py-4">
-                            <p className="font-semibold text-[#102A50]">{expense.title}</p>
-                            <p className="mt-0.5 text-[11px] text-[#8393A8]">
-                              Split among {expense.splitAmongIds?.length || trip.members?.length || 1}{' '}
-                              {(expense.splitAmongIds?.length || trip.members?.length || 1) === 1 ? 'member' : 'members'}
-                            </p>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className="rounded-full border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#526780]">
-                              {expense.category || 'Other'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs font-medium text-[#526780]">
-                              <MemberAvatar name={expense.payerName} color={expense.payerColor} size="xs" />
-                              {expense.payerName}
-                            </span>
-                          </td>
-                          <td className="px-4 py-4 whitespace-nowrap text-xs text-[#64748B]">
-                            {formatDate(expense.date) || 'Date not set'}
-                          </td>
-                          <td className="px-5 py-4 text-right font-display font-bold text-[#102A50]">
-                            {formatCurrency(expense.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+          <div className="grid gap-x-10 gap-y-9 sm:gap-y-10 lg:grid-cols-[5fr_7fr]">
+            <section className="self-start lg:sticky lg:top-28">
+              <h2 className={heading}>Where it went</h2>
+              <div className="mt-2 sm:mt-5"><SpendByCategory expenses={inTrips} value={category} onChange={setCategory} /></div>
+            </section>
+            <section>
+              <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
+                <h2 className={heading}>{category ? categoryOf(category).short : 'Every payment'}</h2>
+                <div className="relative w-full sm:w-72">
+                  <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                  <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Taxi, Goa, Dev" aria-label="Search expenses" className="field pl-11" />
                 </div>
-              </section>
-            ))}
+              </div>
+              <div className="mt-4 sm:mt-6">
+                {entries.length ? (
+                  <Ledger entries={entries} user={user} showTrip={!tripId} />
+                ) : (
+                  <EmptyState
+                    title="Nothing matches"
+                    description="Try another word, or go back to every payment."
+                    actionLabel="Show everything"
+                    onAction={() => { setQuery(''); setCategory(''); setTripId(''); }}
+                  />
+                )}
+              </div>
+            </section>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 }

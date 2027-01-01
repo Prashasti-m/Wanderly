@@ -16,20 +16,15 @@ export default function WanderlyLogo({
       />
       <div className="flex flex-col leading-none">
         <span
-          className={`font-[Montserrat] ${compact ? 'text-[17px]' : 'text-[24px]'} font-semibold uppercase ${
-            light ? 'text-white' : 'text-[#174B83]'
+          className={`${compact ? 'text-xl' : 'text-2xl'} font-bold tracking-[-0.03em] ${
+            light ? 'text-white' : 'text-navy'
           }`}
-          style={{ letterSpacing: compact ? '2px' : '4px' }}
         >
           Wanderly
         </span>
         {showTagline && (
-          <span
-            className={`mt-0.5 text-[10px] font-medium tracking-wide ${
-              light ? 'text-white/75' : 'text-slate-500'
-            }`}
-          >
-            GROUP TRIP PLANNER
+          <span className={`mt-1 text-xs font-medium ${light ? 'text-white/80' : 'text-muted'}`}>
+            Group trip planner
           </span>
         )}
       </div>

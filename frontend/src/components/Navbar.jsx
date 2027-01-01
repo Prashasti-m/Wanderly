@@ -1,222 +1,194 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, Compass, LogOut, LayoutDashboard, Settings } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import WanderlyLogo from '../assets/WanderlyLogo';
 import Button from './Button';
 import LogoutConfirmModal from './LogoutConfirmModal';
 import MemberAvatar from './MemberAvatar';
+import { glideTo } from '../utils/glide';
 import { useAuth } from '../context/AuthContext';
 
-export default function Navbar() {
+const NAV_ITEMS = [
+  { label: 'Home', to: '/' },
+  { label: 'Explore', to: '/explore' },
+  { label: 'How it works', id: 'how-it-works' },
+  { label: 'About', id: 'about' },
+];
+
+export default function Navbar({ overlay = false }) {
+  const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (!overlay) return undefined;
+    const update = () => setScrolled(window.scrollY > window.innerHeight * 0.5);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, [overlay]);
+
+  // White on the photograph at the top of the page, solid everywhere else.
+  const clear = overlay && !scrolled && !mobileOpen;
+
   const handleAnchorNav = (sectionId) => {
     setMobileOpen(false);
     if (location.pathname === '/') {
-      const el = document.getElementById(sectionId);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
+      const element = document.getElementById(sectionId);
+      if (element) {
+        glideTo(element);
         return;
       }
     }
     navigate(`/#${sectionId}`);
   };
 
-  const navItems = [
-    { label: 'Home', type: 'route', to: '/' },
-    { label: 'Explore', type: 'route', to: '/explore' },
-    { label: 'How It Works', type: 'anchor', id: 'how-it-works' },
-    { label: 'About', type: 'anchor', id: 'about' },
-  ];
+  const renderItem = (item, className, activeClassName) => {
+    const active = item.to && location.pathname === item.to;
+    const classes = `${className} ${active ? activeClassName : ''}`;
+    return item.to ? (
+      <Link
+        key={item.label}
+        to={item.to}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => setMobileOpen(false)}
+        className={classes}
+      >
+        {item.label}
+      </Link>
+    ) : (
+      <button key={item.label} type="button" onClick={() => handleAnchorNav(item.id)} className={classes}>
+        {item.label}
+      </button>
+    );
+  };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#DCE7F2] bg-white/90 backdrop-blur-md">
-      <div className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link to="/" onClick={() => setMobileOpen(false)} aria-label="Wanderly Home">
-          <WanderlyLogo />
+    <header
+      className={`site-header top-0 z-40 w-full transition-[background-color,box-shadow] duration-300 ${overlay ? 'fixed' : 'sticky'} ${
+        clear ? 'bg-transparent' : 'bg-white shadow-[0_1px_0_0_#DCE7F2]'
+      }`}
+    >
+      <div className="frame flex h-14 items-stretch sm:h-[4.5rem] justify-between gap-6">
+        <Link to="/" onClick={() => setMobileOpen(false)} aria-label="Wanderly home" className="flex items-center">
+          <WanderlyLogo compact light={clear} />
         </Link>
 
-        {/* Desktop Nav */}
-        <nav className="hidden md:flex items-center gap-8" aria-label="Main navigation">
-          {navItems.map((item) =>
-            item.type === 'route' ? (
-              <Link
-                key={item.label}
-                to={item.to}
-                className={`text-sm font-medium transition-colors hover:text-[#397FC5] ${
-                  location.pathname === item.to ? 'text-[#397FC5] font-semibold' : 'text-[#64748B]'
-                }`}
-              >
-                {item.label}
-              </Link>
-            ) : (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => handleAnchorNav(item.id)}
-                className="text-sm font-medium text-[#64748B] transition-colors hover:text-[#397FC5]"
-              >
-                {item.label}
-              </button>
+        <nav className="hidden items-stretch gap-8 md:flex" aria-label="Main navigation">
+          {NAV_ITEMS.map((item) =>
+            renderItem(
+              item,
+              `flex items-center border-b-2 border-t-2 border-transparent text-[15px] font-medium transition-colors ${
+                clear ? 'text-white hover:text-pale' : 'text-ink hover:text-action'
+              }`,
+              clear ? '!border-b-white font-semibold' : '!border-b-action font-semibold'
             )
           )}
         </nav>
 
-        {/* Desktop Auth Actions */}
-        <div className="hidden md:flex items-center gap-3">
+        <div className="hidden items-center gap-2.5 md:flex">
           {isLoading ? (
-            <div className="h-8 w-36" aria-hidden="true" />
+            <div className="h-9 w-40" aria-hidden="true" />
           ) : isAuthenticated ? (
             <>
-              <Link to="/dashboard">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  iconLeft={<LayoutDashboard className="h-4 w-4" />}
-                >
-                  Dashboard
-                </Button>
-              </Link>
               <Link
-                to="/trips/new"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#397FC5] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#123B63] transition-colors"
+                to="/settings"
+                title="Account settings"
+                className={`mr-1 flex items-center gap-2 rounded px-1.5 py-1 transition-colors ${clear ? 'text-white hover:bg-white/15' : 'text-ink hover:bg-wash'}`}
               >
-                <Compass className="h-3.5 w-3.5" />
-                Plan Trip
+                <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
+                <span className="hidden max-w-[140px] truncate text-sm font-medium lg:block">
+                  {user.name}
+                </span>
               </Link>
-              <div className="ml-1 flex items-center gap-2 border-l border-slate-200 pl-3">
-                <Link
-                  to="/settings"
-                  title="Account Settings"
-                  className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-100 transition-colors"
-                >
-                  <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
-                  <span className="max-w-[140px] truncate text-xs font-semibold text-[#172B45]">
-                    {user.name}
-                  </span>
-                  <Settings className="h-3.5 w-3.5 text-slate-400" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setLogoutConfirmOpen(true)}
-                  title="Log out"
-                  aria-label="Log out"
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 transition-colors"
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
-              </div>
+              <Button to="/dashboard" size="sm">
+                Dashboard
+              </Button>
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(true)}
+                title="Log out"
+                aria-label="Log out"
+                className={`tap flex h-9 w-9 items-center justify-center rounded ${clear ? 'text-white hover:bg-white/15' : 'text-muted hover:bg-wash hover:text-ink'}`}
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
             </>
           ) : (
             <>
-              <Link to="/login">
-                <Button variant="ghost" size="sm">
-                  Login
-                </Button>
-              </Link>
-              <Link to="/signup">
-                <Button variant="primary" size="sm">
-                  Sign Up
-                </Button>
-              </Link>
+              <Button to="/login" variant="ghost" size="sm" className={clear ? '!text-white hover:!bg-white/15' : '!text-ink'}>
+                Log in
+              </Button>
+              <Button to="/signup" size="sm" variant={clear ? 'inverse' : 'primary'}>
+                Sign up
+              </Button>
             </>
           )}
         </div>
 
-        {/* Mobile Toggle */}
         <button
           type="button"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          className="md:hidden rounded-xl p-2 text-[#172B45] hover:bg-slate-100"
+          onClick={() => setMobileOpen((open) => !open)}
+          className={`tap -mr-2 my-auto flex h-11 w-11 items-center justify-center rounded md:hidden ${clear ? 'text-white' : 'text-ink hover:bg-wash'}`}
+          aria-expanded={mobileOpen}
           aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
         >
           {mobileOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
       </div>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="md:hidden border-t border-slate-100 bg-white px-4 pb-5 pt-3 shadow-lg">
-          <div className="flex flex-col gap-1">
-            {navItems.map((item) =>
-              item.type === 'route' ? (
-                <Link
-                  key={item.label}
-                  to={item.to}
-                  onClick={() => setMobileOpen(false)}
-                  className={`rounded-xl px-3 py-2.5 text-sm font-medium ${
-                    location.pathname === item.to
-                      ? 'bg-[#397FC5]/10 text-[#397FC5] font-semibold'
-                      : 'text-[#64748B] hover:bg-slate-50'
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ) : (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => handleAnchorNav(item.id)}
-                  className="rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#64748B] hover:bg-slate-50"
-                >
-                  {item.label}
-                </button>
+        <div className="menu-drop absolute inset-x-0 top-full max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-b-2 border-navy bg-white md:hidden">
+          <nav className="frame flex flex-col" aria-label="Mobile navigation">
+            {NAV_ITEMS.map((item) =>
+              renderItem(
+                item,
+                'border-b border-line py-4 text-left text-xl font-semibold tracking-[-0.015em] text-ink',
+                '!text-action'
               )
             )}
-          </div>
+          </nav>
 
-          <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4">
+          <div className="frame flex flex-col gap-2.5 py-5">
             {isLoading ? null : isAuthenticated && user ? (
               <>
-                <div className="flex items-center gap-2.5 rounded-xl bg-[#F5F9FE] px-3 py-2">
-                  <MemberAvatar name={user.name} color={user.avatarColor} size="sm" />
+                <div className="mb-2 flex items-center gap-3">
+                  <MemberAvatar name={user.name} color={user.avatarColor} />
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-[#172B45]">{user.name}</p>
-                    <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+                    <p className="truncate text-sm font-semibold text-ink">{user.name}</p>
+                    <p className="truncate text-sm text-muted">{user.email}</p>
                   </div>
                 </div>
-                <Link to="/dashboard" onClick={() => setMobileOpen(false)}>
-                  <Button variant="secondary" className="w-full">
-                    Go to Dashboard
-                  </Button>
-                </Link>
-                <Link to="/trips/new" onClick={() => setMobileOpen(false)}>
-                  <Button variant="primary" className="w-full">
-                    Plan a New Trip
-                  </Button>
-                </Link>
-                <Link to="/settings" onClick={() => setMobileOpen(false)}>
-                  <Button variant="outline" className="w-full">
-                    Account Settings
-                  </Button>
-                </Link>
+                <Button to="/dashboard" onClick={() => setMobileOpen(false)}>
+                  Go to dashboard
+                </Button>
+                <Button to="/trips/new" variant="outline" onClick={() => setMobileOpen(false)}>
+                  Plan a new trip
+                </Button>
+                <Button to="/settings" variant="outline" onClick={() => setMobileOpen(false)}>
+                  Account settings
+                </Button>
                 <Button
                   variant="ghost"
-                  className="w-full text-rose-600"
                   onClick={() => {
                     setMobileOpen(false);
                     setLogoutConfirmOpen(true);
                   }}
                 >
-                  Log Out
+                  Log out
                 </Button>
               </>
             ) : (
               <div className="grid grid-cols-2 gap-2.5">
-                <Link to="/login" onClick={() => setMobileOpen(false)}>
-                  <Button variant="outline" className="w-full">
-                    Login
-                  </Button>
-                </Link>
-                <Link to="/signup" onClick={() => setMobileOpen(false)}>
-                  <Button variant="primary" className="w-full">
-                    Sign Up
-                  </Button>
-                </Link>
+                <Button to="/login" variant="outline" onClick={() => setMobileOpen(false)}>
+                  Log in
+                </Button>
+                <Button to="/signup" onClick={() => setMobileOpen(false)}>
+                  Sign up
+                </Button>
               </div>
             )}
           </div>

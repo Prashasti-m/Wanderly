@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Calendar, MapPin, CheckCircle2, Mail } from 'lucide-react';
+import Loader from '../components/Loader';
 import PublicLayout from '../layouts/PublicLayout';
 import Button from '../components/Button';
 import WanderlyLogo from '../assets/WanderlyLogo';
@@ -71,48 +72,45 @@ export default function InvitationAcceptPage() {
   return (
     <PublicLayout>
       <section className="mx-auto flex min-h-[65vh] max-w-xl items-center px-4 py-12">
-        <div className="w-full rounded-3xl border border-slate-100 bg-white p-7 shadow-card sm:p-9">
+        <div className="w-full panel p-7 sm:p-9">
           <div className="mb-6 flex justify-center"><WanderlyLogo showTagline /></div>
 
           {authLoading ? (
-            <div className="flex justify-center py-8"><div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" /></div>
+            <Loader compact title="One moment" />
           ) : !isAuthenticated ? (
             <div className="text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#397FC5]/10 text-[#397FC5]"><Mail className="h-7 w-7" /></div>
-              <h1 className="mt-5 font-display text-2xl font-extrabold text-[#172B45]">You’re invited to a trip</h1>
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded bg-action/10 text-action"><Mail className="h-7 w-7" /></div>
+              <h1 className="mt-5 text-2xl font-bold text-ink">You’re invited to a trip</h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">Sign in or create a Wanderly account with the Gmail address this invitation was sent to. No separate email code is needed.</p>
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                <Link to="/login" state={authRedirectState}><Button className="w-full">Sign In</Button></Link>
-                <Link to="/signup" state={authRedirectState}><Button variant="outline" className="w-full">Create Account</Button></Link>
+                <Link to="/login" state={authRedirectState}><Button className="w-full">Sign in</Button></Link>
+                <Link to="/signup" state={authRedirectState}><Button variant="outline" className="w-full">Create account</Button></Link>
               </div>
             </div>
           ) : isLoading ? (
-            <div className="flex flex-col items-center gap-3 py-8">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
-              <p className="text-sm text-slate-500">Checking your invitation...</p>
-            </div>
+            <Loader compact title="Opening your invitation" />
           ) : error ? (
             <div className="text-center">
-              <h1 className="font-display text-2xl font-extrabold text-[#172B45]">Invitation unavailable</h1>
-              <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
+              <h1 className="text-2xl font-bold text-ink">Invitation unavailable</h1>
+              <p role="alert" className="mt-3 rounded border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
               {error.toLowerCase().includes('gmail address') && (
-                <Button variant="outline" className="mt-5" onClick={() => logout(`/invitations/${token}`)}>Switch Account</Button>
+                <Button variant="outline" className="mt-5" onClick={() => logout(`/invitations/${token}`)}>Switch account</Button>
               )}
             </div>
           ) : invitation ? (
             <div className="text-center">
               {invitation.invitation.status === 'Accepted' ? (
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"><CheckCircle2 className="h-7 w-7" /></div>
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded bg-emerald-50 text-emerald-600"><CheckCircle2 className="h-7 w-7" /></div>
               ) : (
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#397FC5]/10 text-[#397FC5]"><Mail className="h-7 w-7" /></div>
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded bg-action/10 text-action"><Mail className="h-7 w-7" /></div>
               )}
-              <h1 className="mt-5 font-display text-2xl font-extrabold text-[#172B45]">
+              <h1 className="mt-5 text-2xl font-bold text-ink">
                 {invitation.invitation.status === 'Accepted' ? 'You’ve joined this trip' : 'Join the trip'}
               </h1>
-              <p className="mt-2 text-sm text-slate-600">Signed in as <span className="font-semibold text-[#172B45]">{user.email}</span></p>
-              <div className="mt-6 rounded-2xl border border-slate-100 bg-[#F5F9FE] p-5 text-left">
-                <h2 className="font-display text-lg font-bold text-[#172B45]">{invitation.trip.name}</h2>
-                <p className="mt-2 flex items-center gap-2 text-sm text-[#397FC5]"><MapPin className="h-4 w-4" />{invitation.trip.destination}</p>
+              <p className="mt-2 text-sm text-slate-600">Signed in as <span className="font-semibold text-ink">{user.email}</span></p>
+              <div className="mt-6 rounded border border-line bg-paper p-5 text-left">
+                <h2 className="text-lg font-bold text-ink">{invitation.trip.name}</h2>
+                <p className="mt-2 flex items-center gap-2 text-sm text-action"><MapPin className="h-4 w-4" />{invitation.trip.destination}</p>
                 <p className="mt-1.5 flex items-center gap-2 text-sm text-slate-600"><Calendar className="h-4 w-4" />{formatDateRange(invitation.trip.startDate, invitation.trip.endDate)}</p>
               </div>
               <div className="mt-6">
@@ -125,11 +123,11 @@ export default function InvitationAcceptPage() {
                         : `/trips/${invitation.trip.id}/preferences`
                     )}
                   >
-                    {invitation.invitation.preferencesSubmitted ? 'Open Trip' : 'Add Your Preferences'}
+                    {invitation.invitation.preferencesSubmitted ? 'Open trip' : 'Add your preferences'}
                   </Button>
                 ) : (
                   <Button className="w-full" disabled={isAccepting} onClick={handleAccept}>
-                    {isAccepting ? 'Joining...' : 'Accept Invitation'}
+                    {isAccepting ? 'Joining...' : 'Accept invitation'}
                   </Button>
                 )}
               </div>

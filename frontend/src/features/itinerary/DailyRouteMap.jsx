@@ -77,32 +77,29 @@ export default function DailyRouteMap({
 
     stops.forEach((stop) => {
       const isSelected = Boolean(selectedActivityId) && stop.id === selectedActivityId;
-      const size = isSelected ? 32 : 26;
-      const bg = isSelected ? '#0F5F5B' : '#147D78';
-      const shadow = isSelected
-        ? '0 0 0 4px rgba(20,125,120,0.3), 0 6px 14px rgba(15,95,91,0.45)'
-        : '0 3px 10px rgba(15,23,42,0.28)';
+      const size = isSelected ? 34 : 28;
+      const bg = isSelected ? '#123B63' : '#3072B5';
 
       const icon = L.divIcon({
         className: 'wanderly-pin',
-        html: `<div style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;background:${bg};color:#ffffff;font-weight:700;font-size:${isSelected ? 12 : 11}px;border:2.5px solid #ffffff;box-shadow:${shadow};transition:all 160ms ease;">${stop.order}</div>`,
+        html: `<div style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;background:${bg};color:#fff;font-weight:700;font-size:13px;border:3px solid #fff;outline:1px solid ${bg};">${stop.order}</div>`,
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
         popupAnchor: [0, -(size / 2)],
       });
 
       const popupEl = document.createElement('div');
-      popupEl.style.cssText = 'font-family:Inter,sans-serif;min-width:150px;';
+      popupEl.style.cssText = 'font-family:Archivo,sans-serif;min-width:150px;';
       const badgeEl = document.createElement('div');
-      badgeEl.style.cssText = 'font-size:10px;font-weight:700;color:#147D78;text-transform:uppercase;';
-      badgeEl.textContent = `Stop ${stop.order} · ${stop.slot}`;
+      badgeEl.style.cssText = 'font-size:12px;font-weight:600;color:#3072B5;';
+      badgeEl.textContent = `Stop ${stop.order}, ${stop.slot}`;
       const titleEl = document.createElement('div');
-      titleEl.style.cssText = 'font-size:13px;font-weight:700;color:#1F2937;margin-top:2px;';
+      titleEl.style.cssText = 'font-size:13px;font-weight:700;color:#172B45;margin-top:2px;';
       titleEl.textContent = stop.title;
       popupEl.append(badgeEl, titleEl);
       if (stop.timeWindow) {
         const timeEl = document.createElement('div');
-        timeEl.style.cssText = 'font-size:11px;color:#6B7280;margin-top:3px;';
+        timeEl.style.cssText = 'font-size:12px;color:#4b5d74;margin-top:3px;';
         timeEl.textContent = stop.timeWindow;
         popupEl.append(timeEl);
       }
@@ -118,8 +115,8 @@ export default function DailyRouteMap({
       const polyline = L.polyline(
         stops.map((s) => s.coords),
         {
-          color: '#147D78',
-          weight: 3.5,
+          color: '#3072B5',
+          weight: 4,
           opacity: 0.9,
         }
       );
@@ -157,14 +154,14 @@ export default function DailyRouteMap({
 
   if (stops.length === 0) {
     return (
-      <section className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-sm">
+      <section className="rounded border border-line bg-white p-5">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#147D78]/10 text-[#147D78]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-action/10 text-action">
             <Route className="h-4 w-4" />
           </div>
           <div>
-            <h5 className="font-display text-sm font-bold text-[#1F2937]">Day {day.day} Route Map</h5>
-            <p className="text-[11px] text-[#6B7280]">No verified coordinates available for this day yet.</p>
+            <h5 className="text-sm font-bold text-ink">Day {day.day} Route map</h5>
+            <p className="text-sm text-muted">No verified coordinates available for this day yet.</p>
           </div>
         </div>
       </section>
@@ -178,10 +175,10 @@ export default function DailyRouteMap({
   const googleMapsUrl = buildGoogleMapsDirectionsUrl(stops);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-sm">
+    <section className="overflow-hidden rounded-3xl bg-white shadow-card">
       <div className="relative">
         {tileError && (
-          <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-800">
+          <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
             Map tiles could not load cleanly. Numbered stops remain plotted.
           </div>
         )}
@@ -193,30 +190,30 @@ export default function DailyRouteMap({
           <button
             type="button"
             onClick={() => setDetailsExpanded((prev) => !prev)}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB]/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#1F2937] shadow-md backdrop-blur-sm transition-colors hover:text-[#147D78]"
+            className="tap pointer-events-auto inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-3.5 text-sm font-semibold text-ink shadow-card hover:text-action"
           >
-            <Maximize2 className="h-3 w-3 text-[#6B7280]" />
-            <span>{detailsExpanded ? 'Hide Route Details' : 'Expand Route Details'}</span>
+            <Maximize2 className="h-3 w-3 text-muted" />
+            <span>{detailsExpanded ? 'Hide the stops' : 'List the stops'}</span>
             {detailsExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
           </button>
           <a
             href={googleMapsUrl}
             target="_blank"
             rel="noreferrer"
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB]/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#1F2937] shadow-md backdrop-blur-sm transition-colors hover:text-[#147D78]"
+            className="tap pointer-events-auto inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-3.5 text-sm font-semibold text-ink shadow-card hover:text-action"
           >
-            <Navigation className="h-3 w-3 text-[#147D78]" />
-            <span>Directions on Google Maps</span>
+            <Navigation className="h-3 w-3 text-action" />
+            <span>Directions</span>
           </a>
         </div>
 
         {/* Floating Bottom-Left Route Distance Pill */}
         <div className="pointer-events-none absolute bottom-3 left-2.5 z-[400]">
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB]/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#1F2937] shadow-md backdrop-blur-sm">
-            <Route className="h-3.5 w-3.5 text-[#147D78]" />
+          <div className="tnum inline-flex items-center gap-2 rounded-lg bg-white px-3.5 py-2 text-sm font-semibold text-ink shadow-card">
+            <Route className="h-3.5 w-3.5 text-action" />
             <span>
               {totalDayDistanceKm > 0
-                ? `Route: ${totalDayDistanceKm.toFixed(1)} km total distance`
+                ? `${totalDayDistanceKm.toFixed(1)} km in all`
                 : `${stops.length} stop${stops.length === 1 ? '' : 's'} mapped`}
             </span>
           </div>
@@ -224,8 +221,8 @@ export default function DailyRouteMap({
       </div>
 
       {detailsExpanded && (
-        <div className="border-t border-[#E5E7EB] bg-[#F6F8FA] p-3">
-          <ol className="space-y-1.5 rounded-xl border border-[#E5E7EB] bg-white p-2.5 text-[11px]">
+        <div className="p-3">
+          <ol className="space-y-1 text-[15px]">
             {stops.map((stop) => {
               const isSelected = Boolean(selectedActivityId) && stop.id === selectedActivityId;
               return (
@@ -233,20 +230,20 @@ export default function DailyRouteMap({
                   <button
                     type="button"
                     onClick={() => onSelectActivity?.(stop.id)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
-                      isSelected ? 'bg-[#147D78]/10 text-[#0F5F5B]' : 'text-[#1F2937] hover:bg-[#F6F8FA]'
+                    className={`flex w-full items-center min-h-11 gap-3 rounded-lg px-2.5 text-left transition-colors ${
+                      isSelected ? 'bg-action/10 text-navy' : 'text-ink hover:bg-paper'
                     }`}
                   >
                     <span
-                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${
-                        isSelected ? 'bg-[#0F5F5B]' : 'bg-[#147D78]'
+                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${
+                        isSelected ? 'bg-navy' : 'bg-action'
                       }`}
                     >
                       {stop.order}
                     </span>
                     <span className="min-w-0 flex-1 truncate font-medium">{stop.title}</span>
                     {stop.travelDistanceKm > 0 && (
-                      <span className="shrink-0 text-[10px] text-[#6B7280]">
+                      <span className="tnum shrink-0 text-sm text-muted">
                         {stop.travelDistanceKm} km
                       </span>
                     )}
@@ -255,7 +252,7 @@ export default function DailyRouteMap({
               );
             })}
           </ol>
-          <p className="mt-2 text-[10px] text-[#6B7280]">
+          <p className="mt-2 text-sm text-muted">
             Lines connect stops chronologically using OpenStreetMap coordinates.
           </p>
         </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Calendar, MapPin } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import Loader from '../components/Loader';
 import AppLayout from '../layouts/AppLayout';
 import Button from '../components/Button';
 import MemberPreferencesForm from '../features/preferences/MemberPreferencesForm';
@@ -61,55 +62,47 @@ export default function TripPreferencesPage() {
 
   if (isLoading) {
     return (
-      <AppLayout title="Your Trip Preferences">
-        <div className="flex justify-center rounded-3xl border border-slate-100 bg-white py-16 shadow-soft">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#397FC5] border-t-transparent" />
-        </div>
+      <AppLayout title="Your trip preferences">
+        <Loader title="Fetching your answers" />
       </AppLayout>
     );
   }
 
   if (!trip || !currentMember) {
     return (
-      <AppLayout title="Trip Preferences">
-        <div className="rounded-3xl border border-slate-100 bg-white p-7 text-center shadow-soft">
+      <AppLayout title="Trip preferences">
+        <div className="panel p-7 text-center">
           <p role="alert" className="text-sm text-slate-600">{loadError || 'You are not a member of this trip.'}</p>
-          <Link to="/dashboard" className="mt-5 inline-block"><Button variant="outline">Back to Dashboard</Button></Link>
+          <Link to="/dashboard" className="mt-5 inline-block"><Button variant="outline">Back to dashboard</Button></Link>
         </div>
       </AppLayout>
     );
   }
 
   return (
-    <AppLayout title="Your Trip Preferences" subtitle={`${trip.name} · ${trip.destination}`}>
-      <div className="mx-auto max-w-3xl space-y-5">
+    <AppLayout title="Your trip preferences" subtitle={`${trip.name}, ${trip.destination}`}>
+      <div className="mx-auto max-w-3xl space-y-3 sm:space-y-5">
         <Link
           to={`/trips/${tripId}`}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#397FC5] hover:text-[#123B63]"
+          className="inline-flex min-h-11 items-center gap-2 text-[15px] font-semibold text-action hover:text-navy"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-4 w-4" />
           Back to trip
         </Link>
 
-        <div className="rounded-3xl bg-gradient-to-br from-[#397FC5] to-[#123B63] p-6 text-white shadow-card sm:p-8">
-          <h1 className="font-display text-2xl font-extrabold sm:text-3xl">Welcome to Wanderly! Let&apos;s understand how you like to travel.</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/85">
-            Your preferences will help us create an itinerary that considers everyone&apos;s budget and interests.
-          </p>
-          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/85">
-            <span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-[#78B8ED]" />{trip.destination}</span>
-            <span className="inline-flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#78B8ED]" />{formatDateRange(trip.startDate, trip.endDate)}</span>
-          </div>
-        </div>
+        <p className="max-w-2xl text-[15px] leading-relaxed text-ink sm:text-lg sm:leading-relaxed">
+          Tell the group how you like to travel. The plan takes everyone&apos;s budget and interests into account.{' '}
+          <span className="tnum text-muted">{formatDateRange(trip.startDate, trip.endDate)}.</span>
+        </p>
 
         <MemberPreferencesForm
           initialPreferences={initialPreferences}
           onSubmit={handleSubmit}
           isSaving={isSaving}
-          title="Your Individual Preferences"
+          title="Your individual preferences"
           description="Set your own budget, travel vibe, and interests. You can update them later."
-          submitLabel="Save Preferences & Open Trip"
-          budgetLabel="Your Individual Budget"
+          submitLabel="Save preferences & open trip"
+          budgetLabel="Your individual budget"
         />
       </div>
     </AppLayout>

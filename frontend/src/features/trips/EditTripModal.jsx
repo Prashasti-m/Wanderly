@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Sparkles, AlertTriangle } from 'lucide-react';
+import { Loader2, RefreshCw, AlertTriangle } from 'lucide-react';
+import DateField from '../../components/DateField';
+import Stepper from '../../components/Stepper';
 import Modal from '../../components/Modal';
 import Button from '../../components/Button';
 import BudgetSelector, { MAX_BUDGET } from '../../components/BudgetSelector';
@@ -78,7 +80,7 @@ export default function EditTripModal({
       return 'Destination is required and must be 120 characters or fewer.';
     }
     if (!cleanStart || cleanStart.length > 120) {
-      return 'Starting location is required and must be 120 characters or fewer.';
+      return 'Leaving from is required and must be 120 characters or fewer.';
     }
     if (!form.startDate || !form.endDate) {
       return 'Start and end dates are required.';
@@ -143,15 +145,14 @@ export default function EditTripModal({
     <Modal
       isOpen={isOpen}
       onClose={() => !busy && onClose()}
-      title="Edit Trip Details"
-      subtitle="Update destination, travel dates, group size, budget, or trip notes."
-      size="lg"
+      title="Edit trip details"
+            size="lg"
     >
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label htmlFor="edit-trip-name" className="mb-1 block text-xs font-semibold text-[#172B45]">
-              Trip Name
+            <label htmlFor="edit-trip-name" className="field-label">
+              Trip name
             </label>
             <input
               id="edit-trip-name"
@@ -159,12 +160,12 @@ export default function EditTripModal({
               maxLength={120}
               value={form.name}
               onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+              className="field"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-destination" className="mb-1 block text-xs font-semibold text-[#172B45]">
+            <label htmlFor="edit-trip-destination" className="field-label">
               Destination
             </label>
             <input
@@ -173,13 +174,13 @@ export default function EditTripModal({
               maxLength={120}
               value={form.destination}
               onChange={(e) => setForm((prev) => ({ ...prev, destination: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+              className="field"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-starting" className="mb-1 block text-xs font-semibold text-[#172B45]">
-              Starting Location
+            <label htmlFor="edit-trip-starting" className="field-label">
+              Leaving from
             </label>
             <input
               id="edit-trip-starting"
@@ -187,72 +188,32 @@ export default function EditTripModal({
               maxLength={120}
               value={form.startingLocation}
               onChange={(e) => setForm((prev) => ({ ...prev, startingLocation: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+              className="field"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-start" className="mb-1 block text-xs font-semibold text-[#172B45]">
-              Start Date
-            </label>
-            <input
-              id="edit-trip-start"
-              type="date"
-              min={getUtcTodayIsoDate()}
-              value={form.startDate}
-              onChange={(e) => setForm((prev) => ({
-                ...prev,
-                startDate: e.target.value,
-                endDate: prev.endDate < e.target.value ? e.target.value : prev.endDate,
-              }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-            />
+            <p className="field-label">When</p>
+            <DateField compact start={form.startDate} end={form.endDate} min={getUtcTodayIsoDate()} onChange={(startDate, endDate) => setForm((prev) => ({ ...prev, startDate, endDate }))} />
           </div>
 
           <div>
-            <label htmlFor="edit-trip-end" className="mb-1 block text-xs font-semibold text-[#172B45]">
-              End Date
-            </label>
-            <input
-              id="edit-trip-end"
-              type="date"
-              min={form.startDate || undefined}
-              value={form.endDate}
-              onChange={(e) => setForm((prev) => ({ ...prev, endDate: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-            />
+            <label htmlFor="edit-trip-members" className="field-label">Travellers, at least the {acceptedCount} already in</label>
+            <Stepper id="edit-trip-members" label="travellers" large min={acceptedCount} value={form.expectedMembers} onChange={(expectedMembers) => setForm((prev) => ({ ...prev, expectedMembers }))} />
           </div>
 
-          <div>
-            <label htmlFor="edit-trip-members" className="mb-1 block text-xs font-semibold text-[#172B45]">
-              Number of Travellers
-            </label>
-            <input
-              id="edit-trip-members"
-              type="number"
-              min={acceptedCount}
-              max={30}
-              value={form.expectedMembers}
-              onChange={(e) => setForm((prev) => ({ ...prev, expectedMembers: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
-            />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Minimum {acceptedCount} (accepted trip members are never removed).
-            </p>
-          </div>
-
-          <div>
+          <div className="sm:col-span-2">
             <BudgetSelector
               id="edit-trip-budget"
-              label="Organizer / Default Budget per Person"
+              label="Budget each"
               value={form.budgetPerPerson}
               onChange={(value) => setForm((prev) => ({ ...prev, budgetPerPerson: value }))}
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="edit-trip-description" className="mb-1 block text-xs font-semibold text-[#172B45]">
-              Trip Description & Notes
+            <label htmlFor="edit-trip-description" className="field-label">
+              Notes for the group
             </label>
             <textarea
               id="edit-trip-description"
@@ -261,27 +222,27 @@ export default function EditTripModal({
               placeholder="Share key goals, must-see spots, pace, or group notes..."
               value={form.description}
               onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
+              className="field"
             />
           </div>
         </div>
 
         {hasItinerary && itineraryAffectingChanged && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900">
+          <div className="rounded border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900">
             <p className="font-semibold">Itinerary-affecting changes detected</p>
             <p className="mt-1">
-              Changing destination, starting location, dates, or budget invalidates existing approvals so members can review the updated plan. You can save now or save and immediately regenerate the AI itinerary.
+              Changing destination, starting location, dates, or budget invalidates existing approvals so members can review the updated plan. You can save now or save and immediately regenerate the itinerary.
             </p>
           </div>
         )}
 
         {requiresReopen && (
-          <label className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
+          <label className="flex items-start gap-2.5 rounded border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
             <input
               type="checkbox"
               checked={reopenConfirmed}
               onChange={(e) => setReopenConfirmed(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-rose-300 text-[#397FC5] focus:ring-[#397FC5]"
+              className="mt-0.5 h-4 w-4 rounded border-rose-300 text-action focus:ring-action"
             />
             <span>
               <strong className="inline-flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" /> Reopen finalized itinerary:</strong>{' '}
@@ -291,7 +252,7 @@ export default function EditTripModal({
         )}
 
         {error && (
-          <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <p role="alert" className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
             {error}
           </p>
         )}
@@ -305,15 +266,15 @@ export default function EditTripModal({
             disabled={busy}
             onClick={() => handleSubmit(false)}
           >
-            {savingMode === 'save' ? 'Saving...' : 'Save Changes'}
+            {savingMode === 'save' ? 'Saving...' : 'Save changes'}
           </Button>
           {(hasItinerary || itineraryAffectingChanged) && (
             <Button
               disabled={busy}
               onClick={() => handleSubmit(true)}
-              iconLeft={savingMode === 'regenerate' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              iconLeft={savingMode === 'regenerate' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             >
-              {savingMode === 'regenerate' ? 'Saving & Regenerating...' : 'Save & Regenerate Itinerary'}
+              {savingMode === 'regenerate' ? 'Saving & regenerating...' : 'Save & regenerate itinerary'}
             </Button>
           )}
         </div>

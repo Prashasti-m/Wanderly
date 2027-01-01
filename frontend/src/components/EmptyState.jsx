@@ -11,16 +11,12 @@ export default function EmptyState({
   className = '',
 }) {
   return (
-    <div
-      className={`flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-200 bg-white/80 px-6 py-12 text-center ${className}`}
-    >
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#397FC5]/10 text-[#397FC5]">
-        <Icon className="h-7 w-7" />
-      </div>
-      <h3 className="mt-4 font-display text-lg font-bold text-[#172B45]">{title}</h3>
-      {description && <p className="mt-1.5 max-w-md text-sm text-slate-500">{description}</p>}
+    <div className={`panel px-5 py-10 sm:px-8 sm:py-12 ${className}`}>
+      <Icon className="h-7 w-7 text-action" strokeWidth={1.75} />
+      <h3 className="mt-5 text-xl font-bold text-ink">{title}</h3>
+      {description && <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">{description}</p>}
       {actionLabel && onAction && (
-        <Button onClick={onAction} className="mt-5" size="md">
+        <Button onClick={onAction} className="mt-6">
           {actionLabel}
         </Button>
       )}
