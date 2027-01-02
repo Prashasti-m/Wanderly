@@ -32,7 +32,7 @@ const HOW_IT_WORKS = [
     step: '02',
     title: 'Plan Together',
     description:
-      'Vote on places, preview them on an interactive OpenStreetMap, and organize morning-to-evening plans with AI assistance.',
+      'Vote on places, preview them on an interactive Google Map, and organize morning-to-evening plans with AI assistance.',
     icon: Sliders,
   },
   {
@@ -80,7 +80,7 @@ const FEATURES = [
   {
     icon: MapPin,
     title: 'Interactive Maps',
-    badge: 'OpenStreetMap',
+    badge: 'Google Maps',
     accent: 'sky',
     description:
       'Visualize every itinerary stop and voted attraction on an interactive map so you never zigzag across town.',

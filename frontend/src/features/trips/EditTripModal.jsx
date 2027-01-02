@@ -3,6 +3,7 @@ import { Loader2, Sparkles, AlertTriangle } from 'lucide-react';
 import Modal from '../../components/Modal';
 import Button from '../../components/Button';
 import BudgetSelector, { MAX_BUDGET } from '../../components/BudgetSelector';
+import PlaceAutocompleteInput from '../../components/PlaceAutocompleteInput';
 import { getUtcTodayIsoDate } from '../../utils/formatters';
 
 export default function EditTripModal({
@@ -167,12 +168,11 @@ export default function EditTripModal({
             <label htmlFor="edit-trip-destination" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Destination
             </label>
-            <input
+            <PlaceAutocompleteInput
               id="edit-trip-destination"
-              type="text"
               maxLength={120}
               value={form.destination}
-              onChange={(e) => setForm((prev) => ({ ...prev, destination: e.target.value }))}
+              onChange={(nextDest) => setForm((prev) => ({ ...prev, destination: nextDest }))}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>
@@ -181,12 +181,11 @@ export default function EditTripModal({
             <label htmlFor="edit-trip-starting" className="mb-1 block text-xs font-semibold text-[#172B45]">
               Starting Location
             </label>
-            <input
+            <PlaceAutocompleteInput
               id="edit-trip-starting"
-              type="text"
               maxLength={120}
               value={form.startingLocation}
-              onChange={(e) => setForm((prev) => ({ ...prev, startingLocation: e.target.value }))}
+              onChange={(nextOrigin) => setForm((prev) => ({ ...prev, startingLocation: nextOrigin }))}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#397FC5] focus:outline-none"
             />
           </div>

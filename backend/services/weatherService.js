@@ -1,4 +1,4 @@
-const { geocodeDestination } = require('./itineraryResearchService');
+const { geocodeDestination } = require('./googlePlacesService');
 
 const WEATHER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const FORECAST_HORIZON_DAYS = 16;
@@ -72,7 +72,7 @@ async function fetchWeatherJson(url) {
       const response = await fetch(url, {
         signal: controller.signal,
         headers: {
-          'User-Agent': process.env.OSM_USER_AGENT || 'Wanderly/1.0 (weather planning)',
+          'User-Agent': process.env.WANDERLY_USER_AGENT || 'Wanderly/1.0 (weather planning)',
           Accept: 'application/json',
         },
       });
@@ -372,8 +372,8 @@ async function resolveCoordinates(destination, knownCoords = []) {
   try {
     const point = await geocodeDestination(destination);
     return { lat: point.lat, lon: point.lon };
-  } catch (nominatimError) {
-    console.warn(`[Weather] Nominatim geocoding failed for "${destination}", trying Open-Meteo fallback: ${String(nominatimError.message || 'failed').slice(0, 140)}`);
+  } catch (geocodeError) {
+    console.warn(`[Weather] Primary geocoding failed for "${destination}", trying Open-Meteo fallback: ${String(geocodeError.message || 'failed').slice(0, 140)}`);
     return geocodeWithOpenMeteo(destination);
   }
 }

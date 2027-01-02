@@ -46,8 +46,8 @@ function makeTripDoc({ creatorId, friendId } = {}) {
     createdBy: creatorId,
     name: 'Weather Packing Test Trip',
     destination: 'Munnar',
-    startDate: '2027-01-10',
-    endDate: '2027-01-12',
+    startDate: '2027-06-10',
+    endDate: '2027-06-12',
     expectedMembers: 2,
     status: 'Planning',
     budgetPerPerson: 3500,
@@ -426,7 +426,7 @@ test('packingController enforces membership, prevents duplicates, and handles co
     global.fetch = async () =>
       jsonResponse({
         daily: {
-          time: ['2026-01-10', '2026-01-11', '2026-01-12'],
+          time: ['2027-06-10', '2027-06-11', '2027-06-12'],
           temperature_2m_min: [11, 10, 11],
           temperature_2m_max: [21, 20, 22],
           precipitation_sum: [0, 0, 0],

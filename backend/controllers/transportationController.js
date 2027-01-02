@@ -11,6 +11,10 @@ const {
   buildSelectedSnapshot,
   applyVehicleConfigToPlan,
 } = require('../services/transportationService');
+const {
+  FuelStationError,
+  discoverStationsAlongRoute,
+} = require('../services/transport/fuelStationService');
 
 function ensureDbConnected(res) {
   if (mongoose.connection.readyState !== 1) {
@@ -108,7 +112,10 @@ async function updateVehicleSettings(req, res, next) {
     if (!plan?.generatedAt) {
       return res.status(409).json({ message: 'Search for transportation options before updating vehicle cost settings.' });
     }
-    const { fuelType, mileage, fuelPriceINR, tollChargesINR, otherCostsINR, passengers } = req.body || {};
+    const { fuelType, mileage, fuelPriceINR, tollChargesINR, otherCostsINR, passengers, usingPrivateVehicle } = req.body || {};
+    if (usingPrivateVehicle !== undefined && usingPrivateVehicle !== null && typeof usingPrivateVehicle !== 'boolean') {
+      return res.status(400).json({ message: 'usingPrivateVehicle must be true, false, or null.' });
+    }
     if (mileage !== undefined && (!Number.isFinite(Number(mileage)) || Number(mileage) <= 0 || Number(mileage) > 500)) {
       return res.status(400).json({ message: 'Enter a valid vehicle mileage greater than 0.' });
     }
@@ -125,14 +132,29 @@ async function updateVehicleSettings(req, res, next) {
       return res.status(400).json({ message: 'Passengers sharing the vehicle must be between 1 and 30.' });
     }
 
-    applyVehicleConfigToPlan(trip, plan, {
-      fuelType,
-      mileage,
-      fuelPriceINR,
-      tollChargesINR: tollChargesINR === '' ? null : tollChargesINR,
-      otherCostsINR,
-      passengers: passengers === '' ? null : passengers,
-    });
+    if (usingPrivateVehicle !== undefined) {
+      plan.usingPrivateVehicle = usingPrivateVehicle;
+    }
+
+    const existingCfg = plan.vehicleConfig?.toObject ? plan.vehicleConfig.toObject() : (plan.vehicleConfig || {});
+    const hasCostField = [fuelType, mileage, fuelPriceINR, tollChargesINR, otherCostsINR, passengers].some(
+      (value) => value !== undefined
+    );
+
+    if (hasCostField) {
+      applyVehicleConfigToPlan(trip, plan, {
+        ...existingCfg,
+        ...(fuelType !== undefined ? { fuelType } : {}),
+        ...(mileage !== undefined ? { mileage } : {}),
+        ...(fuelPriceINR !== undefined ? { fuelPriceINR } : {}),
+        ...(tollChargesINR !== undefined ? { tollChargesINR: tollChargesINR === '' ? null : tollChargesINR } : {}),
+        ...(otherCostsINR !== undefined ? { otherCostsINR } : {}),
+        ...(passengers !== undefined ? { passengers: passengers === '' ? null : passengers } : {}),
+      });
+    } else {
+      plan.lastUpdatedAt = new Date();
+    }
+
     await trip.save();
     return res.status(200).json({ transportationPlan: plan, trip: serializeTrip(trip, req.user._id) });
   } catch (error) {
@@ -140,4 +162,63 @@ async function updateVehicleSettings(req, res, next) {
   }
 }
 
-module.exports = { searchTransportation, selectTransportationOption, updateVehicleSettings };
+async function findFuelStations(req, res, next) {
+  try {
+    if (!ensureDbConnected(res)) return undefined;
+    const trip = await findMemberTrip(req, res);
+    if (!trip) return undefined;
+
+    const rawDirection = String(req.body?.direction || 'outbound').trim().toLowerCase();
+    if (!['outbound', 'return'].includes(rawDirection)) {
+      return res.status(400).json({ message: 'Direction must be either outbound or return.' });
+    }
+
+    const startingLocation = String(trip.startingLocation || '').trim();
+    const destination = String(trip.destination || '').trim();
+    if (!startingLocation || !destination) {
+      return res.status(400).json({
+        message: 'Both trip starting location and destination are required to discover fuel and EV stations along the route.',
+      });
+    }
+
+    const anchors = getItineraryAnchors(trip);
+    const firstCoords =
+      Array.isArray(anchors.firstActivity?.coords) && anchors.firstActivity.coords.length === 2
+        ? anchors.firstActivity.coords
+        : null;
+    const lastCoords =
+      Array.isArray(anchors.lastActivity?.coords) && anchors.lastActivity.coords.length === 2
+        ? anchors.lastActivity.coords
+        : null;
+
+    const originLabel = rawDirection === 'outbound' ? startingLocation : (anchors.lastLocation || destination);
+    const destinationLabel = rawDirection === 'outbound' ? (anchors.firstLocation || destination) : startingLocation;
+    const originCoords = rawDirection === 'outbound' ? null : lastCoords;
+    const destinationCoords = rawDirection === 'outbound' ? firstCoords : null;
+
+    const result = await discoverStationsAlongRoute({
+      originLabel,
+      destinationLabel,
+      originCoords,
+      destinationCoords,
+      direction: rawDirection,
+    });
+
+    return res.status(200).json(result);
+  } catch (error) {
+    if (error instanceof FuelStationError) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+        code: error.code,
+      });
+    }
+    return next(error);
+  }
+}
+
+module.exports = {
+  searchTransportation,
+  selectTransportationOption,
+  updateVehicleSettings,
+  findFuelStations,
+};

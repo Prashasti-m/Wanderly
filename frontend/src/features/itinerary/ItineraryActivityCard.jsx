@@ -61,12 +61,8 @@ export default function ItineraryActivityCard({
   const timeText = hasScheduleWindow
     ? `${activity.startTime} – ${activity.endTime}`
     : activity.startTime || '';
-  const hasValidCoords =
-    Array.isArray(activity.coords) &&
-    activity.coords.length === 2 &&
-    Number.isFinite(Number(activity.coords[0])) &&
-    Number.isFinite(Number(activity.coords[1]));
   const hasRating = Number.isFinite(Number(activity.rating)) && Number(activity.rating) > 0;
+  const reviewTotal = Number(activity.userRatingCount ?? activity.reviewCount) || 0;
 
   return (
     <article
@@ -90,7 +86,7 @@ export default function ItineraryActivityCard({
           />
           {activity.imageAttribution && activity.image && (
             <span className="absolute bottom-1.5 right-1.5 max-w-[90%] truncate rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-white/90">
-              {activity.imageLicense || 'Wikimedia'}
+              {activity.imageLicense || 'Photo'}
             </span>
           )}
         </div>
@@ -157,8 +153,8 @@ export default function ItineraryActivityCard({
               <span className="inline-flex items-center gap-1 font-semibold text-[#1F2937]">
                 <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                 {Number(activity.rating).toFixed(1)}
-                {Number(activity.reviewCount) > 0 && (
-                  <span className="font-normal text-[#6B7280]">({activity.reviewCount} reviews)</span>
+                {reviewTotal > 0 && (
+                  <span className="font-normal text-[#6B7280]">({reviewTotal.toLocaleString('en-IN')} reviews)</span>
                 )}
               </span>
             )}
@@ -208,24 +204,21 @@ export default function ItineraryActivityCard({
             <p className="flex items-start gap-1.5">
               <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-[#147D78]" />
               <span>
-                From <strong className="text-[#1F2937]">{activity.travelFrom || 'previous stop'}</strong>:{' '}
+                {activity.travelFrom && activity.travelFrom !== 'Destination center' ? (
+                  <>
+                    From <strong className="text-[#1F2937]">{activity.travelFrom}</strong>:{' '}
+                  </>
+                ) : (
+                  'Travel: '
+                )}
                 {formatTravelMinutes(activity.travelTimeMinutes)}
-                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''} ·{' '}
-                {activity.travelEstimateSource === 'geographic'
-                  ? 'geographic estimate (no live traffic)'
-                  : 'OSRM road routing estimate (no live traffic)'}
+                {activity.travelDistanceKm > 0 ? ` (${activity.travelDistanceKm} km)` : ''} · estimated without live traffic
               </span>
             </p>
           )}
           {activity.priceNote && (
             <p>
               <strong className="text-[#1F2937]">Price note:</strong> {activity.priceNote}
-            </p>
-          )}
-          {hasValidCoords && (
-            <p>
-              <strong className="text-[#1F2937]">Coordinates:</strong> {Number(activity.coords[0]).toFixed(5)},{' '}
-              {Number(activity.coords[1]).toFixed(5)}
             </p>
           )}
           {activity.imageAttribution && (
